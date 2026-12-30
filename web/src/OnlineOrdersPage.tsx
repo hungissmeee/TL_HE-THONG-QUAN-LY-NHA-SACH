@@ -1,3 +1,4 @@
+import { defaultPageSize, fetchPage, type PageSize, Pagination } from "./Pagination";
 import { vietnamTimeOptions } from "./vietnamDates";
 import { productDiscount } from "./productDiscount";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -415,6 +416,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
   const listRequest = useRef<AbortController | null>(null);
   const [keyword, setKeyword] = useState(initial?.code ?? "");
   const [page, setPage] = useState(0);
+  const [size,setSize] = useState<PageSize>(defaultPageSize);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -441,22 +443,21 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     setError("");
 
     try {
-      const query = new URLSearchParams({
-        limit: "25",
-        offset: String(page * 25),
-      });
+      const offset = size==="all" ? 0 : page*size;
+      const query = new URLSearchParams();
       if (fromOverview) query.set("from_overview", "true");
       if (status) query.set("status", status);
       if (queue) query.set("queue", queue);
       if (keyword.trim()) query.set("keyword", keyword.trim());
 
-      const response = await apiRequest<{ items: OnlineOrder[]; total: number }>(
-        "/api/v1/online-orders?" + query.toString(),
-        { signal: controller.signal },
-      );
+      const response = await fetchPage(offset,size,100,(start,limit)=>{
+        query.set("offset",String(start));
+        query.set("limit",String(limit));
+        return apiRequest<{items:OnlineOrder[];total:number}>("/api/v1/online-orders?"+query,{signal:controller.signal});
+      });
       if (controller.signal.aborted) return;
-      if (page > 0 && page * 25 >= response.total) {
-        setPage(Math.max(0, Math.ceil(response.total / 25) - 1));
+      if (size!=="all" && page > 0 && offset >= response.total) {
+        setPage(Math.max(0, Math.ceil(response.total / size) - 1));
         return;
       }
       setItems(response.items);
@@ -473,7 +474,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [keyword, page, status, queue, fromOverview]);
+  }, [keyword, page, size, status, queue, fromOverview]);
 
   useEffect(() => {
     void loadOrders();
@@ -878,6 +879,8 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         )}
       </div>
 
+      <Pagination total={total} page={page} size={size} onPage={setPage}
+        onSize={next=>{setSize(next);setPage(0)}}/>
       {loading ? (
         <div className="online-orders-empty" aria-live="polite">
           <LoaderCircle className="online-spin" />
@@ -937,24 +940,6 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
           ))}
         </div>
       )}
-
-      <div className="online-orders-pager">
-        <button
-          className="secondary-button"
-          disabled={page === 0 || loading}
-          onClick={() => setPage((current) => current - 1)}
-        >
-          Trước
-        </button>
-        <span>Trang {page + 1}</span>
-        <button
-          className="secondary-button"
-          disabled={(page + 1) * 25 >= total || loading}
-          onClick={() => setPage((current) => current + 1)}
-        >
-          Tiếp
-        </button>
-      </div>
 
       {detail && (
         <ModalBackdrop onDismiss={saving ? undefined : () => setDetail(null)}>

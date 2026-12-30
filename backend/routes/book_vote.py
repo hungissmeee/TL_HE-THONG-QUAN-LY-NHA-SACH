@@ -77,7 +77,7 @@ def _write(db, sql, *args):
     return {"ok": True}
 
 
-def eligible_books(keyword: str, offset: int, db):
+def eligible_books(keyword: str, offset: int, db, limit: int = 30):
     term = keyword.strip()
     with transaction(db) as cursor:
         cursor.execute(f"""
@@ -89,15 +89,16 @@ def eligible_books(keyword: str, offset: int, db):
                     OR CHARINDEX(?,CONCAT(S.TENSP, N' ', B.TENNHOM) COLLATE Vietnamese_CI_AI)>0
                     OR CHARINDEX(?,S.TAC_GIA COLLATE Vietnamese_CI_AI)>0)
             )
-            SELECT S.MASP, COALESCE(M.TENNHOM, S.TENSP) AS TEN, S.TAC_GIA, M.SO_SP
+            SELECT S.MASP, COALESCE(M.TENNHOM, S.TENSP) AS TEN, S.TAC_GIA, M.SO_SP, COUNT_BIG(*) OVER ()
             FROM Matches M JOIN dbo.vw_SachBinhChon S ON S.MASP = M.MA
             ORDER BY dbo.fn_KhoaSapXepTuNhien(COALESCE(M.TENNHOM, S.TENSP)) COLLATE Vietnamese_CI_AS,
-                     S.MASP OFFSET ? ROWS FETCH NEXT 21 ROWS ONLY;
-        """, term, term, term, term, offset)
+                     S.MASP OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+        """, term, term, term, term, offset, limit)
         rows = cursor.fetchall()
-    return {"more": len(rows) > 20, "items": [
+    total = rows[0][-1] if rows else 0
+    return {"total": total, "more": offset + len(rows) < total, "items": [
         {"code": code, "name": name, "author": author, "group_size": count}
-        for code, name, author, count in rows[:20]
+        for code, name, author, count, _ in rows
     ]}
 
 
@@ -143,8 +144,8 @@ def create_router(authenticate):
 
     @router.get("/book-vote/books")
     def catalog(keyword: str = Query("", max_length=150), offset: int = Query(0, ge=0, le=2147483647),
-                db=Depends(manager_db)):
-        return eligible_books(keyword, offset, db)
+                limit: int = Query(30, ge=1, le=100), db=Depends(manager_db)):
+        return eligible_books(keyword, offset, db, limit)
 
     @router.get("/book-vote")
     def dashboard(db=Depends(manager_db)):

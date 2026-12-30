@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -263,6 +264,7 @@ export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Emplo
     [items, sortKey, direction],
   );
 
+  const pages = usePagedRows(sorted, [query,sortKey,direction]);
   const load = useCallback(async (term: string) => {
     setLoading(true); setError("");
     try {
@@ -335,6 +337,7 @@ export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Emplo
 
     <div className="table-card">
       <div className="table-footer"><Users size={15}/> Tổng số nhân viên: {items.length}</div>
+      {pages.controls}
       <div className="table-scroll"><table className="data-table employee-list-table">
         <thead><tr>
           <th><SortHead label="Mã nhân viên" active={sortKey === "manv"} direction={direction} onClick={() => changeSort("manv")}/></th>
@@ -345,7 +348,7 @@ export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Emplo
         <tbody>
           {loading ? <tr><td colSpan={4} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : sorted.length === 0 ? <tr><td colSpan={4} className="empty-cell">Không tìm thấy nhân viên phù hợp.</td></tr>
-            : sorted.map(item => <tr key={item.manv} onClick={() => void openDetail(item.manv)} className="interactive-row">
+            : pages.visible.map(item => <tr key={item.manv} onClick={() => void openDetail(item.manv)} className="interactive-row">
               <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.manv); }}>{item.manv}</button></td><td>{item.tennv}</td><td>{item.vaitro}</td><td>{item.sdt || "—"}</td>
             </tr>)}
         </tbody>

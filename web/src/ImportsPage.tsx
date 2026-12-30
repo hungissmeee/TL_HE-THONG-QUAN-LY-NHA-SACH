@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
 import { joinReceipt, useSharedReceipt } from "./ImportSharing";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
@@ -200,7 +201,7 @@ export function ImportsPage({username}:{username:string}){
  const [receipt,setReceipt]=useState<Receipt|null>(null);
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
- const {data,loading,keyword,setKeyword,dates,search,clear,refresh}=useDocumentList<{items:ImportRow[]}>("imports",setError);
+ const {data,loading,keyword,setKeyword,dates,appliedFilters,search,clear,refresh}=useDocumentList<{items:ImportRow[]}>("imports",setError);
  const items=data?.items??[];
  const [sortKey,setSortKey]=usePersistentState<SortKey>("bookhub.pageState.imports.sortKey","ngaynhap");const [direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.imports.direction","desc");
  const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
@@ -208,6 +209,7 @@ export function ImportsPage({username}:{username:string}){
  const [editor,setEditor]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
  const [confirmCancel,setConfirmCancel]=useState<string|null>(null);const [busy,setBusy]=useState(false);
  const sorted=useMemo(()=>[...items].sort((a,b)=>compare(a[sortKey],b[sortKey])*(direction==="asc"?1:-1)),[items,sortKey,direction]);
+ const pages = usePagedRows(sorted, [appliedFilters,sortKey,direction]);
  useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(reason=>{setCanCreate(false);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu nhà cung cấp và sản phẩm. Vui lòng kiểm tra kết nối rồi thử lại.");});},[]);
  async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
  async function openCreate(join=false,selection?:string){
@@ -249,12 +251,12 @@ export function ImportsPage({username}:{username:string}){
    <button className="secondary-button">Tìm kiếm</button>
    <button type="button" className="text-button" onClick={clear}>Xóa lọc</button>
   </form><ErrorText message={error}/>
-  <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải phiếu nhập...</div>:<div className="table-scroll"><table className="data-table import-list-table"><thead><tr>
+  <div className="table-card">{pages.controls}{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải phiếu nhập...</div>:<div className="table-scroll"><table className="data-table import-list-table"><thead><tr>
    <th><SortHead label="Mã phiếu" active={sortKey==="mapn"} direction={direction} onClick={()=>sort("mapn")}/></th><th><SortHead label="Ngày nhập" active={sortKey==="ngaynhap"} direction={direction} onClick={()=>sort("ngaynhap")}/></th>
    <th><SortHead label="Nhà cung cấp" active={sortKey==="tenncc"} direction={direction} onClick={()=>sort("tenncc")}/></th><th><SortHead label="Nhân viên lập" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th>
    <th><SortHead label="Loại phiếu" active={sortKey==="loai"} direction={direction} onClick={()=>sort("loai")}/></th><th><SortHead label="Số HĐ NCC" active={sortKey==="shdncc"} direction={direction} onClick={()=>sort("shdncc")}/></th>
    <th><SortHead label="Tổng giá trị" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><SortHead label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th>
-  </tr></thead><tbody>{sorted.map(x=><tr key={x.mapn} onClick={()=>void openDetail(x.mapn)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(x.mapn);}}>{x.mapn}</button></td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td></tr>)}{!items.length&&<tr><td colSpan={8} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
+  </tr></thead><tbody>{pages.visible.map(x=><tr key={x.mapn} onClick={()=>void openDetail(x.mapn)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(x.mapn);}}>{x.mapn}</button></td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td></tr>)}{!items.length&&<tr><td colSpan={8} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
   {detail&&<Modal title={"Chi tiết phiếu nhập "+detail.header.mapn} onClose={()=>setDetail(null)} wide><div className="detail-content">
    <div className="detail-grid">{[["Ngày nhập",dateOnly(detail.header.ngaynhap)],["Loại phiếu",detail.header.loai],["Nhà cung cấp",detail.header.tenncc+" ("+detail.header.mancc+")"],["Số HĐ NCC",detail.header.shdncc||"—"],["Nhân viên lập",detail.header.tennv||detail.header.manv||"Admin"],["Trạng thái",detail.header.status===1?"Có hiệu lực":"Đã hủy"],["Tổng giá trị",money(detail.header.total)+" đ"]].map(([k,v])=><div className="detail-field" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
    {detail.permissions.history_check_incomplete&&<div className="inline-notice" role="status">Không đủ quyền đọc lịch sử đổi trả để xác minh việc sửa/hủy chi tiết; hệ thống đã khóa an toàn các thao tác này.</div>}

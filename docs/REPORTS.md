@@ -4,19 +4,19 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
-Chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ, dự phòng và thời gian chờ hàng về. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
+Chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 7 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
-- **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Khi hàng khả dụng bằng 0, nhãn **Hết hàng** xuất hiện. Nếu số ngày đủ bán không vượt thời gian chờ hàng về (mặc định 3 ngày), nhãn **Đặt ngay** xuất hiện. Các dòng còn lại ghi **Sắp thiếu**. Thời gian chờ chỉ phân loại mức ưu tiên, không thay đổi số lượng nhập. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
+- **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Cột **Còn đủ bán** chỉ hiển thị thời gian ước tính. Từ 1 đến 3 ngày, ô chuyển sang vàng. Dưới 1 ngày, ô chuyển sang đỏ. Hết hàng hiển thị **0 ngày**. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
 - **Tồn lâu** mặc định từ 90 ngày. Tuổi tính từ ngày nhập của lô cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước. Một mã có thể còn hàng từ nhiều lô. Đối chiếu lượng bán và hàng đang giữ trước khi quyết định trưng bày lại, bán theo bộ hoặc giảm giá.
 - **Chưa rõ tuổi** hiển thị riêng số đơn vị thiếu lịch sử nhập. Đối chiếu phiếu nhập và kiểm kê. Một mã có thể thuộc nhiều nhóm.
 - **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo ngưỡng ở mục Tồn kho cần bổ sung. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
 
-Ví dụ, bán ròng 60 cuốn trong 30 ngày và còn 8 cuốn khả dụng thì dự kiến bán được 4 ngày. Nếu dự trữ 14 ngày và dự phòng 2 cuốn, nên nhập thêm 22 cuốn (2 × 14 + 2 − 8). Hệ thống chỉ hiển thị gợi ý.
+Ví dụ, bán đều 14 cuốn trong 7 ngày và còn 8 cuốn khả dụng thì dự kiến bán được 4 ngày. Với mức mặc định, nên nhập thêm 16 cuốn (2 × 7 + 10 − 8). Hệ thống chỉ hiển thị gợi ý.
 
 ## Đọc biểu đồ
 
 1. Bấm ô số liệu muốn xem. Dấu tích cho biết biểu đồ đang hiển thị số nào. Nếu mẫu còn số liệu khác, bấm **Tất cả số liệu** để xem từng mục theo **Số tiền** và **Số lượng**, kèm tổng sau khi lọc.
-2. Với mẫu có nhiều cách phân nhóm, đổi mục **theo** cạnh tên số liệu. Ví dụ, trong **Doanh số theo kênh**, chọn **Kênh bán** để so sánh Shop với quầy hoặc **Ngày** để xem diễn biến của cả hai cộng lại.
+2. Với mẫu có nhiều cách phân nhóm, đổi mục **Nhóm theo** phía trên tiêu đề biểu đồ. Ví dụ, trong **Doanh số theo kênh**, chọn **Kênh bán** để so sánh Shop với quầy hoặc **Ngày** để xem diễn biến của cả hai cộng lại.
 3. Chọn **Bảng chi tiết** để xem chứng từ, sắp xếp và phân trang. Cả hai chế độ đều có **Xuất Excel**. Đổi bộ lọc giữ số liệu đã chọn khi dữ liệu còn đủ để tính.
 
 | Cần kiểm tra | Cách xem |
@@ -30,7 +30,7 @@ Khi xem theo tên sản phẩm, nhân viên, nhà cung cấp hoặc chương tr�
 
 **Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc. Biểu đồ xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
 
-Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang chọn. Với thanh ngang, trục X là giá trị và Y là nhóm. Với cột hoặc đường, trục X là nhóm hoặc thời gian và Y là giá trị. Tỷ trọng dùng phần trăm.
+Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang chọn. Với thanh ngang, trục X là giá trị và Y là nhóm. Với cột hoặc đường, trục X là nhóm hoặc thời gian và Y là giá trị. Ở biểu đồ **Tỷ trọng**, rê chuột, chạm hoặc dùng phím Tab để xem tên nhóm, giá trị và tỷ lệ phần trăm của từng phần.
 
 ### Khoảng thời gian trên biểu đồ
 
@@ -105,13 +105,13 @@ Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho ch
 
 ## Đề xuất nhập hàng
 
-Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 30 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 2 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
+Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 7 ngày trọn vẹn đến hết hôm qua, dự trữ 7 ngày và dự phòng 10 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
 
 1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop rồi trừ số đã kiểm nhận trả trong kỳ, kể cả hàng hỏng.
 2. So sánh bình quân bán ròng mỗi ngày của cả kỳ với 3 và 7 ngày cuối (nếu đủ ngày). Nếu lần nhập đã duyệt đầu tiên nằm trong kỳ, không có giao dịch bán hoặc trả trước lần nhập đó trong kỳ và lượng nhập đủ giải thích tồn và bán ròng, tính thêm bình quân từ ngày nhập. Đây là ước tính, không loại được từng ngày hết hàng giữa kỳ. Dùng mức cao nhất, ưu tiên kỳ dài hơn khi bằng nhau. Cột bán ròng vẫn tính cả kỳ. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu mọi mức đều không dương, chỉ lấy dự phòng.
 3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
 
-Ví dụ, hàng mới bán ròng 9 cuốn trong 3 ngày thì sức bán là 3 cuốn/ngày, dù đang xem 30 ngày. Dự trữ 14 ngày, dự phòng 2 và còn 10 cuốn khả dụng thì đề xuất nhập 34 cuốn. Với hàng bán đều, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 10 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
+Ví dụ, hàng mới bán ròng 9 cuốn trong 3 ngày thì sức bán là 3 cuốn/ngày, dù đang xem 7 ngày. Với mức mặc định và 10 cuốn khả dụng, đề xuất nhập 21 cuốn. Nếu bán đều 7 cuốn trong 7 ngày, mục tiêu là 17 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 11 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
 
 ## Lợi nhuận thực tế theo kênh
 
@@ -127,7 +127,7 @@ Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem the
 - Báo cáo theo sản phẩm có số đơn riêng từng mặt hàng. Một đơn nhiều mặt hàng chỉ được tính một lần trong báo cáo theo thời gian.
 - Hiệu quả khuyến mãi tính hoàn lũy kế của đơn hai kênh trong kỳ đến hết ngày cuối kỳ. Báo cáo doanh thu tính tiền hoàn theo ngày phát sinh.
 - Tồn đầu kỳ được suy ngược từ tồn thực tế và biến động đã ghi nhận từ đầu kỳ đến hiện tại. Hàng trả nguyên vẹn ghi nhập, hàng xuất đổi ghi xuất. Giá trị tồn có dấu * dùng giá nhập hiện tại. Thiếu chứng từ hoặc sửa tồn trực tiếp có thể ảnh hưởng số dư lịch sử.
-- Bảng hiển thị tối đa 100 dòng mỗi trang. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
+- Bảng mặc định hiển thị 30 dòng mỗi trang. Có thể chọn 50, 100 hoặc **Toàn bộ**. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
 
 ## Kiểm tra báo cáo
 

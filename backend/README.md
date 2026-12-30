@@ -111,7 +111,7 @@ Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu t�
 | GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |
 | GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |
 
-Xem [27 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_profit` nhận `period=day|month|year`. Mẫu `voucher` lọc theo ngày đặt và `keyword`. Mẫu `restock` nhận `history` và `coverage` từ 1 đến 365 ngày, `reserve` từ 0 đến 100.000 đơn vị. Mặc định lần lượt là 30, 14 và 2. API xem và xuất Excel nhận cùng bộ lọc.
+Xem [27 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_profit` nhận `period=day|month|year`. Mẫu `voucher` lọc theo ngày đặt và `keyword`. Mẫu `restock` nhận `history` và `coverage` từ 1 đến 365 ngày, `reserve` từ 0 đến 100.000 đơn vị. Mặc định lần lượt là 7, 7 và 10. API xem và xuất Excel nhận cùng bộ lọc.
 
 ### Khuyến mãi
 

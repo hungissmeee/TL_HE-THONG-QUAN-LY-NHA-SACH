@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -405,6 +406,7 @@ export function PromotionsPage() {
       .sort((a, b) => compare(sortValue(a), sortValue(b)) * (direction === "asc" ? 1 : -1));
   }, [items, sortKey, direction, channel, status]);
 
+  const pages = usePagedRows(sorted, [keyword,showInactive,channel,status,sortKey,direction]);
   const beginRequest = useLatestRequest();
   const load = useCallback(async (term: string, includeInactive: boolean) => {
     const signal = beginRequest();
@@ -498,6 +500,7 @@ export function PromotionsPage() {
 
     <div className="table-card">
       <div className="table-footer promotion-count"><strong>Danh sách khuyến mãi</strong><span>{sorted.length} chương trình</span></div>
+      {pages.controls}
       <div className="table-scroll">
         <table className="data-table promotion-list-table">
           <thead><tr>
@@ -512,7 +515,7 @@ export function PromotionsPage() {
           <tbody>
             {loading ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
               : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
-              : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
+              : pages.visible.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
                 <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td>
                 <td>{item.tenkm}
                   {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td>

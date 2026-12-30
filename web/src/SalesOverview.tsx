@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CalendarDays, CalendarRange, CalendarCheck2, ChartNoAxesCombined, ChartBar } from "lucide-react";
-import { AxisChart, AxisLabels } from "./ReportChart";
+import { AxisChart, ChartAxes } from "./ReportChart";
 import { quarters } from "./vietnamDates";
 import { periodLabel } from "./reportPeriods";
 import { StockAlerts } from "./StockAlerts";
@@ -66,8 +66,8 @@ function RevenueTrend({ sales }: { sales: Sales }) {
       </select>
     </div>
     <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
-    <AxisLabels x={monthly ? "Tháng" : "Ngày"} y="Doanh thu (đồng)"/>
-    {!points.length ? <p>Quý này chưa bắt đầu.</p> : <AxisChart key={sales.today + period} points={points} pretty={money} line={!monthly && points.length > 1} byTime/>}
+    {!points.length ? <p>Quý này chưa bắt đầu.</p> : <AxisChart key={sales.today + period} points={points} pretty={money}
+      dimension={monthly ? "Tháng" : "Ngày"} measure="Doanh thu (đồng)" line={!monthly && points.length > 1} byTime/>}
   </section>;
 }
 
@@ -105,7 +105,7 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
             <button aria-label="Xếp hạng theo sản phẩm" aria-pressed={!grouped} onClick={() => setView("products")}>Sản phẩm</button>
           </div>}
         </div>
-        <AxisLabels x="Số lượng bán (sản phẩm)" y={grouped ? "Nhóm hàng" : "Sản phẩm"}/>
+        <ChartAxes x="Số lượng bán (sản phẩm)" y={grouped ? "Nhóm hàng" : "Sản phẩm"}>
         <ol>
           {rows.map(item => <li key={item.code}>
             <div>
@@ -121,6 +121,7 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
             </div>
           </li>)}
         </ol>
+        </ChartAxes>
         <small>{data.groups?.length === 0 && "Chưa có nhóm bán được hàng. "}
           Số lượng bán trước đổi trả · {periodLabel(data.start, "day")}
           {data.start !== data.end && " – " + periodLabel(data.end, "day")}

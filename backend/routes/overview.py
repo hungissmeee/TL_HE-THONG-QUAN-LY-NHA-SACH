@@ -12,6 +12,7 @@ from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
 from core.bao_cao.repository import BaoCaoRepository
+from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT_SALES_DAYS
 
 router = APIRouter(prefix="/api/v1/overview", tags=["overview"])
 logger = logging.getLogger("bookstore.web.overview")
@@ -102,9 +103,9 @@ def best_sellers_overview(
 
 @router.get("/stock-alerts")
 def stock_alerts(
-    history: int = Query(default=30, ge=1, le=365),
-    coverage: int = Query(default=14, ge=1, le=365),
-    reserve: int = Query(default=2, ge=0, le=100000),
+    history: int = Query(default=DEFAULT_SALES_DAYS, ge=1, le=365),
+    coverage: int = Query(default=DEFAULT_COVERAGE_DAYS, ge=1, le=365),
+    reserve: int = Query(default=DEFAULT_RESERVE, ge=0, le=100000),
     age: int = Query(default=90, ge=1, le=3650),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):

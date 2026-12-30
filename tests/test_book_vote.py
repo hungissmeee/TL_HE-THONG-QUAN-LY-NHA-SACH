@@ -71,6 +71,20 @@ class BookVoteTests(unittest.TestCase):
         self.assertEqual(self.client.post(SHOP + "/history/17", json=BALLOT).status_code, 405)
         self.assertEqual(self.client.get(STAFF + "/history").status_code, 401)
 
+    def test_manager_catalog_paging(self):
+        staff = Mock(principal={"permissions": permissions_for("admin", "Quản trị hệ thống")})
+        self.app.dependency_overrides[get_authenticated_context] = lambda: staff
+        cursor = staff.db.get_connection.return_value.cursor.return_value
+        cursor.fetchall.return_value = [("SP31", "Sách", None, None, 31)]
+        path = STAFF + "/books"
+        self.assertTrue(self.client.get(path).json()["more"])
+        self.assertEqual(cursor.execute.call_args.args[-2:], (0, 30))
+        page = self.client.get(path + "?offset=30&limit=50").json()
+        self.assertEqual(cursor.execute.call_args.args[-2:], (30, 50))
+        self.assertEqual(page["total"], 31)
+        self.assertFalse(page["more"])
+        self.assertEqual(self.client.get(path + "?limit=101").status_code, 422)
+
     def test_manager_closure_actions_and_private_history(self):
         staff = Mock(principal={"permissions": permissions_for("admin", "Quản trị hệ thống")})
         self.app.dependency_overrides[get_authenticated_context] = lambda: staff

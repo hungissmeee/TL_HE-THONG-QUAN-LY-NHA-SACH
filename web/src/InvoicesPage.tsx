@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { InvoiceCamera } from "./InvoiceCamera";
 import { formatVietnamDateTime as dateText } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
@@ -536,12 +537,13 @@ export function InvoicesPage({username}:{username:string}){
   if(parked)setNotice("Đã lưu bản nháp. Chọn Bản nháp để mở lại.");
  }
  const [error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
- const {data,loading,keyword,setKeyword,dates,search,clear,refresh}=useDocumentList<{
+ const {data,loading,keyword,setKeyword,dates,appliedFilters,search,clear,refresh}=useDocumentList<{
   items:Invoice[]; open_payments?:Payment[]; permissions:{can_create:boolean};
  }>("invoices",setError);
  const items=data?.items??[],payments=data?.open_payments??[],canCreate=data?.permissions.can_create;
  const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
  const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
+ const pages = usePagedRows(sorted, [appliedFilters,sortKey,direction]);
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
  function saved(code:string){
   setPayment("");
@@ -565,9 +567,9 @@ export function InvoicesPage({username}:{username:string}){
   <button type="button" className="text-button" onClick={clear}>Xóa lọc</button>
  </form>
  {error&&<div className="business-error" role="alert">{error}</div>}{notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
- <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
+ <div className="table-card">{pages.controls}{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
  <th><Sort label="Mã hóa đơn" active={sortKey==="mahd"} direction={direction} onClick={()=>sort("mahd")}/></th><th><Sort label="Ngày lập" active={sortKey==="ngaylap"} direction={direction} onClick={()=>sort("ngaylap")}/></th><th><Sort label="Nhân viên" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th><th><Sort label="Mã ca" active={sortKey==="maca"} direction={direction} onClick={()=>sort("maca")}/></th><th><Sort label="Số ca" active={sortKey==="soca"} direction={direction} onClick={()=>sort("soca")}/></th><th><Sort label="Tổng thanh toán" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><Sort label="Thanh toán" active={sortKey==="payment_method"} direction={direction} onClick={()=>sort("payment_method")}/></th><th><Sort label="Tiền khách đưa" active={sortKey==="cash"} direction={direction} onClick={()=>sort("cash")}/></th><th><Sort label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th></tr></thead><tbody>
- {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{paymentLabel(x)}</td><td>{x.payment_method==="CHUYEN_KHOAN"?"—":money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
+ {pages.visible.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{paymentLabel(x)}</td><td>{x.payment_method==="CHUYEN_KHOAN"?"—":money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
  {!sorted.length&&<tr><td colSpan={9} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
  
  {recovering&&<InvoiceRecovery username={username} close={()=>setRecovering(false)} resume={resume}/>}

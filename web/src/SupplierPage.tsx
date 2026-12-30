@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -152,6 +153,7 @@ export function SuppliersPage() {
     [items, sortKey, sortDirection],
   );
 
+  const pages = usePagedRows(sortedItems, [query,showInactive,sortKey,sortDirection]);
   const load = useCallback(async (term: string, includeInactive: boolean) => {
     setLoading(true);
     setError("");
@@ -257,7 +259,7 @@ export function SuppliersPage() {
     <label className="supplier-filter"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(query, event.target.checked); }}/>Hiện cả nhà cung cấp đã ngừng hoạt động</label>
     {error && <div className="business-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Đóng"><X size={15}/></button></div>}
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-    <div className="table-card">
+    <div className="table-card">{pages.controls}
       {loading ? <div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div> : <div className="table-scroll">
         <table className="data-table supplier-list-table">
           <thead><tr>
@@ -269,7 +271,7 @@ export function SuppliersPage() {
             <th><SortButton label="Trạng thái" active={sortKey==="is_deleted"} direction={sortDirection} onClick={()=>toggleSort("is_deleted")}/></th>
           </tr></thead>
           <tbody>
-            {sortedItems.map(item => <tr key={item.mancc} onClick={() => void openDetail(item.mancc)} className="interactive-row">
+            {pages.visible.map(item => <tr key={item.mancc} onClick={() => void openDetail(item.mancc)} className="interactive-row">
               <td className="code-cell">{item.mancc}</td>
               <td><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.mancc);}}>{item.tenncc}</button></td>
               <td>{item.sdt || "—"}</td><td>{item.diachi || "—"}</td><td>{item.mst || "—"}</td>

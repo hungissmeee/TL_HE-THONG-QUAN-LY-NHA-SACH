@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { useEffect, useMemo, useState } from "react";
 import { FileClock, Link2, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
@@ -108,13 +109,14 @@ export function StockIssuesPage({username}:{username:string}){
   const [recovering,setRecovering]=useState(false);
   const [scanOnly,setScanOnly]=useState(false);
   const [choices,setChoices]=useState<Choice[]>([]);
-  const {data,loading,keyword,setKeyword,dates,search,clear,refresh,reset}=useDocumentList<Result>("stock-issues",setError);
+  const {data,loading,keyword,setKeyword,dates,appliedFilters,search,clear,refresh,reset}=useDocumentList<Result>("stock-issues",setError);
   const [kind,setKind]=usePersistentState(prefix+"kind","");
   const [sortKey,setSortKey]=usePersistentState<SortKey>(prefix+"sortKey","issued_at");
   const [direction,setDirection]=usePersistentState<"asc"|"desc">(prefix+"direction","desc");
   const rows=useMemo(()=>(data?.items??[]).filter(row=>!kind||kind===row.kind)
     .sort((a,b)=>compare(sortValue(a,sortKey),sortValue(b,sortKey))*(direction==="asc"?1:-1)),
     [data,kind,direction,sortKey]);
+  const pages = usePagedRows(rows, [appliedFilters,sortKey,direction,kind]);
   function sort(key:SortKey){
     if(key===sortKey)setDirection(current=>current==="asc"?"desc":"asc");
     else{setSortKey(key);setDirection("asc");}
@@ -170,11 +172,11 @@ export function StockIssuesPage({username}:{username:string}){
     {notice&&<div role="status" className="inline-notice">{notice}<button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
     {error&&<div role="alert" className="business-error">{error}</div>}
     {loading?<div className="business-loading">Đang tải phiếu xuất…</div>:
-      <div className="table-card"><div className="table-scroll"><table className="data-table issue-list">
+      <div className="table-card">{pages.controls}<div className="table-scroll"><table className="data-table issue-list">
         <thead><tr>{columns.map(([key,label])=><th key={key} aria-sort={sortKey!==key?"none":direction==="asc"?"ascending":"descending"}>
           <SortHead label={label} active={key===sortKey} direction={direction} onClick={()=>sort(key)}/>
         </th>)}</tr></thead>
-        <tbody>{rows.map(row=><tr key={row.code} className="interactive-row" onClick={()=>setSelected(row.code)}>
+        <tbody>{pages.visible.map(row=><tr key={row.code} className="interactive-row" onClick={()=>setSelected(row.code)}>
           <td><button className="table-link" onClick={e=>{e.stopPropagation();setSelected(row.code);}}>{row.code}</button></td>
           <td>{dateTime(row.issued_at)}</td><td>{kinds[row.kind]}</td><td>{supplier(row)}</td><td>{row.employee_name}</td>
           <td>{row.quantity}</td><td className="number-cell">{amount(row.value)}</td>

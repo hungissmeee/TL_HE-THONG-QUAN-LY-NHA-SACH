@@ -1,6 +1,7 @@
+import { defaultPageSize, fetchPage, type PageSize, OffsetPagination } from "./Pagination";
 import { useEffect, useState } from "react";
 import {
-  Award, ChevronDown, ChevronLeft, ChevronRight, Gem, LoaderCircle, Mail,
+  Award, ChevronDown, ChevronRight, Gem, LoaderCircle, Mail,
   Phone, ReceiptText, RefreshCw, Search, ShoppingBag, Store, X,
 } from "lucide-react";
 import { apiRequest } from "./api";
@@ -20,8 +21,6 @@ type Purchase = {
   lines:{code:string; name:string; quantity:number; price:Money; discount?:Money}[];
 };
 type Results<T> = {items:T[];total:number};
-const PAGE_SIZE = 20;
-const HISTORY_SIZE = 10;
 const tiers = ["Tất cả hạng","Đồng","Bạc","Vàng","Kim cương"];
 const channels = {all:"Tất cả",online:"Online",pos:"Tại quầy"};
 const posStates:Record<string,string> = {
@@ -36,7 +35,7 @@ function dateTime(value:string) {
   return day.split("-").reverse().join("/")+" · "+time.slice(0,5);
 }
 
-function useCustomersApi<T>(path:string, body?:string) {
+function useCustomersApi<T extends Results<unknown>>(path:string, offset:number, size:PageSize, body?:string) {
   const [data,setData] = useState<T>();
   const [error,setError] = useState("");
   const [refresh,setRefresh] = useState(0);
@@ -45,11 +44,14 @@ function useCustomersApi<T>(path:string, body?:string) {
     const {signal} = request;
     setData(undefined);
     setError("");
-    apiRequest<T>("/api/v1/customers"+path,{signal,method:body?"POST":"GET",body})
+    const url="/api/v1/customers"+path;
+    fetchPage(offset,size,50,(start,limit)=>body
+      ? apiRequest<T>(url,{signal,method:"POST",body:JSON.stringify({...JSON.parse(body),offset:start,limit})})
+      : apiRequest<T>(url+"&offset="+start+"&limit="+limit,{signal}))
       .then(result=>{if(!signal.aborted)setData(result)})
       .catch(reason=>{if(!signal.aborted)setError(reason.message)});
     return ()=>request.abort();
-  },[path,body,refresh]);
+  },[path,offset,size,body,refresh]);
   return {data,error,reload:()=>setRefresh(n=>n+1)};
 }
 
@@ -65,18 +67,6 @@ function Avatar({name}:{name:string}) {
   return <span aria-hidden="true" className="customer-avatar">
     {((words.length>1?words[0][0]:"") + words[words.length-1].slice(0,1)).toLocaleUpperCase("vi-VN")}
   </span>;
-}
-
-function Pager({offset,size,total,change,noun}:{
-  offset:number;size:number;total:number;change:(offset:number)=>void;noun:string;
-}) {
-  return <div className="customer-pager">
-    <span>{total? (offset+1)+"–"+Math.min(offset+size,total)+" / "+total+" "+noun:"Chưa có kết quả"}</span>
-    {(offset>0||total>size)&&<div>
-      <button type="button" aria-label="Trang trước" disabled={!offset} onClick={()=>change(Math.max(0,offset-size))}><ChevronLeft size={17}/></button>
-      <button type="button" aria-label="Trang sau" disabled={offset+size>=total} onClick={()=>change(offset+size)}><ChevronRight size={17}/></button>
-    </div>}
-  </div>;
 }
 
 function LoadState({error,retry}:{error:string;retry:()=>void}) {
@@ -141,10 +131,9 @@ function CustomerHistory({selected,close}:{selected:Customer;close:()=>void}) {
   const [channel,setChannel] = useState("all");
   const [credited,setCredited] = useState(false);
   const [offset,setOffset] = useState(0);
-  const path="/"+encodeURIComponent(selected.code)+"/purchases?"+new URLSearchParams({
-    channel,credited:String(credited),offset:String(offset),limit:String(HISTORY_SIZE),
-  });
-  const {data,error,reload} = useCustomersApi<Results<Purchase>&{customer:Customer}>(path);
+  const [size,setSize] = useState<PageSize>(defaultPageSize);
+  const path="/"+encodeURIComponent(selected.code)+"/purchases?"+new URLSearchParams({channel,credited:String(credited)});
+  const {data,error,reload} = useCustomersApi<Results<Purchase>&{customer:Customer}>(path,offset,size);
   const c = data?.customer??selected;
   return <ModalDialog label={"Khách hàng "+c.name} className="customer-dialog" onDismiss={close}>
     <header className="customer-heading">
@@ -172,7 +161,8 @@ function CustomerHistory({selected,close}:{selected:Customer;close:()=>void}) {
       {!data?<LoadState error={error} retry={reload}/>:<>
         {data.items.length?data.items.map(p=><PurchaseRow key={p.channel+p.code} item={p} year={c.year} member={!!c.tier}/>):
           <div className="customer-empty">{credited?"Chưa có đơn tính hạng trong năm ở kênh đã chọn.":"Chưa có giao dịch phù hợp."}</div>}
-        {(data.total>0||offset>0)&&<Pager total={data.total} noun="giao dịch" size={HISTORY_SIZE} offset={offset} change={setOffset}/>}
+        <OffsetPagination total={data.total} size={size} offset={offset}
+          onOffset={setOffset} onSize={setSize}/>
       </>}
     </div>
   </ModalDialog>;
@@ -182,7 +172,8 @@ export default function CustomersPage() {
   const [term,setTerm] = useState("");
   const [filters,setFilters] = useState({keyword:"",tier:0,sort:"recent",offset:0});
   const [selected,setSelected] = useState<Customer|null>(null);
-  const {data,error,reload} = useCustomersApi<Results<Customer>>("/search",JSON.stringify({...filters,limit:PAGE_SIZE}));
+  const [size,setSize] = useState<PageSize>(defaultPageSize);
+  const {data,error,reload} = useCustomersApi<Results<Customer>>("/search",filters.offset,size,JSON.stringify(filters));
   function filter(next:Partial<typeof filters>) {
     setFilters(old=>({...old,offset:0,...next}));
     if(next.offset!==undefined)window.scrollTo(0,0);
@@ -206,6 +197,8 @@ export default function CustomersPage() {
       <button type="button" className="secondary-button" aria-label="Làm mới" title="Làm mới" onClick={reload}><RefreshCw size={17}/></button>
     </form>
     {!data?<LoadState error={error} retry={reload}/>:<div className="customer-list">
+      <OffsetPagination total={data.total} size={size} offset={filters.offset}
+        onOffset={offset=>filter({offset})} onSize={setSize}/>
       <div className="customer-columns"><span>Khách hàng</span><span>Liên hệ</span><span>Hạng</span>
         <span>Đơn {year}</span><span>Chi tiêu {year}</span><span/></div>
       {data.items.map(c=><button className="customer-row" key={c.code} type="button" onClick={()=>setSelected(c)}>
@@ -218,8 +211,6 @@ export default function CustomersPage() {
       </button>)}
       {!data.items.length&&<div className="customer-empty">Không tìm thấy khách hàng phù hợp.
         <button className="text-button" onClick={()=>{setTerm("");filter({keyword:"",tier:0})}}>Xóa bộ lọc</button></div>}
-      {(data.total>0||filters.offset>0)&&<Pager total={data.total} noun="khách hàng" size={PAGE_SIZE} offset={filters.offset}
-        change={offset=>filter({offset})}/>}
     </div>}
     {selected&&<CustomerHistory selected={selected} close={()=>setSelected(null)}/>}
   </section>;

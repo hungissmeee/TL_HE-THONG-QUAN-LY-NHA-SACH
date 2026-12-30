@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, PackageSearch } from "lucide-react";
 import { useOverview } from "./useOverview";
+import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 import { periodLabel } from "./reportPeriods";
 
@@ -10,13 +11,12 @@ type Item = {
   days_old: number | null; unknown: number;
 };
 type Alerts = { start: string; end: string; items: Item[] };
-const categories = { risk: "Nguy cơ hết hàng", aging: "Tồn lâu", unknown: "Chưa rõ tuổi" };
+const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu", unknown: "chưa rõ tuổi tồn" };
 type Category = keyof typeof categories;
 const options = [
   ["history", "Sức bán", [7,14,30,60,90]],
   ["coverage", "Dự trữ", [7,14,21,30,60]],
   ["reserve", "Dự phòng", [0,1,2,5,10]],
-  ["lead", "Chờ hàng về", [1,2,3,5,7]],
   ["age", "Tồn từ", [30,60,90,180,365,730]],
 ] as const;
 const number = new Intl.NumberFormat("vi-VN", {maximumFractionDigits: 1});
@@ -32,16 +32,21 @@ function advice(item: Item, category: Category) {
   return "Đưa lô cũ ra trước và ưu tiên bán trước khi nhập tiếp.";
 }
 
+function daysLevel(days: number | null) {
+  if (days == null || days > 3) return;
+  return days < 1 ? "out" : "low";
+}
+
 function remaining(item: Item) {
-  if (!item.available) return "Hết hàng";
+  if (!item.available) return "0 ngày";
   if (item.days_left == null) return "Chưa ước tính";
   return item.days_left < 1 ? "Dưới 1 ngày" : "Khoảng " + number.format(item.days_left) + " ngày";
 }
 
 export function StockAlerts({refresh, openProduct}: {refresh: string; openProduct: (code: string)=>void}) {
-  const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan",
-    {history:30, coverage:14, reserve:2, age:90, lead:3});
-  const {history, coverage, reserve, age, lead = 3} = settings;
+  const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan.v2",
+    {...stockPlanDefaults, age:90});
+  const {history, coverage, reserve, age} = settings;
   const [selection, setSelection] = useState<Category>();
   const [page, setPage] = useState(0);
   const {data, loading, error} = useOverview<Alerts>(
@@ -68,13 +73,13 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
       <div className="overview-toggle" role="group" aria-label="Loại cảnh báo">
         {(Object.keys(categories) as Category[]).map(key=><button type="button" key={key}
           aria-pressed={category===key} onClick={()=>{setSelection(key);setPage(0)}}>
-          {categories[key]} <b>{number.format(lists[key].length)}</b>
+          <b>{number.format(lists[key].length)}</b> sản phẩm {categories[key]}
         </button>)}
       </div>
       {category !== "unknown" &&
       <div className="plan-controls">
         {options.filter(([key]) => category === "aging" ? key === "age" : key !== "age").map(([key, label, values])=><label key={key}>{label}
-          <select value={key==="lead" ? lead : settings[key]} onChange={e=>{
+          <select value={settings[key]} onChange={e=>{
             setSelection(category);
             setSettings({...settings,[key]:Number(e.target.value)});
             setPage(0);
@@ -86,7 +91,7 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
     </div>
     {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
       <p aria-live="polite">{category==="risk" ?
-        <>Bán ròng từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}. Cần đặt ngay nếu hàng chỉ đủ bán trong {lead} ngày chờ hàng về hoặc ít hơn.</> :
+        <>Bán ròng từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}.</> :
         category==="aging" ? <>Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</> :
         "Số lượng chưa có phiếu nhập tương ứng. Kiểm kê trước khi đánh giá tuổi tồn."}</p>
       {items.length ? <div className="plan-list">
@@ -100,16 +105,16 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
           <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
           {category==="risk" ? <span data-label="Sức bán">
             <strong>{number.format((item.forecast_sold ?? item.sold)/(item.forecast_days ?? history))} {item.unit.toLocaleLowerCase("vi")}/ngày</strong>
-            <small>{number.format(item.forecast_sold ?? item.sold)} bán ròng / {item.forecast_days ?? history} ngày</small>
-            {item.forecast_days < history && <small>Cả kỳ {number.format(item.sold)} / {history} ngày</small>}
+            <small>Bán ròng {number.format(item.forecast_sold ?? item.sold)} {item.unit.toLocaleLowerCase("vi")} / {item.forecast_days ?? history} ngày</small>
+            {item.forecast_days < history && <small>Cả kỳ {number.format(item.sold)} {item.unit.toLocaleLowerCase("vi")} / {history} ngày</small>}
           </span> : <span data-label="Tồn thực tế">{number.format(item.on_hand)}</span>}
           {category==="unknown" ? <span data-label="Đã rõ tuổi">{number.format(item.on_hand-item.unknown)}</span> :
           <span data-label="Khả dụng">{number.format(item.available)}
             {item.held>0&&<small>Giữ {number.format(item.held)} / {number.format(item.on_hand)}</small>}</span>}
           <span data-label={category==="aging" ? "Tuổi lô" : category==="unknown" ? "Chưa rõ tuổi" : "Còn đủ bán"}>
-            {category==="risk" ? <b className="stock-warning" data-level={(item.days_left??Infinity)<=lead?"out":"low"}>
-              {!item.available ? "Hết hàng" : (item.days_left??Infinity)<=lead ? "Đặt ngay" : "Sắp thiếu"}
-              {!!item.available && <small>{remaining(item)}</small>}</b>
+            {category==="risk" ? <b className="days-left" data-level={daysLevel(item.days_left)}>
+              {remaining(item)}
+            </b>
             : category==="aging" ? <><b>{number.format(item.days_old!)} ngày</b><small>Từ {periodLabel(item.oldest!,"day")}</small></>
             : <b>{number.format(item.unknown)} {item.unit.toLocaleLowerCase("vi")}</b>}</span>
           <span className={"plan-advice "+category}>{advice(item,category)}</span>
@@ -126,7 +131,7 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
           So sánh bình quân ngày trong 3, 7{history > 7 && " và " + history} ngày trọn vẹn gần nhất. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
         <p>Cảnh báo khi lượng khả dụng chia cho sức bán bình quân còn dưới {coverage} ngày.
           Mức cần nhập bằng lượng dự kiến bán trong {coverage} ngày làm tròn lên, cộng {reserve} đơn vị dự phòng rồi trừ lượng khả dụng.
-          Chỉ dự báo khi bán ròng dương. Thời gian chờ chỉ dùng để đánh dấu mức khẩn cấp. Kiểm tra hàng đang về trước khi đặt.</p>
+          Chỉ dự báo khi bán ròng dương.</p>
       </details> : category==="aging" && <details className="overview-formula">
         <summary>Cách tính tuổi tồn</summary>
         <p>Tuổi tồn là số ngày từ lần nhập cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước.

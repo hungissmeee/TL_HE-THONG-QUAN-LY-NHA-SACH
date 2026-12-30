@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Flame, RotateCcw, Search, Tags, TrendingUp, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -45,7 +46,6 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
     return () => controller.abort();
   }, [retry]);
 
-  useEffect(() => { list.current?.scrollTo(0, 0); }, [label, search, filter, kind, descending, retry]);
   const rows = useMemo(() => {
     const term = normalize(search.trim());
     return (catalog ?? []).map(item => {
@@ -65,6 +65,9 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
       return (descending ? -order : order) || a.name.localeCompare(b.name, "vi");
     });
   }, [catalog, search, filter, kind, edits, label, trend, descending]);
+
+  const pages = usePagedRows(rows, [label,search,filter,kind,descending,retry]);
+  useEffect(() => { list.current?.scrollTo(0, 0); }, [label,search,filter,kind,descending,retry,pages.page,pages.size]);
 
   function change(item: Item, mode: boolean | null) {
     setEdits(previous => {
@@ -131,11 +134,12 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
         {descending ? <ArrowDown size={16}/> : <ArrowUp size={16}/>}
       </button>
     </div>
-    <div className="trend-list" ref={list}>
+    {pages.controls}
+      <div className="trend-list" ref={list}>
       {!catalog && !error && <p role="status">Đang tải sản phẩm…</p>}
       {catalog && !rows.length && <p>{filter === "Ngoại lệ" && !search && !kind
         ? "Chưa có ngoại lệ cho nhãn này." : "Không tìm thấy sản phẩm phù hợp."}</p>}
-      {rows.map(({item, mode, active, auto}) => <div key={item.code === null ? "G"+item.group_id : "P"+item.code}
+      {pages.visible.map(({item, mode, active, auto}) => <div key={item.code === null ? "G"+item.group_id : "P"+item.code}
         className="trend-row" data-active={active} role="group" aria-label={item.name}>
         <div className="trend-product">
           <strong>{item.name}</strong>

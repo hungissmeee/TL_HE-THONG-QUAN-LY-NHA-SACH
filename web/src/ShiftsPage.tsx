@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -283,6 +284,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
   const [closing, setClosing] = useState<ShiftDetail | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const pages = usePagedRows(items, []);
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
@@ -340,12 +342,13 @@ function EmployeeShiftsPage({ user }: { user: User }) {
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
+      {pages.controls}
       <div className="table-scroll"><table className="data-table shift-overview-table">
         <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : items.length === 0 ? <tr><td colSpan={9} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
-            : items.map(item => <tr key={item.maca} onClick={() => setSelected(item)} className="interactive-row">
+            : pages.visible.map(item => <tr key={item.maca} onClick={() => setSelected(item)} className="interactive-row">
               <td><button className="table-link" onClick={event => { event.stopPropagation(); setSelected(item); }}>{item.maca}</button></td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td><ShiftStatus value={item.is_ended ? "Đã kết thúc" : "Đang diễn ra"}/></td>
@@ -390,6 +393,8 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
     [history, sortKey, direction],
   );
 
+  const currentPages = usePagedRows(current, []);
+  const historyPages = usePagedRows(sortedHistory, [query,period,startDate,endDate,sortKey,direction]);
   const load = useCallback(async (term: string, selectedPeriod: ShiftPeriod, from: string, to: string) => {
     if (selectedPeriod.endsWith("_quarter") || quarters.some(q => q.value === selectedPeriod)) {
       [from, to] = dateRange(selectedPeriod, businessDate);
@@ -504,12 +509,13 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
+      {currentPages.controls}
       <div className="table-scroll"><table className="data-table shift-current-table">
         <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th>{!isAdmin && <th>Đăng ký</th>}<th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading && !summary ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : current.length === 0 ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
-            : current.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
+            : currentPages.visible.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
               <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td>
               <td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
@@ -537,6 +543,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <button className="secondary-button" type="submit">Tìm kiếm</button>
         <button className="text-button" type="button" onClick={() => { setKeyword(""); setQuery(""); setPeriod("all"); void load("", "all", startDate, endDate); }}>Xóa lọc</button>
       </form>
+      {historyPages.controls}
       <div className="table-scroll"><table className="data-table shift-history-table">
         <thead><tr>
           <th><SortHead label="Mã ca" active={sortKey === "maca"} direction={direction} onClick={() => changeSort("maca")}/></th>
@@ -552,7 +559,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <tbody>
           {loading && history.length === 0 ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : sortedHistory.length === 0 ? <tr><td colSpan={9} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
-            : sortedHistory.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
+            : historyPages.visible.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
               <td><button type="button" className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td>{money(item.tien_dau_ca)} đ</td>

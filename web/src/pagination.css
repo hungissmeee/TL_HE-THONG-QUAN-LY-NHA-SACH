@@ -1,0 +1,21 @@
+.list-pagination, .list-pagination > div {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.list-pagination {
+  font-size:13px; color:var(--text-secondary); font-variant-numeric:tabular-nums;
+  min-width:0; padding:8px 12px; background:var(--surface);
+}
+.table-card > .list-pagination { border-bottom:1px solid var(--border); }
+.list-pagination > div { margin-left:auto; gap:5px; }
+.list-pagination button, select.page-size {
+  min-height:34px; background:var(--surface); color:var(--text); font:inherit;
+  border:1px solid var(--control-border); border-radius:6px; padding:5px 8px;
+}
+.list-pagination button { display:grid; place-items:center; min-width:34px; padding:5px; }
+.list-pagination button:disabled { opacity:.42; cursor:default; }
+.list-pagination button:hover:enabled { border-color:var(--primary); color:var(--primary); }
+.list-pagination span { white-space:nowrap; }
+@media(max-width:540px) {
+  .list-pagination { justify-content:space-between; padding:8px; }
+  .list-pagination > div { margin:auto; }
+}

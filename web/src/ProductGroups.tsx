@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { Description } from "./Description";
 import { DescriptionEditor } from "./DescriptionEditor";
 import { useEffect, useMemo, useState } from "react";
@@ -43,6 +44,7 @@ export function ProductGroupsPage() {
   const keyword = normalized(term.trim());
   const results = rows.filter(row=>row.search.includes(keyword));
 
+  const pages = usePagedRows(results, [keyword]);
   useEffect(() => {
     const controller = new AbortController();
     apiRequest<Catalog>(endpoint+"/catalog",{signal:controller.signal})
@@ -80,11 +82,11 @@ export function ProductGroupsPage() {
     </div>}
     {error&&<div className="business-error" role="alert">{error}</div>}
     {loading&&<div role="status" className="business-loading">Đang tải nhóm sản phẩm…</div>}
-    {catalog&&<div className="table-card">
+    {catalog&&<div className="table-card">{pages.controls}
       <table className="group-table" aria-label="Danh sách nhóm sản phẩm">
         <thead><tr><th>Tên nhóm</th><th>Số sản phẩm</th><th>Đại diện trên Shop</th></tr></thead>
         <tbody>
-          {results.map(group=>(
+          {pages.visible.map(group=>(
             <tr key={group.id} className="interactive-row" onClick={()=>setPanel({mode:"detail",group})}>
               <td><button className="table-link" type="button" aria-haspopup="dialog">{group.name}</button></td>
               <td>{group.members.length}<span className="group-mobile"> sản phẩm</span></td>

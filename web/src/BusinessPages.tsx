@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { Description, descriptionExcerpt } from "./Description";
 import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Parked, type ProductDraft } from "./ProductRecovery";
@@ -127,6 +128,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);const [viewing,setViewing]=useState<CatalogItem|null>(null);
   const [sortKey,setSortKey]=usePersistentState<keyof CatalogItem>("bookhub.pageState.catalogs."+catalogType+".sortKey","code");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.catalogs."+catalogType+".sortDirection","asc");
   const sortedItems=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
+  const pages = usePagedRows(sortedItems, [query,sortKey,sortDirection]);
   function toggleSort(key:keyof CatalogItem){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
@@ -172,8 +174,8 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
-      {sortedItems.map(item=><tr key={item.code} onClick={()=>setViewing(item)} className="interactive-row"><td className="code-cell">{item.code}</td><td><button className="table-link" onClick={event=>{event.stopPropagation();setViewing(item);}}>{item.name}</button></td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}</tr>)}
+    <div className="table-card">{pages.controls}{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
+      {pages.visible.map(item=><tr key={item.code} onClick={()=>setViewing(item)} className="interactive-row"><td className="code-cell">{item.code}</td><td><button className="table-link" onClick={event=>{event.stopPropagation();setViewing(item);}}>{item.name}</button></td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}</tr>)}
       {!items.length&&<tr><td colSpan={extraLabels[catalogType]?3:2} className="empty-cell">Không có dữ liệu phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số: {items.length}</footer></div>
     {(adding||editing)&&<Modal title={adding?"Thêm "+labels[catalogType].toLowerCase():"Chỉnh sửa "+labels[catalogType].toLowerCase()} onClose={()=>{setAdding(false);setEditing(null);}}>
@@ -641,6 +643,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
     && (!offer || (offer==="linked" ? !!p.makm : offer==="none" ? !p.makm : p.offer_scope===offer))
   ).sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),
     [items,sortKey,sortDirection,kind,visibility,stock,offer,tags]);
+  const pages = usePagedRows(sortedProducts, [query,kind,tags,visibility,stock,offer,sortKey,sortDirection]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
@@ -724,7 +727,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
     finally{setBusy(false);}
   }
   return <section className="business-page">
-    <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
+    <div className="business-toolbar product-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
       {permissions.can_add&&<button className="primary-button action-button" disabled={busy} onClick={()=>void openForm()}><Plus size={16}/>Thêm sản phẩm</button>}
       {canManageLabels && permissions.can_edit && <button className="secondary-button action-button"
         onClick={()=>{setNotice("");setShowLabels(true);}}><Tags size={17}/>Nhãn Shop</button>}
@@ -775,7 +778,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
         {sortDirection==="asc"?"↑ Tăng dần":"↓ Giảm dần"}
       </button>
     </div>
-    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr>
+    <div className="table-card">{pages.controls}{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr>
       <th>Ảnh</th>
       {productColumns.map(([key,label])=><th key={key}>
         <SortHeader label={label} active={sortKey===key} direction={sortDirection} onClick={()=>toggleSort(key)}/>
@@ -783,7 +786,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
       <th className="number-cell">Khối lượng (g)</th>
       <th className="number-cell" title="Dài × rộng × cao. Dấu — dùng giá trị mặc định khi tính cước.">Kích thước (mm)</th>
     </tr></thead><tbody>
-      {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={imageSource(productImageUrl(item),imageVersion)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
+      {pages.visible.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={imageSource(productImageUrl(item),imageVersion)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
         <td className="code-cell">{item.masp}</td>
         <td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.description&&<small className="product-short-description">{descriptionExcerpt(item.description)}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td>
         <td data-label="Loại sản phẩm">{item.loai}</td>

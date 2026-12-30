@@ -3442,7 +3442,7 @@ test("managers filter pending work across pages, search and order statuses", asy
       ghn_synced_at: queue === "cancel" ? "2026-12-15T10:15:00Z" : null,
     };
     if (queue !== "cancel") Object.assign(order, { status: "DA_HUY", payment_status: "CHO_HOAN_TIEN" });
-    return route.fulfill({ json: { items: [order], total: queue === "cancel" ? 26 : 1 } });
+    return route.fulfill({ json: { items: [order], total: queue === "cancel" ? 31 : 1 } });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
@@ -3452,8 +3452,8 @@ test("managers filter pending work across pages, search and order statuses", asy
   const pending = page.getByRole("button", { name: /DH-cancel-0/ });
   await expect(pending).toContainText("Đã chờ 17 phút");
   await expect(pending).toContainText("Đồng bộ GHN gần nhất lúc");
-  await page.getByRole("button", { name: "Tiếp", exact: true }).click();
-  await expect(page.getByText("DH-cancel-25")).toBeVisible();
+  await page.getByRole("button", { name: "Trang sau", exact: true }).click();
+  await expect(page.getByText("DH-cancel-30")).toBeVisible();
   await queue.selectOption({ label: "Chờ kiểm nhận và nhập lại" });
   await expect(page.getByText("DH-restock-0")).toBeVisible();
   await expect(page.getByText("Chưa ghi nhận lần đồng bộ GHN")).toBeVisible();
@@ -3572,9 +3572,10 @@ test("overview separates sellable stock and opens the selected order or product 
   await expect(page.getByRole("button", {name: /SP001/})).toContainText("4");
   await page.getByRole("button", {name: "Trang tồn kho sau"}).click();
   await expect(page.getByText(/SP006/)).toBeVisible();
-  await page.getByRole("group", {name:"Cảnh báo tồn kho"}).getByRole("button", {name:"1 hết hàng"}).click();
+  await expect(page.getByRole("group",{name:"Cảnh báo tồn kho"})).toContainText("7 sản phẩm sắp hết hàng");
+  await page.getByRole("group", {name:"Cảnh báo tồn kho"}).getByRole("button", {name:"1 sản phẩm hết hàng"}).click();
   await expect(page.getByRole("region", { name:"Tồn kho cần bổ sung" })).toBeFocused();
-  await expect(page.getByRole("button", { name:"Hết hàng 1" })).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".stock-panel").getByRole("button", { name:"1 sản phẩm hết hàng" })).toHaveAttribute("aria-pressed","true");
   await expect(page.getByText(/SP008/)).toBeVisible();
   expect(await page.locator(".overview").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.getByRole("button", {name: /SP008/}).click();
@@ -4216,6 +4217,8 @@ test("paging and sorting keep full report totals and applied filters for export"
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   const rows=page.locator(".report-table tbody tr");
   const footer=page.locator(".report-table tfoot");
+  await expect(rows).toHaveCount(30);
+  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
   await expect(rows).toHaveCount(100);
   await page.getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(1);
@@ -4431,7 +4434,7 @@ test("book vote management requires a full bracket and keeps past results separa
   await page.route("**/api/v1/book-vote/history/7",route=>route.fulfill({json:{game:{...past,current:1,
     round_starts:[past.started],rounds:[[{slot:1,books:books.slice(0,2),winner:"BC1"}]]}}}));
   let opened=false;
-  await page.route("**/api/v1/book-vote/books?*",route=>route.fulfill({json:{items:books,more:false}}));
+  await page.route("**/api/v1/book-vote/books?*",route=>route.fulfill({json:{items:books,total:books.length,more:false}}));
   await page.route("**/api/v1/book-vote",async route=>{
     if(route.request().method()==="GET") return route.fulfill({json:{game:opened?game:null}});
     expect(route.request().postDataJSON()).toEqual({title:game.title,automatic:true,books:books.map(b=>b.code)});
@@ -4493,7 +4496,7 @@ test("book vote only offers ending after a winner and keeps cancelled and hidden
   const history=[makeGame(6,"Cuộc thi cũ",ended)];
   const path="**/api/v1/book-vote";
   await page.route(path,route=>route.fulfill({json:{game}}));
-  await page.route(path+"/books?*",route=>route.fulfill({json:{items:books,more:false}}));
+  await page.route(path+"/books?*",route=>route.fulfill({json:{items:books,total:books.length,more:false}}));
   await page.route(path+"/history",route=>route.fulfill({json:{items:history,more:false}}));
   await page.route(path+"/history/*",route=>route.fulfill({json:{
     game:history.find(g=>route.request().url().endsWith("/"+g.id))}}));
@@ -4924,6 +4927,16 @@ test("report chart orders periods, shows losses and switches to the full channel
   await page.getByRole("button",{name:"Biểu đồ tỷ trọng"}).click();
   await expect(page.locator(".chart-key")).toContainText("Tại quầy70%700 đ");
   await expect(page.locator(".chart-key")).toContainText("Shop30%300 đ");
+  const ring=page.locator(".chart-main .chart-ring");
+  const box=(await ring.boundingBox())!;
+  for(const [x,label] of [[0.09,"Shop300 đ · 30%"],[0.91,"Tại quầy700 đ · 70%"]] as const){
+    await ring.hover({position:{x:box.width*x,y:box.height/2}});
+    await expect(ring.getByRole("tooltip")).toHaveText(label);
+  }
+  await ring.hover();
+  await expect(ring.getByRole("tooltip")).toHaveCount(0);
+  await ring.locator("path").last().focus();
+  await expect(ring.getByRole("tooltip")).toHaveText("Shop300 đ · 30%");
   for(const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:840});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -5345,7 +5358,7 @@ test("customer directory requires permission and supports retry and paging", asy
   await page.route("**/api/v1/customers/search", r=>{
     if(unavailable)return r.fulfill({status:500,json:{detail:"Lỗi tải khách hàng"}});
     const offset=r.request().postDataJSON().offset;
-    return r.fulfill({json:{items:[offset===20?{...member,code:"KH21",name:"Mai Hoa"}:member],total:21}});
+    return r.fulfill({json:{items:[offset===30?{...member,code:"KH31",name:"Mai Hoa"}:member],total:31}});
   });
   await page.reload();
   await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
@@ -5413,8 +5426,8 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   await expect(hits.first()).toHaveAccessibleName("Quý 1/2026 · 10.000 đ");
   await expect(hits.nth(1)).toHaveAccessibleName("Quý 2/2026 · Không có dữ liệu");
   await expect(hits.last()).toHaveAccessibleName("Quý 3/2026 · 10.000 đ");
-  await expect(page.locator(".chart-heading h3")).toHaveText("Giảm giá hóa đơn theo quý");
-  await expect(page.locator(".report-chart .chart-axes")).toContainText("Trục X Quý");
+  await expect(page.locator(".chart-title")).toHaveText("Giảm giá hóa đơn theo quý");
+  await expect(page.locator(".report-chart .chart-axis-x")).toHaveText("Quý");
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.locator(".report-table tbody td:first-child")).toHaveText(["Quý 1/2026","Quý 3/2026"]);
   await page.getByRole("button",{name:"Biểu đồ",exact:true}).click();
@@ -5600,6 +5613,10 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   const trend = page.getByRole("region",{name:"Biểu đồ doanh thu"});
   const hits = trend.locator(".time-hit");
   await expect(hits).toHaveCount(7);
+  await expect(trend.locator(".chart-axis-x")).toHaveText("Ngày");
+  await hits.nth(5).hover();
+  await expect(hits.nth(5)).toHaveClass(/picked/);
+  expect(await hits.nth(5).evaluate(el=>getComputedStyle(el).backgroundColor)).toMatch(/^rgba\(.*?, 0\.0/);
   await expect(hits.first()).toHaveAccessibleName("06/12/2026 · 7.400.000 đ");
   await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("month");
   await expect(hits).toHaveCount(12);
@@ -5614,7 +5631,7 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await expect(ranking.locator("li span")).toHaveText(["Bút bi · SP08","Bút bi · SP01"]);
   await expect(ranking.locator(".stock-warning")).toHaveText(["Hết hàng","Sắp hết · còn 4"]);
   await expect(page.locator(".revenue-card.day")).toContainText("12 đơn giao thành công");
-  await expect(trend.locator(".chart-axes")).toContainText("Trục Y Doanh thu (đồng)");
+  await expect(trend.locator(".chart-axis-y")).toHaveText("Doanh thu (đồng)");
   await ranking.getByRole("button",{name:"Xếp hạng theo nhóm hàng"}).click();
   await ranking.getByLabel("Kỳ bán chạy").selectOption("day");
   await expect(ranking.locator("li")).toHaveCount(1);
@@ -5772,9 +5789,11 @@ test("delivered metric counts orders separately from units and switches axis lab
   await expect(page.locator(".report-summary .chosen")).toHaveText("Số đơn giao thành công2");
   await expect(page.locator(".metric-hint")).toContainText("vận đơn mới nhất");
   await page.getByLabel("Nhóm theo").selectOption("9");
-  await expect(page.locator(".chart-axes span")).toHaveText(["Trục X Số đơn giao thành công (đơn)","Trục Y Mã khuyến mãi"]);
+  await expect(page.locator(".chart-axis-x")).toHaveText("Số đơn giao thành công (đơn)");
+  await expect(page.locator(".chart-axis-y")).toHaveText("Mã khuyến mãi");
   await page.getByRole("button",{name:"Biểu đồ cột"}).click();
-  await expect(page.locator(".chart-axes span")).toHaveText(["Trục X Mã khuyến mãi","Trục Y Số đơn giao thành công (đơn)"]);
+  await expect(page.locator(".chart-axis-x")).toHaveText("Mã khuyến mãi");
+  await expect(page.locator(".chart-axis-y")).toHaveText("Số đơn giao thành công (đơn)");
 });
 
 test("dashboard flags fast depletion and aging lots with independent actions on mobile",async({page})=>{
@@ -5785,38 +5804,95 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
     const query = new URL(route.request().url()).searchParams;
     queries.push(query);
     const stock={unit:"Cuốn",on_hand:8,held:2,available:6,oldest:null,days_old:null,unknown:0};
-    return route.fulfill({json:{start:"2026-11-12",end:"2026-12-11",items:[
-      {...stock,code:"BK1",name:"Sách bán nhanh",sold:30,days_left:6,reorder:query.get("coverage")==="7"?3:10},
+    return route.fulfill({json:{start:"2026-12-05",end:"2026-12-11",items:[
+      {...stock,code:"BK1",name:"Sách bán nhanh",sold:12,forecast_days:3,forecast_sold:12,available:24,on_hand:26,days_left:6,reorder:query.get("coverage")==="7"?14:42},
+      {...stock,code:"BK4",name:"Còn ít",on_hand:5,sold:7,forecast_days:7,forecast_sold:7,available:3,days_left:3,reorder:14},
+      {...stock,code:"BK5",name:"Đã bán hết",on_hand:2,sold:7,forecast_days:7,forecast_sold:7,available:0,days_left:0,reorder:17},
       {...stock,code:"BK2",name:"Sách tồn lâu",sold:0,days_left:null,reorder:0,oldest:"2026-09-01",days_old:102},
       {...stock,code:"BK3",name:"Sách thiếu phiếu nhập",sold:0,days_left:null,reorder:0,unknown:8},
     ]}});
   });
   await page.goto("/");
   const panel=page.getByRole("region",{name:"Cảnh báo và gợi ý nhập hàng"});
-  await expect(panel).toContainText("Nhập thêm 10 cuốn");
-  await expect(panel).toContainText("Khoảng 6 ngày");
+  await expect(panel).toContainText("Nhập thêm 14 cuốn");
+  await expect(panel).toContainText("Cả kỳ 12 cuốn / 7 ngày");
+  await expect(panel.locator(".days-left")).toHaveText(["0 ngày","Khoảng 3 ngày","Khoảng 6 ngày"]);
+  await expect(panel.locator(".days-left[data-level=out]")).toHaveText("0 ngày");
+  await expect(panel.locator(".days-left[data-level=low]")).toHaveText("Khoảng 3 ngày");
   await expect(panel.getByLabel("Tồn từ")).toHaveCount(0);
-  await panel.getByLabel("Chờ hàng về").selectOption("7");
-  await expect(panel.locator(".stock-warning")).toContainText("Đặt ngay");
-  expect(Object.fromEntries(queries[0])).toEqual({history:"30",coverage:"14",reserve:"2",age:"90"});
-  await panel.getByLabel("Dự trữ").selectOption("7");
-  await expect(panel).toContainText("Nhập thêm 3 cuốn");
-  await panel.getByRole("button",{name:/Tồn lâu 1/}).click();
+  await expect(panel.getByLabel("Chờ hàng về")).toHaveCount(0);
+  expect(Object.fromEntries(queries[0])).toEqual({history:"7",coverage:"7",reserve:"10",age:"90"});
+  await panel.getByLabel("Dự trữ").selectOption("14");
+  await expect(panel).toContainText("Nhập thêm 42 cuốn");
+  await panel.getByRole("button",{name:/1 sản phẩm tồn lâu/}).click();
   await expect(panel.locator("select")).toHaveCount(1);
   await expect(panel.getByLabel("Tồn từ")).toBeVisible();
   await expect(panel).toContainText("102 ngày");
   await expect(panel).toContainText("Từ 01/09/2026");
   await expect(panel).toContainText("Tạm ngừng nhập");
-  await panel.getByRole("button",{name:/Chưa rõ tuổi 1/}).click();
+  await panel.getByRole("button",{name:/1 sản phẩm chưa rõ tuổi tồn/}).click();
   await expect(panel.locator("select")).toHaveCount(0);
   await expect(panel).toContainText("Đối chiếu phiếu nhập");
   for (const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:800});
-    for (const name of [/Nguy cơ hết hàng 1/, /Tồn lâu 1/, /Chưa rõ tuổi 1/]) {
+    for (const name of [/3 sản phẩm có nguy cơ hết hàng/, /1 sản phẩm tồn lâu/, /1 sản phẩm chưa rõ tuổi tồn/]) {
       await panel.getByRole("button",{name}).click();
       expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     }
   }
   await panel.getByRole("button",{name:/BK3/}).click();
   await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("BK3");
+});
+
+test("admin products paginate filtered results and allow showing all rows",async({page})=>{
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  const items=Array.from({length:65},(_,i)=>({masp:"SP"+(101+i),tensp:"Sách "+i,loai:"Sách",dvt:"Cuốn",slton:i<33?10:0,giaban:10000}));
+  await page.route(url=>url.pathname==="/api/v1/products",r=>r.fulfill({json:{items}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const rows=page.locator(".product-table tbody tr");
+  const size=page.getByLabel("Số dòng mỗi trang");
+  await expect(rows).toHaveCount(30);
+  await expect(size).toHaveValue("30");
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(rows.first()).toContainText("SP131");
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(rows).toHaveCount(5);
+  await page.getByLabel("Lượng tồn",{exact:true}).selectOption("out");
+  await expect(rows).toHaveCount(30);
+  await expect(rows.first()).toContainText("SP134");
+  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await size.selectOption({label:"Toàn bộ"});
+  await expect(rows).toHaveCount(32);
+  await page.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  await expect(rows).toHaveCount(65);
+  await size.selectOption("50");
+  await expect(rows).toHaveCount(50);
+  await page.setViewportSize({width:320,height:800});
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(rows).toHaveCount(15);
+  expect(await page.locator(".list-pagination").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test("customer paging combines bounded responses for 100 rows and all filtered results",async({page})=>{
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me",r=>r.fulfill({json:{...manager,permissions:[...manager.permissions,"customers"]}}));
+  const customers=Array.from({length:115},(_,i)=>({...member,code:"KH"+i}));
+  await page.route("**/api/v1/customers/search",r=>{
+    const {offset,limit}=r.request().postDataJSON();
+    expect(limit).toBeLessThanOrEqual(50);
+    return r.fulfill({json:{items:customers.slice(offset,offset+limit),total:customers.length}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
+  const rows=page.locator(".customer-row");
+  await expect(rows).toHaveCount(30);
+  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
+  await expect(rows).toHaveCount(100);
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(rows).toHaveCount(15);
+  await page.getByLabel("Số dòng mỗi trang").selectOption("all");
+  await expect(rows).toHaveCount(115);
+  await expect(rows.last()).toContainText("KH114");
 });

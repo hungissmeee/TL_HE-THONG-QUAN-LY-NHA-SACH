@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChartBar, ChartColumn, ChartLine, ChartPie } from "lucide-react";
 import type { ReportData } from "./ReportsPage";
 import { ReportMetricPicker } from "./ReportMetricPicker";
@@ -14,9 +14,11 @@ const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
 const percent=(v:number)=>v.toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
 const compact=new Intl.NumberFormat("vi-VN",{notation:"compact",maximumFractionDigits:1});
 
-export function AxisLabels({x,y}:{x:string;y:string}) {
+export function ChartAxes({x,y,children}:{x:string;y:string;children:ReactNode}) {
   return <div className="chart-axes">
-    <span><b>Trục X</b> {x}</span><span><b>Trục Y</b> {y}</span>
+    <span className="chart-axis-y">{y}</span>
+    {children}
+    <span className="chart-axis-x">{x}</span>
   </div>;
 }
 
@@ -41,26 +43,43 @@ function Breakdown({points,pretty}:Plot) {
   const slices=points.length<=6?points:[...points.slice(0,5),{
     label:"Còn lại ("+(points.length-5)+")",value:points.slice(5).reduce((sum,p)=>sum+p.value,0),
   }];
-  let start=0;
-  const stops=slices.map(({value},i)=>{
-    const from=start;
-    start+=value/total*100;
-    return colors[i]+" "+from+"% "+start+"%";
-  });
+  const [active,setActive]=useState<number | null>(null);
+  const selected=slices[active ?? 0] ?? slices[0];
+  const share=(value:number)=>percent(value/total*100);
+  const position=(angle:number)=>[50+41*Math.sin(angle),50-41*Math.cos(angle)].join(" ");
+  let end=0;
   return <div className="chart-breakdown">
-    <div className="chart-ring" aria-hidden="true" style={{background:"conic-gradient("+stops.join(",")+")"}}>
-      <div><b>{percent(slices[0].value/total*100)}</b><span>{slices[0].label}</span></div>
+    <div className="chart-ring">
+      <svg viewBox="0 0 100 100" fill="none" strokeWidth="16">
+        {slices.map(({label,value},i)=>{
+          if(!value) return null;
+          const start=end;
+          end+=value/total*2*Math.PI;
+          // Two arcs also cover a single slice that fills the entire ring.
+          const path="M "+position(start)+" A 41 41 0 0 1 "+position((start+end)/2)+" A 41 41 0 0 1 "+position(end);
+          return <path key={i} d={path} stroke={colors[i]} tabIndex={0} role="img"
+            aria-label={label+" · "+pretty(value)+" · "+share(value)}
+            onPointerEnter={()=>setActive(i)} onPointerLeave={()=>setActive(null)}
+            onFocus={()=>setActive(i)} onBlur={()=>setActive(null)} onClick={()=>setActive(i)}
+            className={active===i?"picked":undefined}/>;
+        })}
+      </svg>
+      <div className="ring-center" aria-hidden="true"><b>{share(selected.value)}</b><span>{selected.label}</span></div>
+      {active!=null && <div className="ring-tooltip" role="tooltip">
+        <strong>{selected.label}</strong>
+        {pretty(selected.value)} · {share(selected.value)}
+      </div>}
     </div>
     <div className="chart-key">
-      {slices.map(({label,value},i)=><div key={i}>
-        <i style={{background:colors[i]}}/><span>{label}</span><b>{percent(value/total*100)}</b>
+      {slices.map(({label,value},i)=><div key={i} className={active===i?"picked":undefined}>
+        <i style={{background:colors[i]}}/><span>{label}</span><b>{share(value)}</b>
         <small>{pretty(value)}</small>
       </div>)}
     </div>
   </div>;
 }
 
-export function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTime:boolean}) {
+export function AxisChart({points,pretty,line,byTime,dimension,measure}:Plot & {line:boolean; byTime:boolean; dimension:string; measure:string}) {
   const [active,setActive]=useState(()=>byTime ? points.reduce((last,p,i)=>p.missing?last:i,0) : 0);
   const read=(p:Point)=>p.missing?"Không có dữ liệu":pretty(p.value);
   const id=useId().replace(/:/g,"");
@@ -89,6 +108,7 @@ export function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTi
     <div className="chart-readout" aria-live="polite">
       <span>{selected.label}</span><b className={selected.value<0?"loss":""}>{read(selected)}</b>
     </div>
+    <ChartAxes x={dimension} y={measure}>
     <div className="chart-plot">
       {ticks.map(tick=><div key={tick} className={tick===0?"grid-line zero":"grid-line"} style={{top:y(tick)+"%"}}>
         <span>{compact.format(tick)}</span>
@@ -115,6 +135,7 @@ export function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTi
         {byTime ? points[i].label.replace(/^Quý /,"Q").replace(/^(\d\d\/\d\d)\/\d{4}$/,"$1") : points[i].label}
       </span>)}
     </div>
+    </ChartAxes>
   </div>;
 }
 
@@ -132,8 +153,8 @@ function Findings({points,pretty,byTime,report,group,skipped,metric}:Plot & {
   const lowStock=stock.filter(value=>value==="Sắp hết").length;
   return <aside className="chart-findings" aria-label="Điểm đáng chú ý">
     <h3>Điểm đáng chú ý</h3>
-    {out>0&&<p className="chart-alert">{out} mặt hàng không còn hàng để bán.</p>}
-    {lowStock>0&&<p className="chart-alert">{lowStock} mặt hàng sắp hết. Xem cột cảnh báo trong Bảng chi tiết.</p>}
+    {out>0&&<p className="chart-alert">{out} sản phẩm hết hàng.</p>}
+    {lowStock>0&&<p className="chart-alert">{lowStock} sản phẩm sắp hết hàng. Xem cột cảnh báo trong Bảng chi tiết.</p>}
     {skipped>0&&<p>{report.key==="stock_card"?"Đã loại "+skipped+" dòng số dư đầu kỳ.":"Đã loại "+skipped+" chứng từ không hợp lệ."}</p>}
     {byTime&&before&&<div className="chart-change">
       <span>{last.label} so với {before.label}</span>
@@ -202,7 +223,6 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
       <div className="chart-main">
         {points.length?<><div className="chart-caption">
           <div className="chart-heading">
-            <h3>{style==="ring"?"Tỷ trọng ":""}{style==="ring"?title(metric).toLocaleLowerCase("vi"):title(metric)} theo {dimension.toLocaleLowerCase("vi")}</h3>
             {groups.length>1 && <label>Nhóm theo
               <select aria-label="Nhóm theo" value={group} onChange={event=>
                 onSelect({metric,group:Number(event.target.value)})}>
@@ -234,11 +254,13 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
             {bottom?"Thấp đến cao":"Cao đến thấp"}
           </button>}
         </div>}
-        {style==="ring"?<div className="chart-axes">Tỷ trọng (%) · {measure}</div>:
-          <AxisLabels x={style==="bars"?measure:dimension} y={style==="bars"?dimension:measure}/>}
-        {style==="ring"?<Breakdown points={data} pretty={pretty}/>:
-          style==="bars"?<Ranking points={points} pretty={pretty}/>:
-            <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime} pretty={pretty}/>}
+        <h3 className="chart-title">
+          {style==="ring"?"Tỷ trọng "+title(metric).toLocaleLowerCase("vi"):title(metric)} theo {dimension.toLocaleLowerCase("vi")}
+        </h3>
+        {style==="ring"?<Breakdown points={data} pretty={n=>pretty(n)+(["đồng","%"].includes(unit)?"":" "+unit)}/>:
+          style==="bars"?<ChartAxes x={measure} y={dimension}><Ranking points={points} pretty={pretty}/></ChartAxes>:
+            <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime}
+              pretty={pretty} dimension={dimension} measure={measure}/>}
         {interval && observed.length<data.length && <p className="chart-note">
           {observed.length}/{data.length} {periodNames[interval].toLocaleLowerCase("vi")} có dữ liệu.
           {" "}Các mốc trống không tính vào nhận xét.

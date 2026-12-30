@@ -15,7 +15,7 @@ from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import VIETNAM_TIMEZONE
 from backend.routes.common import require_page
 from core.bao_cao.repository import BaoCaoRepository
-from core.bao_cao.service import BaoCaoService
+from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT_SALES_DAYS, BaoCaoService
 
 logger = logging.getLogger("bookstore.web.reports")
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
@@ -578,7 +578,7 @@ def _report_parameters(
     keyword: str,
     threshold: int,
     status: str,
-    history=30, coverage=14, reserve=2, years=1, tier=0,
+    history=DEFAULT_SALES_DAYS, coverage=DEFAULT_COVERAGE_DAYS, reserve=DEFAULT_RESERVE, years=1, tier=0,
 ):
     require_page(context, "report_center")
     definition = _get_report(report_key)
@@ -659,9 +659,9 @@ def export_report(
     status: str = Query(default="all", pattern="^(all|low|out)$"),
     years: int = Query(default=1, ge=0, le=2),
     tier: int = Query(default=0, ge=0, le=4),
-    history: int = Query(default=30, ge=1, le=365),
-    coverage: int = Query(default=14, ge=1, le=365),
-    reserve: int = Query(default=2, ge=0, le=100000),
+    history: int = Query(default=DEFAULT_SALES_DAYS, ge=1, le=365),
+    coverage: int = Query(default=DEFAULT_COVERAGE_DAYS, ge=1, le=365),
+    reserve: int = Query(default=DEFAULT_RESERVE, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     payload = _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier)
@@ -685,9 +685,9 @@ def get_report(
     status: str = Query(default="all", pattern="^(all|low|out)$"),
     years: int = Query(default=1, ge=0, le=2),
     tier: int = Query(default=0, ge=0, le=4),
-    history: int = Query(default=30, ge=1, le=365),
-    coverage: int = Query(default=14, ge=1, le=365),
-    reserve: int = Query(default=2, ge=0, le=100000),
+    history: int = Query(default=DEFAULT_SALES_DAYS, ge=1, le=365),
+    coverage: int = Query(default=DEFAULT_COVERAGE_DAYS, ge=1, le=365),
+    reserve: int = Query(default=DEFAULT_RESERVE, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier)

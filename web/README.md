@@ -128,6 +128,8 @@ Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm v�
 
 ## Phân hệ đã nối API
 
+Danh sách dài trong Admin mặc định hiển thị **30 dòng** mỗi trang. Chọn **50 dòng**, **100 dòng** hoặc **Toàn bộ** để xem nhiều hơn. Tìm kiếm, lọc và sắp xếp áp dụng cho cả danh sách. Các bảng tóm tắt trên Tổng quan giữ 5 dòng mỗi trang.
+
 - **Sản phẩm:** tìm kiếm, sắp xếp, xem chi tiết, thêm, chỉnh sửa và xóa mềm.
 - **Danh mục:** tác giả, thể loại, nhà xuất bản và thương hiệu; tìm kiếm, xem, thêm, sửa và xóa mềm.
 - **Nhà cung cấp:** tìm kiếm, lọc trạng thái, xem, thêm, chỉnh sửa, ngừng hoạt động và kích hoạt lại.

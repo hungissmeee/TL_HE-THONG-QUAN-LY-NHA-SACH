@@ -107,7 +107,7 @@ export function useDocumentList<T>(page: Page, setError: (message: string) => vo
     setApplied({ quick, from, to, term });
   }
 
-  return { data, loading, keyword, setKeyword, dates: { quick, from, to, select, edit }, search, clear: () => reset("all"), reset, refresh };
+  return { data, loading, appliedFilters: [start, end, applied.term], keyword, setKeyword, dates: { quick, from, to, select, edit }, search, clear: () => reset("all"), reset, refresh };
 }
 
 const collator = new Intl.Collator("vi", {numeric:true, sensitivity:"base"});

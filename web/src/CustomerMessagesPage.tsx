@@ -1,13 +1,13 @@
+import { defaultPageSize, fetchPage, type PageSize, OffsetPagination } from "./Pagination";
 import { vietnamDate as date, vietnamHourMinute as clock } from "./vietnamDates";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Inbox, MessagesSquare, RefreshCw, Reply, Search, X } from "lucide-react";
+import { ArrowLeft, Inbox, MessagesSquare, RefreshCw, Reply, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { Conversation, staffBase, staffLabel, type StaffSender, useChatEvents } from "./SupportChat";
 import "./customer-messages.css";
 
 type Contact = StaffSender & { customer_code: string; name: string; preview: string; pending: boolean; sent_at: string };
 type InboxPage = { items: Contact[]; pending: number; total: number };
-const pageSize = 30;
 const narrow = "(max-width: 760px)";
 
 // Keep a single subscription alive while staff use other modules.
@@ -37,19 +37,21 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
   const [search, setSearch] = useState("");
   const [pendingOnly, setPendingOnly] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [size,setSize] = useState<PageSize>(defaultPageSize);
   const [result, setResult] = useState<InboxPage>();
   const [selected, setSelected] = useState<Contact | null>(null);
   const [error, setError] = useState("");
   const drafts = useRef(new Map<string, string>());
   const query = new URLSearchParams({
-    pending: String(pendingOnly), keyword: search.trim(), limit: String(pageSize), offset: String(offset),
+    pending: String(pendingOnly), keyword: search.trim(),
   }).toString();
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const data = await apiRequest<InboxPage>(staffBase + "?" + query, { signal: controller.signal });
+        const data = await fetchPage(offset,size,100,(start,limit)=>
+          apiRequest<InboxPage>(staffBase+"?"+query+"&limit="+limit+"&offset="+start, {signal:controller.signal}));
         if (controller.signal.aborted) return;
         setError("");
         setPending(data.pending);
@@ -62,7 +64,7 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
       }
     }, search.trim() ? 200 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [query, revision, offset, search, setPending]);
+  }, [query, revision, size, offset, search, setPending]);
 
   function changeList(nextOffset: number) {
     setOffset(nextOffset);
@@ -103,7 +105,7 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
             }}>Chờ trả lời <b>{pending}</b></button>
           </div>
         </div>
-        <div className="inbox-contacts" role="region" aria-label="Danh sách hội thoại" key={query}>
+        <div className="inbox-contacts" role="region" aria-label="Danh sách hội thoại" key={query+":"+offset+":"+size}>
           {error ? <div className="inbox-empty" role="alert">{error}<button type="button" onClick={sync}>Thử lại</button></div>
             : !result ? <div className="inbox-empty">Đang tải hộp thư…</div>
             : !result.items.length ? <div className="inbox-empty"><Inbox size={32}/>
@@ -131,11 +133,8 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
               </button>;
             })}
         </div>
-        {result && result.total > 0 && <div className="inbox-pages">
-          <span>{offset + 1}–{offset + result.items.length} / {result.total} hội thoại</span>
-          <button type="button" aria-label="Trang hội thoại trước" disabled={!offset} onClick={() => changeList(offset - pageSize)}><ChevronLeft size={18}/></button>
-          <button type="button" aria-label="Trang hội thoại sau" disabled={offset + pageSize >= result.total} onClick={() => changeList(offset + pageSize)}><ChevronRight size={18}/></button>
-        </div>}
+        {result && <OffsetPagination total={result.total} size={size} offset={offset}
+          onOffset={changeList} onSize={setSize}/>}
       </div>
       <section className="inbox-thread chat-panel" aria-label="Nội dung hội thoại">
         {!current ? <div className="inbox-empty"><MessagesSquare size={38}/>Chọn một khách hàng để xem tin nhắn.</div> : <>

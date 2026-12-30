@@ -1,3 +1,4 @@
+import { usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { QuantityInput } from "./QuantityInput";
@@ -412,7 +413,7 @@ function ReturnDetail({ data, error, onClose, onDelete }: {
 
 export function ReturnsPage() {
   const [error, setError] = useState("");
-  const { data, loading, keyword, setKeyword, dates, search, clear, refresh } = useDocumentList<ReturnListResponse>("returns", setError);
+  const { data, loading, keyword, setKeyword, dates, appliedFilters, search, clear, refresh } = useDocumentList<ReturnListResponse>("returns", setError);
   const items = data?.items ?? [];
   const permissions = data?.permissions ?? { can_create: false, can_delete: false };
   const [notice, setNotice] = useState("");
@@ -426,6 +427,7 @@ export function ReturnsPage() {
     [items, sortKey, direction],
   );
 
+  const pages = usePagedRows(sorted, [appliedFilters,sortKey,direction]);
   async function openDetail(code: string) {
     setError("");
     try {
@@ -476,7 +478,7 @@ export function ReturnsPage() {
 
     {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
-    <div className="table-card">
+    <div className="table-card">{pages.controls}
       <div className="table-footer">Tổng số phiếu đổi trả: {items.length}</div>
       <div className="table-scroll"><table className="data-table return-list-table">
         <thead><tr>
@@ -491,7 +493,7 @@ export function ReturnsPage() {
         <tbody>
           {loading ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có phiếu đổi trả trong khoảng ngày đã chọn.</td></tr>
-            : sorted.map(item => <tr key={item.mapdt} onClick={() => void openDetail(item.mapdt)} className="interactive-row">
+            : pages.visible.map(item => <tr key={item.mapdt} onClick={() => void openDetail(item.mapdt)} className="interactive-row">
               <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.mapdt); }}>{item.mapdt}</button></td><td>{dateTime(item.ngay)}</td><td>{item.mahd}</td>
               <td>{item.tennv}</td><td>{item.reason}</td><td>{item.quantity}</td><td>{money(item.refund)} đ</td>
               

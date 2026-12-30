@@ -1,3 +1,4 @@
+import { defaultPageSize, fetchPage, type PageSize, OffsetPagination } from "./Pagination";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, Ban, Check, EyeOff, Plus, Search, Shuffle, Trophy, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -12,7 +13,8 @@ type Actions = {busy: boolean; send: (body: object, suffix?: string) => Promise<
 function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void}) {
   const [term, setTerm] = useState("");
   const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<{items: Book[]; more: boolean}>();
+  const [size,setSize] = useState<PageSize>(defaultPageSize);
+  const [page, setPage] = useState<{items: Book[]; total: number}>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -21,15 +23,17 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
     setError("");
     const timer = window.setTimeout(async () => {
       try {
-        const query = new URLSearchParams({keyword: term.trim(), offset: String(offset)});
-        const result = await apiRequest<{items: Book[]; more: boolean}>(path + "/books?" + query, {signal: controller.signal});
+        const result = await fetchPage(offset,size,100,(start,limit)=>{
+          const query = new URLSearchParams({keyword:term.trim(),offset:String(start),limit:String(limit)});
+          return apiRequest<{items:Book[];total:number}>(path+"/books?"+query,{signal:controller.signal});
+        });
         if (!controller.signal.aborted) setPage(result);
       } catch (reason) {
         if (!controller.signal.aborted) setError((reason as Error).message);
       }
     }, 220);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [term, offset, retry]);
+  }, [term, offset, size, retry]);
 
   return <section className="bv-box">
     <h2>Chọn sách trên Shop</h2>
@@ -52,11 +56,8 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
           </button>;
         })}
       </div>
-      <div className="bv-row">
-        <button disabled={!offset} onClick={() => setOffset(offset-20)}>Trước</button>
-        <span>Trang {offset/20 + 1}</span>
-        <button disabled={!page.more} onClick={() => setOffset(offset+20)}>Sau</button>
-      </div>
+      <OffsetPagination total={page.total} size={size} offset={offset}
+          onOffset={setOffset} onSize={setSize}/>
     </>}
   </section>;
 }

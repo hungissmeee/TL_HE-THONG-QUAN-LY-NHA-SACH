@@ -1,9 +1,11 @@
+import { usePagedRows } from "./Pagination";
 import { quarters, dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart, type ChartSelection } from "./ReportChart";
 import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
+import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 
 type ReportItem = { key: string; title: string; search?: boolean; period?: boolean; no_date?: boolean; today_only?: boolean; stock_filter?: boolean };
@@ -47,7 +49,6 @@ function formatReportDate(value: unknown, period = "day"): string {
   return day + "/" + month + "/" + year + (time ? " " + time : "");
 }
 
-const pageSize = 100;
 const integer = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 function formatReportMoney(value: number): string {
@@ -105,7 +106,6 @@ export function ReportsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [table, setTable] = useState(false);
   const [chartSelection, setChartSelection] = useState<ChartSelection>({});
-  const [page, setPage] = useState(0);
   const tableScroll = useRef<HTMLDivElement>(null);
   const today = useVietnamToday();
   const request = useRef<AbortController | null>(null);
@@ -118,9 +118,9 @@ export function ReportsPage() {
   const [keyword, setKeyword] = useState("");
   const [years, setYears] = useState(1);
   const [tier, setTier] = useState(0);
-  const [history, setHistory] = useState(30);
-  const [coverage, setCoverage] = useState(14);
-  const [reserve, setReserve] = useState(2);
+  const [history, setHistory] = useState(stockPlanDefaults.history);
+  const [coverage, setCoverage] = useState(stockPlanDefaults.coverage);
+  const [reserve, setReserve] = useState(stockPlanDefaults.reserve);
   const [threshold, setThreshold] = usePersistentState("bookhub.pageState.reports.threshold", 5);
   const [stockStatus, setStockStatus] = usePersistentState("bookhub.pageState.reports.stockStatus", "all");
   const [loadingGroups, setLoadingGroups] = useState(true);
@@ -179,7 +179,6 @@ export function ReportsPage() {
       const path = "/api/v1/reports/" + encodeURIComponent(reportKey);
       const data = await apiRequest<ReportData>(query ? path + "?" + query : path, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setPage(0);
       setResult({ data: {...data,datePreset}, query });
       setSort(null);
     } catch (reason) {
@@ -217,17 +216,13 @@ export function ReportsPage() {
     });
   }, [report, sort]);
 
-  const pageCount = Math.ceil(sortedRows.length / pageSize);
-  const visibleRows = sortedRows.slice(page * pageSize, (page + 1) * pageSize);
-
-  function changePage(next: number) {
-    setPage(next);
+  const pages = usePagedRows(sortedRows, [reportKey,result?.query,sort]);
+  useEffect(()=>{
     if (tableScroll.current) tableScroll.current.scrollTop = 0;
-  }
+  }, [pages.page,pages.size,sort]);
 
   function toggleSort(column: number) {
     if (reportKey === "stock_card") return;
-    changePage(0);
     setSort(current => current?.column === column
       ? { column, direction: current.direction === "asc" ? "desc" : "asc" }
       : { column, direction: "asc" });
@@ -422,16 +417,7 @@ export function ReportsPage() {
       <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}
       table={table} onChart={()=>setTable(false)} selection={chartSelection} onSelect={setChartSelection}/>}
-    {report && !dirty && table && report.rows.length>0 && <div className="report-pagination">
-        <span>{integer.format(report.rows.length)} dòng</span>
-        {pageCount > 1 && <>
-          <button className="secondary-button" type="button" onClick={() => changePage(page - 1)}
-            disabled={!page} aria-label="Trang trước"><ChevronLeft size={16}/></button>
-          <span aria-live="polite">Trang {page + 1}/{pageCount}</span>
-          <button className="secondary-button" type="button" onClick={() => changePage(page + 1)}
-            disabled={page + 1 >= pageCount} aria-label="Trang sau"><ChevronRight size={16}/></button>
-        </>}
-    </div>}
+    {report && !dirty && table && report.rows.length>0 && pages.controls}
     {loading && <div className="business-loading" role="status"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>}
     {!dirty && report && !report.rows.length ? <div className="table-card report-empty" role="status">
       {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
@@ -449,7 +435,7 @@ export function ReportsPage() {
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row, rowIndex) => {
+            {pages.visible.map((row, rowIndex) => {
                 const openingBalance = report?.key === "stock_card"
                   && row.length >= 14
                   && String(row[5] ?? "").trim() === "Số dư đầu kỳ";
@@ -476,7 +462,7 @@ export function ReportsPage() {
         </table>
       </div>
     </div>}
-    {table && !dirty && pageCount > 1 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
+    {table && !dirty && pages.last > 0 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
     {report?.note && <details className="report-method">
       <summary>Cách tính và phạm vi báo cáo</summary>
       {fixedDate && <p>{reportKey==="shift"?"Xem các ngày khác trong Lịch sử ca làm việc.":"Để xem ngày khác, chọn Chi tiết theo chứng từ."}</p>}

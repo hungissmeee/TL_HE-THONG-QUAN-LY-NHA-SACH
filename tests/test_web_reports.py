@@ -227,7 +227,7 @@ class ReportsApiTests(unittest.TestCase):
             for suffix in ("", "/export.xlsx"):
                 path = "/api/v1/reports/restock" + suffix
                 self.assertEqual(self._get_as(self.manager, path).status_code, 200)
-                service.restock_report.assert_called_with(yesterday, 30, 14, 2, "")
+                service.restock_report.assert_called_with(yesterday, 7, 7, 10, "")
                 response = self._get_as(self.manager, path + "?history=7&coverage=21&reserve=0&keyword=BK")
                 self.assertEqual(response.status_code, 200)
                 service.restock_report.assert_called_with(yesterday, 7, 21, 0, "BK")

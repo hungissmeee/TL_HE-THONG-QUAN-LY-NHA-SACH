@@ -86,7 +86,7 @@ function StockPanel({ stock, openProduct }: Pick<Props, "openProduct"> & { stock
       <div className="overview-toggle">
         {(["low", "out"] as const).map(key => (
           <button key={key} aria-pressed={group === key} onClick={() => select(key)}>
-            {key === "low" ? "Sắp hết" : "Hết hàng"} <b>{data ? formatCount(data[key]) : "…"}</b>
+            <b>{data ? formatCount(data[key]) : "…"}</b> sản phẩm {key === "low" ? "sắp hết hàng" : "hết hàng"}
           </button>
         ))}
       </div>
@@ -182,10 +182,10 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
         <div className="stock-alerts" role="group" aria-label="Cảnh báo tồn kho">
           <TriangleAlert size={22}/>
           {stock.data.low > 0 && <button onClick={() => stock.jumpTo("low")}>
-            <b>{formatCount(stock.data.low)}</b> sắp hết
+            <b>{formatCount(stock.data.low)}</b> sản phẩm sắp hết hàng
           </button>}
           {stock.data.out > 0 && <button className="out" onClick={() => stock.jumpTo("out")}>
-            <b>{formatCount(stock.data.out)}</b> hết hàng
+            <b>{formatCount(stock.data.out)}</b> sản phẩm hết hàng
           </button>}
         </div>}
       <button className="secondary-button action-button" onClick={() => setRevision(n => n + 1)} disabled={loading || sales.loading}>
