@@ -1,6 +1,4 @@
-# BookHub Online – Hệ thống quản lý nhà sách
-
-BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Hệ thống gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
+# Hệ thống quản lý nhà sách Lạc Việt
 
 [Cài mới trên Windows](#4-chuẩn-bị-máy-thử-nghiệm) · [Chạy thử](#71-chạy-trên-máy-cá-nhân) · [Xử lý lỗi](#73-xử-lý-lỗi-thường-gặp)
 
