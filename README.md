@@ -2,6 +2,8 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Hệ thống gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
+[Cài mới trên Windows](#4-chuẩn-bị-máy-thử-nghiệm) · [Chạy thử](#71-chạy-trên-máy-cá-nhân) · [Xử lý lỗi](#73-xử-lý-lỗi-thường-gặp)
+
 ## 1. Thành phần hệ thống
 
 | Thành phần | Công nghệ | Trách nhiệm |
@@ -62,109 +64,151 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - BookHub cho phép thử đăng nhập lại ngay. Khi công khai dịch vụ, lưu ý [rủi ro thử mật khẩu và gửi thư liên tục](docs/WEB_PUBLIC_DEPLOYMENT.md).
 - Backend và các dịch vụ nội bộ bind loopback; khi triển khai công khai, Caddy là đầu mối nhận kết nối Internet.
 
-## 4. Yêu cầu môi trường
+## 4. Chuẩn bị máy thử nghiệm
 
-- Windows 10/11 hoặc Windows Server cho launcher triển khai hiện tại.
-- Python 3.11 trở lên.
-- Node.js 20 trở lên.
-- Microsoft SQL Server 2017 trở lên và Microsoft ODBC Driver 18 for SQL Server.
-- Caddy trong PATH để chạy HTTPS bằng `caddy run`.
-- Tài khoản SQL Server có quyền DBA/sysadmin để cài đặt schema và đối tượng SQL.
+Các bước dưới đây dành cho Windows 10/11 hoặc Windows Server. Để chạy thử trên máy cá nhân, hãy làm lần lượt từ mục 4 đến mục 7.3. Caddy và tên miền chỉ cần cho phần HTTPS ở mục 7.4.
 
-## 5. Cài đặt database
+| Thành phần | Yêu cầu |
+|---|---|
+| Python 3.11 trở lên | Có lệnh `python`, mô-đun `venv` và `pip` |
+| Node.js 20 trở lên | Cài kèm npm để chạy Admin và Shop |
+| SQL Server 2017 trở lên | Bật xác thực SQL Server và Windows (Mixed Mode). Khởi động lại dịch vụ nếu vừa đổi chế độ. |
+| SQL Server Management Studio (SSMS) | Dùng tài khoản có quyền tạo CSDL và SQL Login để cài mới |
+| Microsoft ODBC Driver 18 for SQL Server | Chọn bản cùng kiến trúc với Python, thường là x64 |
 
-Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
+Mở PowerShell. Nếu đã tải và giải nén mã nguồn, chuyển đến thư mục chứa `start.ps1` và bỏ qua hai lệnh Git.
 
-1. Mở `database/script.sql` bằng SSMS.
-2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
-3. Chọn `@GhnEnv` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` cho dữ liệu mẫu. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`. Tệp này tạo cả bảng, view, hàm, thủ tục, trigger và phân quyền.
-4. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`.
-5. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
+```powershell
+git clone --branch main https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH.git
+Set-Location TL_HE-THONG-QUAN-LY-NHA-SACH
+```
 
-[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) mô tả cách chạy tệp SQL duy nhất. Nếu cần dữ liệu mẫu, [tạo tệp SQL](database/seeds/README.md), chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
+Kiểm tra các lệnh sau trước khi cài thư viện. Dòng cuối cần trả về trình điều khiển ODBC 18.
+
+```powershell
+python --version
+node --version
+npm --version
+Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"
+```
+
+## 5. Cài mới cơ sở dữ liệu
+
+**Chỉ chạy [database/script.sql](database/script.sql) một lần trên máy chủ chưa có `CSDLQLNHASACH`.** Tệp tạo CSDL, bảng, chỉ mục, tài khoản, vai trò, view, hàm, thủ tục, trigger và quyền. Nếu tên CSDL đã tồn tại, bộ cài sẽ dừng. Hãy dùng một SQL Server instance riêng để thử nghiệm và giữ nguyên dữ liệu đang có.
+
+1. Trong SSMS, kết nối đúng máy chủ bằng tài khoản quản trị. Ghi lại tên máy chủ để điền vào `.env`. Mở tệp bằng **File → Open → File**.
+2. Trong cửa sổ truy vấn, thay `NULL` của `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau, theo cú pháp `N'…'`. Mật khẩu đầu dùng cho `admin`, mật khẩu sau dùng cho `bookhub_online_api`. Nếu login đã tồn tại, giữ `NULL` cho login đó và dùng mật khẩu hiện tại.
+3. Giữ `@GhnEnv = 'staging'` trên máy thử. Không chọn riêng đoạn lệnh nào. Nhấn **F5** để chạy toàn bộ tệp, kiểm tra **Messages** và đóng cửa sổ mà không lưu mật khẩu vào mã nguồn.
+4. Làm mới **Databases**, chọn `CSDLQLNHASACH` rồi chạy [truy vấn kiểm tra](scripts/audit_schema.sql). Bản cài hiện tại có 62 bảng có khóa chính. Đối chiếu [kết quả mong đợi](docs/ONLINE_DATABASE_SETUP.md#kiểm-tra-sau-khi-cài). Tài khoản Shop chỉ thuộc `rl_OnlineStoreApi`, không cấp `db_owner`.
 
 ## 6. Cấu hình môi trường
 
-1. Sao chép `.env.example` tại thư mục gốc thành `.env`.
-2. Cấu hình nhóm `BOOKSTORE_SQL_*` cho SQL Server.
-3. Điền `BOOKSTORE_ONLINE_SQL_USER` và `BOOKSTORE_ONLINE_SQL_PASSWORD` trùng với SQL Login dịch vụ đã tạo trong database.
-4. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` (7 ngày). Launcher không tự ghi đè giá trị đã có.
-5. Cấu hình `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Launcher có thể tạo khóa khi khởi chạy lần đầu; phải giữ nguyên và backup khóa này an toàn.
-6. Điền Token, Shop ID và môi trường theo [hướng dẫn GHN](docs/GHN_SETUP.md).
-7. Điền VNPay Sandbox nếu cần kiểm thử thanh toán.
+### 6.1. Cài thư viện và tạo tệp cấu hình
 
-Không commit `.env`, mật khẩu SQL, VNPay Hash Secret hoặc khóa mã hóa session. Tham khảo [backend/README.md](backend/README.md) và [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md).
+Từ thư mục gốc, chạy lần lượt trong cùng cửa sổ PowerShell. Lệnh sao chép giữ nguyên `.env` nếu tệp đã có.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+Set-Location web
+npm install
+Set-Location ..
+```
+
+Nếu PowerShell chặn tập lệnh và chính sách máy cho phép, chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` rồi thử lại trong cửa sổ đó. Có thể dùng trực tiếp `.\.venv\Scripts\python.exe` thay cho `python` sau bước tạo môi trường và dùng `npm.cmd` thay cho `npm`.
+
+### 6.2. Kết nối SQL Server và tạo khóa phiên
+
+Khi đã kích hoạt môi trường Python, chạy lệnh sau một lần để tạo khóa Fernet. Sao chép toàn bộ kết quả, kể cả dấu `=` cuối. Giữ nguyên khóa giữa các lần chạy và sao lưu ở nơi an toàn.
+
+```powershell
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Mở `.env` ở thư mục gốc, sửa trực tiếp các dòng tương ứng. Thay cả phần nằm trong dấu `< >` và bỏ hai dấu đó. Dùng `localhost\SQLEXPRESS` nếu đây là tên instance trong SSMS. Nếu mật khẩu chứa dấu `#` hoặc khoảng trắng, đặt giá trị trong dấu nháy phù hợp. Không đưa `.env`, khóa hay mật khẩu thật lên Git.
+
+```dotenv
+BOOKSTORE_SQL_SERVER=localhost
+BOOKSTORE_SQL_DATABASE=CSDLQLNHASACH
+BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api
+BOOKSTORE_ONLINE_SQL_PASSWORD=<mat_khau_dich_vu>
+BOOKSTORE_SESSION_ENCRYPTION_KEY=<khoa_phien>
+BOOKSTORE_SESSION_IDLE_SECONDS=604800
+BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800
+BOOKSTORE_API_WORKERS=1
+BOOKSTORE_STOREFRONT_URL=http://127.0.0.1:5173
+BOOKSTORE_GHN_ENV=staging
+BOOKSTORE_GHN_TOKEN=<token_thu>
+BOOKSTORE_GHN_SHOP_ID=<ma_cua_hang_thu>
+BOOKSTORE_POS_VNPAY_ENABLED=0
+```
+
+Hai thời hạn phiên đều là 7 ngày. Dùng một tiến trình API để các thiết bị chia sẻ bản nháp và nhận tin nhắn. Khởi động lại API sau mỗi lần sửa `.env`.
+
+### 6.3. Chuẩn bị dữ liệu và dịch vụ thử nghiệm
+
+- **Dữ liệu mẫu tùy chọn.** Chạy `python -m scripts.bookhub_seed ..\bookhub-data --demo` rồi nhập mật khẩu khách thử khi được hỏi. Trong SSMS, chọn `CSDLQLNHASACH`, chạy `01_BookHub_DanhMuc_CaiMoi.sql` trước, sau đó chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trong thư mục vừa tạo. Tệp 01 tạo 500 sản phẩm với tồn kho bằng 0. Tệp 02 thêm tồn kho, khách hàng và giao dịch thử. [Xem hướng dẫn dữ liệu mẫu](database/seeds/README.md).
+- **GHN staging.** Dùng token và Shop ID cùng môi trường với `@GhnEnv`. Nếu chưa biết Shop ID, điền token rồi chạy `python -m backend.check_ghn --shops`. Kiểm tra cấu hình bằng `python -m backend.check_ghn` và thử báo phí bằng `python -m backend.check_ghn --api`. Shop cần báo giá hợp lệ để đặt hàng giao qua GHN. [Cách thiết lập GHN](docs/GHN_SETUP.md).
+- **Email.** Muốn thử đăng ký, xác minh hoặc quên mật khẩu, điền nhóm `BOOKSTORE_SMTP_*` cho hộp thư thử và kiểm tra liên kết trỏ về đúng Shop. Không gửi thư thật đến địa chỉ mẫu.
+- **Thanh toán.** Giữ `BOOKSTORE_POS_VNPAY_ENABLED=0` khi thu ngân xác nhận chuyển khoản thủ công. Để thử VNPAY Sandbox, xem mục 7.4. Để trống thông tin dịch vụ chưa dùng.
 
 ## 7. Khởi chạy
 
-### Chạy tích hợp trên Windows
+### 7.1. Chạy trên máy cá nhân
 
-Cài dependencies:
+Mở ba cửa sổ PowerShell tại thư mục gốc và giữ cả ba chạy. Mỗi cửa sổ thực hiện một dòng trong bảng.
 
-```powershell
-python -m pip install -r backend/requirements.txt
-cd web
-npm install
-cd ..
-```
+| Cửa sổ | Lệnh PowerShell | Địa chỉ |
+|---|---|---|
+| API | Kích hoạt `.\.venv\Scripts\Activate.ps1` rồi chạy `python -m backend` | [Kiểm tra API](http://127.0.0.1:8000/api/v1/health/live) |
+| Admin | `Set-Location web` rồi `npm run dev:admin` | http://127.0.0.1:12345/ |
+| Shop | `Set-Location web` rồi `npm run dev:shop` | http://127.0.0.1:5173/ |
 
-Trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần cho tài khoản Windows hiện tại**:
+Hai giao diện tự chuyển tiếp yêu cầu API đến cổng 8000. Nhấn **Ctrl+C** trong từng cửa sổ để dừng. Lần chạy sau chỉ cần mở lại ba tiến trình nếu thư viện và cấu hình không đổi.
 
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
-```
+### 7.2. Kiểm tra sau khi chạy
 
-Thiết lập được lưu cho tài khoản Windows hiện tại và vẫn có hiệu lực sau khi đóng PowerShell hoặc khởi động lại máy; không cần chạy lại mỗi lần. `RemoteSigned` cho phép chạy script cục bộ; script mang dấu tải từ Internet cần chữ ký hợp lệ. Chỉ khi Windows chặn một file đã kiểm tra nguồn gốc, bỏ chặn riêng file đó, ví dụ `Unblock-File .\start.ps1`. Không cần quyền Administrator. Nếu Group Policy của tổ chức ghi đè chính sách, hãy liên hệ quản trị viên.
-
-Cài Caddy và bảo đảm lệnh `caddy version` hoạt động, sau đó từ thư mục gốc chạy:
+Trong cửa sổ PowerShell khác, gọi hai địa chỉ sau.
 
 ```powershell
-.\start.ps1
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/live
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready
 ```
 
-Sau khi script build xong Admin và Shop, mở FastAPI và Admin static server, chạy lệnh sau ngay tại thư mục gốc nếu Caddy chưa chạy.
+1. `live` trả về `status = ok`. `ready` trả về `status = ready` và cả hai kho phiên có giá trị `sqlserver`.
+2. Đăng nhập Admin bằng `admin` và mật khẩu ở mục 5. Tạo tài khoản nhân viên thử cho từng vai trò, đăng xuất rồi đăng nhập lại để kiểm tra quyền quản lý, thu ngân, kho và kế toán. Không dùng `bookhub_online_api` để đăng nhập giao diện.
+3. Nếu đã nạp dữ liệu mẫu, đăng nhập Shop bằng `kh001@bookhub.test` và mật khẩu đã nhập khi tạo dữ liệu. Thêm sản phẩm còn hàng vào giỏ, chọn địa chỉ, kiểm tra phí GHN staging và đặt đơn COD. Đối chiếu mã đơn và tổng tiền ở Admin.
 
-```powershell
-caddy run
-```
+### 7.3. Xử lý lỗi thường gặp
 
-Caddy tự đọc `Caddyfile`. Giữ cửa sổ này mở để phục vụ HTTPS. Bạn có thể khởi động lại Backend và Admin bằng `.\start.ps1` mà vẫn để Caddy chạy.
-
-| Thành phần | Đường dẫn |
+| Hiện tượng | Cách kiểm tra |
 |---|---|
-| Shop | `https://<domain>/` |
-| Admin | `https://<domain>/admin/` |
-| API | `https://<domain>/api/` |
-| OpenAPI docs | `https://<domain>/api/docs` |
+| Không kết nối được `live` | Xem cửa sổ API, kiểm tra môi trường Python và cổng 8000 bằng `Test-NetConnection 127.0.0.1 -Port 8000`. |
+| `ready` trả HTTP 503 | Kiểm tra tên instance, ODBC 18, đăng nhập SQL của dịch vụ, khóa Fernet và bảng phiên. Sửa `.env` rồi chạy lại API. |
+| Admin hoặc Shop báo cổng đã dùng | Dừng tiến trình cũ hoặc bộ khởi chạy Caddy trước khi chạy Vite. |
+| Shop chưa có hàng để bán | Kiểm tra giá và tồn kho. Nếu chỉ nạp tệp 01, hãy nhập kho hoặc nạp tệp 02 trên CSDL thử nghiệm đúng điều kiện. |
+| GHN không báo phí | So khớp môi trường, token, Shop ID và địa chỉ hai cấp rồi chạy lại bước 6.3. |
 
-### Chạy phát triển riêng
+### 7.4. Chạy HTTPS với Caddy và VNPAY Sandbox
 
-Mở terminal backend tại thư mục gốc:
+Dừng ba tiến trình phát triển. Cài Caddy vào PATH, kiểm tra bằng `caddy version`. Trỏ DNS về máy chủ, mở TCP 80/443 và thay tên miền mẫu trong `Caddyfile`, `BOOKSTORE_WEB_ALLOWED_ORIGINS` và `BOOKSTORE_STOREFRONT_URL`. Dùng HTTPS cho tên miền của bạn. Không công khai trực tiếp các cổng 1433, 8000, 12345 hoặc 5173.
 
-```powershell
-python -m backend
+**Lưu ý về tên miền.** Cả `start.ps1` và `start-with-caddy.ps1` đều thay các tên miền dạng `*.ddns.net` trong `.env` bằng `hungissmeee.ddns.net`. Nếu dùng tên miền DDNS riêng, hãy sao lưu `.env` và sửa tên miền mẫu trong tập lệnh trước khi khởi chạy. Kiểm tra lại các URL sau khi chạy.
+
+Nếu thử VNPAY, sửa các dòng sau trong `.env`. Đăng ký đúng URL IPN trên cổng quản trị Sandbox. Return đưa khách về trình duyệt, IPN gửi kết quả thanh toán tới máy chủ. Đặt `BOOKSTORE_POS_VNPAY_ENABLED=1` chỉ khi cần thử VNPAY tại quầy. IPN thành công có thể lập hóa đơn và trừ tồn trong CSDL thử nghiệm.
+
+```dotenv
+BOOKSTORE_VNPAY_TMN_CODE=<ma_thu>
+BOOKSTORE_VNPAY_HASH_SECRET=<bi_mat_thu>
+BOOKSTORE_VNPAY_RETURN_URL=https://<ten_mien>/api/v1/storefront/payments/vnpay/return
+BOOKSTORE_VNPAY_IPN_URL=https://<ten_mien>/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Mở terminal frontend tại thư mục `web`:
+Giữ `BOOKSTORE_API_WORKERS=1`. Từ thư mục gốc chạy `.\start-with-caddy.ps1`. Mở Shop tại `https://<ten_mien>/`, Admin tại `https://<ten_mien>/admin/` và kiểm tra lại hai đường dẫn sức khỏe trên cùng tên miền. Nếu tự quản lý Caddy, có thể chạy `.\start.ps1` và `caddy run` ở hai cửa sổ riêng.
 
-```powershell
-npm install
-npm run dev:admin
-```
-
-Có thể chạy Shop dev server ở terminal khác:
-
-```powershell
-npm run dev:shop
-```
-
-Hai Vite dev server proxy API về FastAPI tại `127.0.0.1:8000`. Chế độ Vite chỉ dùng cho phát triển, không phải cấu hình public production.
-
-### Lưu ý mạng
-
-Khi public qua Caddy, chỉ forward TCP 80/443 tới máy chủ. Không mở trực tiếp SQL Server 1433, FastAPI 8000, Admin static server 12345 hoặc Vite 5173 ra Internet. Cần DNS đúng và certificate HTTPS hợp lệ.
-
-Hướng dẫn: [docs/WEB_PUBLIC_DEPLOYMENT.md](docs/WEB_PUBLIC_DEPLOYMENT.md).
+Xem [triển khai HTTPS](docs/WEB_PUBLIC_DEPLOYMENT.md) và [nghiệm thu VNPAY Sandbox](docs/VNPAY_SANDBOX_SETUP.md).
 
 ## 8. Kiểm thử và CI
 
