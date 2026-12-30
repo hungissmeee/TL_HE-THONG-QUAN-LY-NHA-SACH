@@ -1498,7 +1498,7 @@ test("supplier creation and deactivate/reactivate flow updates the list", async 
 });
 
 
-async function openScannerInvoice(page: import("@playwright/test").Page, create = true) {
+async function openScannerInvoice(page: import("@playwright/test").Page, create = true, promoCode = "KM10") {
   await mockManagerSession(page);
   const saved: unknown[] = [];
   const product = {masp:"SP01", tensp:"Sách thử nghiệm", dvt:"Cuốn", price:40000, vat:8, stock:3,
@@ -1508,7 +1508,7 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
     products:[product, {...product, masp:"SP02", barcode:"DUP", isbn:null},
       {...product, masp:"SP03", barcode:"DUP", isbn:null},
       {...product, masp:"SP04", tensp:"Sách thứ hai", barcode:null, isbn:"9786041273955"}],
-    promotions:[{code:"KM10",name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
+    promotions:[{code:promoCode,name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
   };
   if (create) {
     const draft = {version:0,items:{} as Record<string,number>,paired:false,accepting:true,slot:1,
@@ -2593,6 +2593,10 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
         keyword: "", show_inactive: false, permissions: { can_manage: true },
       }) });
     }
+    if (url.pathname === "/api/v1/promotions/QUAY20") return route.fulfill({json:{item:{
+      makm:"QUAY20",tenkm:"Khuyến mãi 20 phần trăm",tylegiam:20,scope:"pos",
+      ngaybd:"2026-12-01T10:00:00",ngaykt:"2026-12-31T10:00:00",is_deleted:false,trangthai:"Đang áp dụng",
+    }}});
     if (url.pathname === "/api/v1/promotions" && request.method() === "POST") {
       submitted = request.postDataJSON() as Record<string, unknown>;
       created = true;
@@ -2617,6 +2621,8 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
   await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Thêm chương trình khuyến mãi" });
+  await dialog.getByRole("button",{name:"Tạo mã phiếu giấy"}).click();
+  await expect(dialog.getByLabel("Mã khuyến mãi *")).toHaveValue(/^PHIEU-[0-9A-F]{12}$/);
   await dialog.getByLabel("Mã khuyến mãi *").fill("quay20");
   await dialog.getByLabel("Tên chương trình *").fill("Khuyến mãi 20 phần trăm");
   await dialog.getByLabel("Tỷ lệ giảm (%) *").fill("20");
@@ -2641,6 +2647,32 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
     voucher_code: "QUAY20", name: "Khuyến mãi 20 phần trăm",
     discount_rate: "20.00", start_at: "2026-12-29T00:00:00", end_at: "2026-12-31T23:59:59",
   });
+  await page.getByRole("button",{name:"QUAY20",exact:true}).click();
+  const barcode=page.getByRole("img",{name:"Mã vạch QUAY20"});
+  await expect(barcode).toBeVisible();
+  const png=await barcode.getAttribute("src");
+  expect(png).toMatch(/^data:image\/png/);
+  const {pos,saved}=await openScannerInvoice(page,true,"QUAY20");
+  await page.evaluate(async src=>{
+    const img=new Image();
+    img.src=src!;
+    await img.decode();
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const frame=document.createElement("canvas");
+      frame.width=1280; frame.height=720;
+      const ctx=frame.getContext("2d")!;
+      const stream=frame.captureStream(15);
+      setInterval(()=>{
+        ctx.fillStyle="white";ctx.fillRect(0,0,1280,720);
+        ctx.drawImage(img,(1280-img.width)/2,240);
+      },60);
+      return stream;
+    };
+  },png);
+  await pos.getByRole("button",{name:/Quét mã vạch voucher/}).click();
+  await expect(pos.getByLabel("Khuyến mãi")).toHaveValue("QUAY20");
+  await expect(pos.getByText(/Cần thêm 80.000/)).toBeVisible();
+  expect(saved).toEqual([]);
 });
 
 
@@ -5658,25 +5690,46 @@ test("counter suggests phone prefixes and confirms the selected number before as
   await page.route("**/api/v1/invoices/member/suggestions",route=>{
     const {prefix}=route.request().postDataJSON();
     prefixes.push(prefix);
-    return route.fulfill({json:{phones:["0912311111","0912322222"]}});
+    return route.fulfill({json:{phones:["0912311111","0912322222"],members:[{phone:"0912311111",name:"Nguyễn An"},{phone:"0912322222",name:"Mai Bình"}]}});
   });
   const contact=pos.getByLabel("Số điện thoại hoặc email");
   await contact.fill("0912");
   await expect(pos.getByText(/5 chữ số đầu/)).toBeVisible();
   await contact.fill("+84 9123");
-  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  await expect(pos.getByRole("option",{name:"0912311111 · Nguyễn An"})).toBeVisible();
   expect(prefixes).toEqual(["09123"]);
   await contact.press("Escape");
   await expect(pos.getByRole("listbox",{name:"Số điện thoại gợi ý"})).toHaveCount(0);
   await contact.fill("09123");
-  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  await expect(pos.getByRole("option",{name:"0912311111 · Nguyễn An"})).toBeVisible();
   await contact.press("ArrowDown");
   await contact.press("Enter");
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
   await pos.getByRole("button",{name:"Bỏ hội viên"}).click();
   await contact.fill("09123");
-  await pos.getByRole("option",{name:"0912311111"}).click();
+  await pos.getByRole("option",{name:"0912311111 · Nguyễn An"}).click();
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
+});
+
+test("cashier scans a paper voucher without a member or auto-saving",async({page})=>{
+  const {pos,saved}=await openScannerInvoice(page);
+  await page.route("**/api/v1/invoices/paper-voucher",route=>{
+    const {code}=route.request().postDataJSON();
+    return code==="PHIEU-ABC123" ? route.fulfill({json:{code,name:"Phiếu giấy",discount_rate:15,minimum_subtotal:40000}})
+      :route.fulfill({status:404,json:{detail:"Phiếu hết hạn"}});
+  });
+  const product=pos.getByLabel("Tìm sản phẩm");
+  await product.fill("SP01");
+  await product.press("Enter");
+  const code=pos.getByLabel("Khuyến mãi");
+  await code.click();
+  await code.pressSequentially("phieu-abc123");
+  await code.press("Enter");
+  await expect(pos.getByText("Giảm giá (15%)")).toBeVisible();
+  await code.fill("PHIEU-EXPIRED");
+  await expect(pos.getByText("Phiếu hết hạn")).toBeVisible();
+  await expect(pos.getByText("Giảm giá (0%)")).toBeVisible();
+  expect(saved).toEqual([]);
 });
 
 test("cashier selects eligible promotions and can remove them without typing",async({page})=>{

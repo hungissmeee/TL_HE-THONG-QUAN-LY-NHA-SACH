@@ -261,7 +261,7 @@ class HoaDonRepository:
         cursor = self._connection().cursor()
         try:
             cursor.execute("EXEC dbo.sp_GoiYSoDienThoaiTaiQuay ?", prefix)
-            return [row[0] for row in cursor.fetchall()]
+            return [{"phone": row[0], "name": row[1]} for row in cursor.fetchall()]
         finally:
             cursor.close()
 

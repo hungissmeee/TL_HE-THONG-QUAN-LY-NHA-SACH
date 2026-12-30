@@ -128,7 +128,8 @@ def member_suggestions(payload: PhonePrefix, response: Response,
     _require_create(context)
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return {"phones": HoaDonRepository(context.db).member_phone_suggestions(payload.prefix)}
+        matches = HoaDonRepository(context.db).member_phone_suggestions(payload.prefix)
+        return {"phones": [item["phone"] for item in matches], "members": matches}
     except Exception as exc:
         raise HTTPException(503, "Chưa tải được gợi ý. Hãy nhập đủ số điện thoại để tra.") from exc
 
@@ -141,6 +142,21 @@ def counter_member(payload: MemberInput, response: Response,
     return {"member": resolve_member(payload, context)}
 
 
+class PaperVoucher(BaseModel):
+    code: str = Field(pattern=r"^PHIEU-[A-Z0-9_-]{1,26}$")
+
+
+@router.post("/paper-voucher")
+def paper_voucher(payload: PaperVoucher, response: Response,
+                  context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    for code, name, rate, minimum in _service(context).list_active_promotions():
+        if code == payload.code:
+            return {"code": code, "name": name, "discount_rate": rate, "minimum_subtotal": minimum}
+    raise HTTPException(404, "Phiếu không hợp lệ hoặc đã hết hạn tại quầy.")
+
+
 @router.get("/lookups")
 def invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_create(context)
@@ -151,6 +167,7 @@ def invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_co
         promotions = [
             {"code": code, "name": name, "discount_rate": rate, "minimum_subtotal": minimum}
             for code, name, rate, minimum in service.list_active_promotions()
+            if not code.startswith("PHIEU-")
         ]
         products = service.list_available_products()
         return {

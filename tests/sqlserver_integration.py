@@ -1787,7 +1787,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 totals[key] = payload["totals"]
                 amount_col = {"daily_sales": 5, "sales_detail": 5, "sales_time": 4, "cash_flow": 1,
                               "sales_employee": 5, "revenue": 2, "revenue_by_shift": 3, "shift": 8, "shift_history": 8}
-                if key in amount_col:
+                if key in ("shift","shift_history","revenue_by_shift"):
                     end_col = len(payload["headers"]) - 1
                     self.assertAlmostEqual(totals[key][end_col] + totals[key][end_col-1],
                                            totals[key][amount_col[key]], places=2)
@@ -1806,9 +1806,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(totals["stock_card"][8], totals["stock_movement"][5])
         self.assertEqual(totals["stock_card"][10], totals["stock_movement"][7])
         self.assertEqual(totals["sales_time"][6], totals["sales_detail"][7])
-        self.assertEqual(totals["channel_sales"][7], totals["sales_time"][6] + totals["online_sales"][5])
-        self.assertEqual(totals["best_sellers"][5], totals["sales_product"][3] + totals["online_sales"][2])
-        self.assertEqual(totals["revenue"][6], totals["revenue_by_shift"][7])
+        self.assertEqual(totals["channel_sales"][7], totals["sales_time"][6])
+        self.assertEqual(totals["best_sellers"][5], totals["sales_product"][3])
+        self.assertEqual(totals["revenue"][6], totals["actual_profit"][8])
+        for key, index in [("sales_product",5), ("revenue",2), ("sales_employee",5), ("promotion",6), ("sales_detail",5)]:
+            self.assertEqual(totals[key][index], totals["channel_sales"][5], key)
+        self.assertEqual(totals["sales_time"][1], totals["channel_sales"][2])
+        self.assertEqual(totals["sales_time"][7]+totals["sales_time"][8]+totals["online_sales"][5], totals["sales_time"][4])
         self.assertEqual(totals["actual_profit"][5], totals["channel_sales"][7])
         if not totals["actual_profit"][10]:
             self.assertAlmostEqual(totals["actual_profit"][8], totals["actual_profit"][5]
@@ -1932,7 +1936,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(refunds[0][12:], (None, None, 0, 0))
         self.assertEqual(repo.closed_shift_report(day, day)[0][-2:], (300, 0))
         channels = {row[1]: row[2:] for row in repo.channel_sales_report(day, day)}
-        self.assertEqual(channels["Tại quầy"][:6], repo.sales_by_period_report(day, day)[0][1:7])
+        self.assertEqual(repo.sales_by_period_report(day, day)[0][1:], (2,300,10,290,100,190,100,0))
+        self.assertEqual(repo.sales_by_product_report(day,day,"RP1")[0][3:6], (3,300,290))
+        self.assertEqual(repo.sales_by_employee_report(day,day,"Shop")[0][2:7], (1,200,10,190,0))
+        self.assertEqual(repo.promotion_report(day,day,"VOUCHER-RP")[0][3:7], (1,200,10,190))
+        self.assertEqual(repo.revenue_report(day,day)[0][1:], (3,290,84,0,100,106,100,0))
+        self.assertIsNone(repo.revenue_report("2026-12-03","2026-12-03")[0][6])
+        self.assertEqual(repo.cash_flow_report("2026-12-03","2026-12-03")[0][1],190)
+        self.assertEqual([r[0] for r in repo.daily_sales_report(day,day,keyword="Shop")], ["RP-A"])
+        self.assertEqual([r[0] for r in repo.daily_sales_report("2026-12-03","2026-12-03",keyword="Shop")], ["RP-B"])
         self.assertEqual(channels["Shop"], (1, 200, 10, 190, 0, 190, 15, 205, 0))
         with patch("backend.routes.overview.datetime") as clock:
             clock.now.return_value = datetime(2026, 12, 2, 16, tzinfo=VIETNAM_TIMEZONE)
@@ -2653,7 +2665,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 EXECUTE AS USER='ci_phone_lookup';
             """)
             rows = c.execute("EXEC dbo.sp_GoiYSoDienThoaiTaiQuay '09912'").fetchall()
-            self.assertEqual([tuple(row) for row in rows], [(f"099120000{i}",) for i in (1,3,4,5,6)])
+            self.assertEqual([tuple(row) for row in rows], [(f"099120000{i}", "An" if i != 1 else "Trùng số · tra bằng email") for i in (1,3,4,5,6)])
             c.execute("REVERT;")
             db.rollback()
 

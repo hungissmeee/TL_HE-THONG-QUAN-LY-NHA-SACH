@@ -1,3 +1,4 @@
+import { InvoiceCamera } from "./InvoiceCamera";
 import { formatVietnamDateTime as dateText } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { CounterMemberField, type CounterMember, type MemberDetails } from "./CounterMember";
@@ -25,22 +26,61 @@ function detailAttributes(item:Detail["items"][number]){
  return (item.isbn?["ISBN "+item.isbn]:[]).concat(item.publication_year?["Năm XB "+item.publication_year]:[]).concat(item.publisher?[item.publisher]:[]).concat(item.authors?[item.authors]:[]).concat(item.genres?[item.genres]:[]).concat(item.brand?[item.brand]:[]).concat(item.brand_origin?[item.brand_origin]:[]).concat(item.manufactured_at?["Ngày SX "+String(item.manufactured_at).slice(0,10)]:[]).join(" · ");
 }
 
-function PromotionField({promotions,value,grossCents,disabled,change}:{
+function usePaperVoucher(code:string) {
+  const [result,setResult]=useState<Promotion>();
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    setResult(undefined);
+    setError("");
+    if(!/^PHIEU-[A-Z0-9_-]{1,26}$/.test(code)) return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const timer=window.setTimeout(async()=>{
+      try {
+        const offer=await apiRequest<Promotion>("/api/v1/invoices/paper-voucher",{
+          method:"POST",body:JSON.stringify({code}),signal,
+        });
+        if(!signal.aborted)setResult(offer);
+      } catch(reason) {
+        if(!signal.aborted)setError(reason instanceof Error ? reason.message : "Không thể tra phiếu.");
+      }
+    },200);
+    return ()=>{controller.abort();window.clearTimeout(timer)};
+  },[code]);
+  return {offer:result?.code===code ? result : undefined,error};
+}
+
+function PromotionField({promotions,value,grossCents,disabled,change,camera,setCamera}:{
+  camera:boolean;setCamera:(active:boolean)=>void;
   promotions:Promotion[];value:string;grossCents:number;disabled:boolean;change:(code:string)=>void;
 }) {
   const [open,setOpen]=useState(false);
   function choose(code:string) {
     change(code);
+    setCamera(false);
     setOpen(false);
   }
   return <div className="counter-promotion">
     <label htmlFor="counter-code">Khuyến mãi</label>
     <div className="counter-member-row">
-      <input id="counter-code" placeholder="Nhập mã" maxLength={32} disabled={disabled} value={value}
+      <input id="counter-code" placeholder="Nhập hoặc quét mã" maxLength={32}
+        onFocus={e=>e.target.select()} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.select()}}} disabled={disabled} value={value}
         onChange={e=>change(e.target.value.trim().toUpperCase())} autoComplete="off"/>
       <button type="button" className="secondary-button" aria-haspopup="dialog" disabled={disabled}
         onClick={()=>setOpen(true)}>Chọn mã</button>
     </div>
+    <button type="button" className="text-button voucher-scan" disabled={disabled}
+      onClick={()=>setCamera(true)}>Quét mã vạch voucher bằng camera</button>
+    {camera&&!disabled&&<ModalDialog label="Quét phiếu khuyến mãi" className="counter-offers" onDismiss={()=>setCamera(false)}>
+      <h3>Quét mã trên phiếu tại quầy</h3>
+      <InvoiceCamera close={()=>setCamera(false)} clearFeedback={()=>{}} backLabel="Về nhập mã"
+        onRead={raw=>{
+          const code=raw.trim().toUpperCase();
+          if(!/^[A-Z0-9_-]{3,32}$/.test(code))return {error:true,text:"Mã không hợp lệ"};
+          choose(code);
+          return {error:false,text:code};
+        }}/>
+    </ModalDialog>}
     {open&&<ModalDialog label="Chọn mã tại quầy" className="counter-offers" onDismiss={()=>setOpen(false)}>
       <header><h3>Chọn mã khuyến mãi</h3>
         <button type="button" className="small-icon-button" aria-label="Đóng" onClick={()=>setOpen(false)}><X size={18}/></button>
@@ -193,7 +233,10 @@ function CreateInvoice({close,saved,initial,local,username}:{
    else setLeaving(false);
   }
  }
- const selectedPromotion=look?.promotions.find(p=>p.code===promotion);
+ const [voucherCamera,setVoucherCamera]=useState(false);
+ useEffect(()=>{if(locked)setVoucherCamera(false)},[locked]);
+ const paper=usePaperVoucher(promotion);
+ const selectedPromotion=paper.offer??look?.promotions.find(p=>p.code===promotion);
  const grossLines=Object.values(cart).map(x=>lineCents(x.product.price,x.quantity));
  const grossCents=grossLines.reduce((sum,line)=>sum+line,0);
  const invalidPromotion=!!promotion&&!selectedPromotion;
@@ -283,7 +326,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
    if(event.key==="Enter" && event.target instanceof HTMLInputElement)event.preventDefault();
   }}>
  <section className="pos-main">
-  <ProductPicker products={look.products} cart={cart} saving={locked} add={add}/>
+  <ProductPicker products={look.products} cart={cart} saving={locked||voucherCamera} add={add}/>
   <section className="pos-panel pos-cart-panel">
    <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
    <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
@@ -303,9 +346,9 @@ function CreateInvoice({close,saved,initial,local,username}:{
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
     <CounterMemberField key={member?.code??"guest"} member={member} disabled={locked||shared.busy}
       choose={chooseMember} blockCheckout={setCheckingMember}/>
-    <PromotionField promotions={look.promotions} value={promotion} grossCents={grossCents}
+    <PromotionField camera={voucherCamera} setCamera={setVoucherCamera} promotions={look.promotions} value={promotion} grossCents={grossCents}
       disabled={locked} change={draft?shared.promotion.set:setPromotion}/>
-    {invalidPromotion&&<small role="alert" className="business-error">Mã chưa hợp lệ tại quầy. Hãy kiểm tra hoặc xóa mã.</small>}
+    {invalidPromotion&&<small role="alert" className="business-error">{paper.error || (/^PHIEU-[A-Z0-9_-]{1,26}$/.test(promotion) ? "Đang tra phiếu…" : "Mã chưa hợp lệ tại quầy. Hãy kiểm tra hoặc xóa mã.")}</small>}
     {selectedPromotion&&<small>{selectedPromotion.name} · Giảm {num(selectedPromotion.discount_rate)}%</small>}
     {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Xóa mã để tiếp tục với đơn hiện tại.</small>}
    </div>

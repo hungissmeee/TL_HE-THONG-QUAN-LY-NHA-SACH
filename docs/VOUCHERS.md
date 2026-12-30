@@ -4,6 +4,12 @@
 
 Mỗi hóa đơn tại quầy hoặc đơn Shop dùng tối đa **một mã do khách chọn**, kể cả mã miễn phí giao hàng. Tại quầy, gõ hoặc chọn mã trong ô **Khuyến mãi** khi lập hóa đơn. Trên Shop, khách chọn mã trong giỏ hoặc nhập tại bước thanh toán. **Thay mã** tính lại đơn với mã mới. **Bỏ mã** gỡ voucher và giữ giá ưu đãi sản phẩm còn hiệu lực.
 
+## Phiếu giấy tại quầy
+
+Chọn **Tại quầy · Toàn hóa đơn** rồi bấm **Tạo mã phiếu giấy** để sinh mã bắt đầu bằng `PHIEU-`. Nhập tỷ lệ giảm, thời gian và tiền hàng tối thiểu rồi lưu. Mở chi tiết khuyến mãi, bấm **Tải mã vạch để in phiếu**. Ảnh PNG dùng Code 128 và chứa đúng mã của chương trình. Khi in, giữ khoảng trắng hai đầu và tránh kéo dãn hình.
+
+Mã có tiền tố này không hiện trong **Chọn mã** ở hóa đơn. Thu ngân quét hoặc nhập đúng mã. Ai có mã đều có thể dùng lại trong thời gian áp dụng, không ràng buộc hội viên. Mỗi hóa đơn dùng một mã. Kiểm tra ngưỡng trên giá trị hàng trước giảm. Các mã thông thường tại quầy hoặc cả hai kênh cũng có thể in mã vạch.
+
 ## Chọn phạm vi
 
 Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi** bằng tài khoản Quản lý hoặc Admin.

@@ -182,6 +182,14 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
         <input required value={voucher} placeholder="Ví dụ SACH20" minLength={3} maxLength={32} pattern="[A-Z0-9_\-]{3,32}"
           title="3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới"
           onChange={e => setVoucher(e.target.value.trim().toUpperCase())}/></label>
+      {scope==="pos" && <div className="voucher-paper">
+        <button type="button" className="secondary-button" onClick={()=>{
+          const suffix=Array.from(crypto.getRandomValues(new Uint8Array(6)), n=>n.toString(16).padStart(2,"0")).join("");
+          setVoucher("PHIEU-"+suffix.toUpperCase());
+        }}>Tạo mã phiếu giấy</button>
+        <p>Mã bắt đầu bằng PHIEU- chỉ dùng khi nhập hoặc quét tại quầy, không hiện trong danh sách chọn nhanh.
+          Sau khi lưu, mở chi tiết để tải mã vạch. Phiếu không yêu cầu hội viên và có thể dùng lại trong hạn.</p>
+      </div>}
       <label>Tên chương trình *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
       {scope !== "items" && <label>{scope === "shipping" ? "Giảm phí vận chuyển (%) *" : "Tỷ lệ giảm (%) *"}<input type="number" min={scope === "pos" ? 0 : 0.01} max={scope === "pos" || scope === "shipping" ? 100 : 99.99} step="0.01" value={rate} onChange={event => setRate(event.target.value)} required/></label>}
       {!automatic && <label>Giá trị đơn tối thiểu (đ)
@@ -287,6 +295,28 @@ function RenamePromotion({ promotion, onClose, onSaved }: { promotion: Promotion
   </Modal>;
 }
 
+function CounterBarcode({code}:{code:string}) {
+  const [image,setImage]=useState("");
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    setImage("");
+    setFailed(false);
+    import("jsbarcode").then(({default:encode})=>{
+      if(!live)return;
+      const canvas=document.createElement("canvas");
+      encode(canvas,code,{format:"CODE128",width:3,height:160,margin:36,fontSize:32});
+      setImage(canvas.toDataURL("image/png"));
+    }).catch(()=>{if(live)setFailed(true)});
+    return ()=>{live=false};
+  },[code]);
+  return <div className="counter-barcode">
+    {failed ? <p role="alert">Không tạo được mã vạch. Vui lòng kiểm tra mã khuyến mãi.</p> :
+      image && <><img src={image} alt={"Mã vạch "+code} width="320" style={{maxWidth:"100%"}}/>
+      <a download={code+".png"} href={image}>Tải mã vạch để in phiếu</a></>}
+  </div>;
+}
+
 function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdit, onDeactivate }: {
   promotion: Promotion; canManage: boolean; error: string; onClose: () => void; onRename: () => void; onEdit: () => void; onDeactivate: () => void;
 }) {
@@ -326,6 +356,8 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
       <div className="detail-grid">
         {fields.map(([label, value]) => <div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
+      {canManage && !promotion.is_deleted && (promotion.scope==="pos" || promotion.scope==="both") &&
+        <CounterBarcode code={promotion.makm}/>}
       {!!(promotion.usage_limit || promotion.budget) && <p className="muted">
         Đã tính đơn chờ xử lý và đã loại các đơn hủy.
         {!!promotion.usage_limit && (promotion.usage_count ?? 0) >= promotion.usage_limit && " Đã hết lượt sử dụng."}

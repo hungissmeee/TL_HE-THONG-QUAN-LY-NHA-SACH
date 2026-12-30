@@ -149,7 +149,7 @@ function Findings({points,pretty,byTime,report,group,skipped,metric}:Plot & {
     </div>)}
     {negative>0&&<p className="chart-alert">{negative}/{points.length} {byTime?"kỳ":"nhóm"} có giá trị âm.</p>}
     {mix&&mix[0].value>0&&mix[1].value>=0&&<>
-      <h3>Hình thức thu tiền</h3>
+      <h3>Hình thức thu tiền tại quầy</h3>
       <Breakdown points={mix} pretty={n=>n.toLocaleString("vi-VN",{maximumFractionDigits:0})+" đ"}/>
     </>}
   </aside>;
