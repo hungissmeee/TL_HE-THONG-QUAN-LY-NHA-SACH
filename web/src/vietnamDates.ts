@@ -27,6 +27,23 @@ export const quarters = [
   {value:"q3", label:"Quý 3"}, {value:"q4", label:"Quý 4"},
 ] as const;
 
+export const datePresets = [
+  {value:"this_month", label:"Tháng này"},
+  {value:"today", label:"Hôm nay"},
+  {value:"yesterday", label:"Hôm qua"},
+  {value:"last_7_days", label:"7 ngày qua"},
+  {value:"last_30_days", label:"30 ngày qua"},
+  {value:"this_week", label:"Tuần này"},
+  {value:"last_month", label:"Tháng trước"},
+  {value:"this_quarter", label:"Quý này"},
+  {value:"last_quarter", label:"Quý trước"},
+  ...quarters,
+  {value:"this_year", label:"Năm nay"},
+  {value:"all", label:"Toàn bộ"},
+  {value:"custom", label:"Tùy chọn"},
+] as const;
+export type DatePreset = typeof datePresets[number]["value"];
+
 export function dateRange(preset: string, today: string): readonly [string, string] {
   // Use calendar arithmetic on the Vietnamese date even on a device in another zone.
   const start = new Date(today + "T00:00:00Z");

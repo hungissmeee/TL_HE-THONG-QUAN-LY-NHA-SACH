@@ -73,20 +73,46 @@ def sales_overview(context: AuthenticatedContext = Depends(get_authenticated_con
         raise HTTPException(503, "Không thể tải doanh thu. Hãy thử làm mới.") from exc
 
 
+RankingPeriod = Literal[
+    "day", "month", "quarter", "q1", "q2", "q3", "q4", "yesterday", "last_7_days",
+    "last_30_days", "this_week", "last_month", "last_quarter", "this_year", "all",
+]
+
+
+def _ranking_dates(period: RankingPeriod, today: date) -> tuple[date, date]:
+    starts = _period_starts(today)
+    if period in starts:
+        return starts[period], today
+    if period == "yesterday":
+        yesterday = today - timedelta(days=1)
+        return yesterday, yesterday
+    if period in ("last_7_days", "last_30_days"):
+        return today - timedelta(days=6 if period == "last_7_days" else 29), today
+    if period == "this_week":
+        return today - timedelta(days=today.weekday()), today
+    if period == "last_month":
+        end = starts["month"] - timedelta(days=1)
+        return end.replace(day=1), end
+    if period == "last_quarter":
+        end = starts["quarter"] - timedelta(days=1)
+        return end.replace(month=end.month - 2, day=1), end
+    if period == "this_year":
+        return today.replace(month=1, day=1), today
+    if period == "all":
+        return date(1753, 1, 1), today
+    last_month = 3 * int(period[1])
+    return (today.replace(month=last_month - 2, day=1),
+            today.replace(month=last_month, day=calendar.monthrange(today.year, last_month)[1]))
+
+
 @router.get("/best-sellers")
 def best_sellers_overview(
-    period: Literal["day", "month", "quarter", "q1", "q2", "q3", "q4"] = "month",
+    period: RankingPeriod = "month",
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     require_page(context, "home")
     require_page(context, "report_center")
-    today = datetime.now(VIETNAM_TIMEZONE).date()
-    end = today
-    if period.startswith("q") and period != "quarter":
-        start = today.replace(month=3 * int(period[1]) - 2, day=1)
-        end = start.replace(month=start.month + 2, day=calendar.monthrange(start.year, start.month + 2)[1])
-    else:
-        start = _period_starts(today)[period]
+    start, end = _ranking_dates(period, datetime.now(VIETNAM_TIMEZONE).date())
     can_group = "product_groups" in context.principal["permissions"]
     try:
         rows = BaoCaoRepository(context.db).overview_best_sellers(start, end, include_groups=can_group)

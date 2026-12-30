@@ -5,7 +5,7 @@ import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest, type User } from "./api";
 import { usePersistentState } from "./usePersistentState";
 import { TimeInput } from "./TimeInput";
-import { formatVietnamDateTime, quarters, dateRange, useVietnamToday } from "./vietnamDates";
+import { formatVietnamDateTime, datePresets, quarters, type DatePreset, dateRange, useVietnamToday } from "./vietnamDates";
 
 type Direction = "asc" | "desc";
 type ManagerSortKey = "maca" | "ngaylam" | "soca" | "tgmo" | "tgdong" | "so_nhan_vien" | "tien_dau_ca" | "tien_cuoi_ca" | "trang_thai";
@@ -30,23 +30,13 @@ type ManagerShift = {
 type ShiftDetail = ManagerShift & { is_registered: boolean };
 type RosterEmployee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
 
-type ShiftPeriod = typeof quarters[number]["value"] | "this_quarter" | "last_quarter" | "all" | "today" | "yesterday" | "7days" | "30days" | "this_week" | "this_month" | "last_month" | "this_year" | "custom";
+// Preserve the period codes used by the shift API and saved browser filters.
+type ShiftPeriod = Exclude<DatePreset, "last_7_days" | "last_30_days"> | "7days" | "30days";
+const periods = datePresets.map(({value,label}) => ({
+  value: value === "last_7_days" ? "7days" : value === "last_30_days" ? "30days" : value,
+  label,
+}));
 
-const periods: Array<{ value: ShiftPeriod; label: string }> = [
-  { value: "today", label: "Hôm nay" },
-  { value: "yesterday", label: "Hôm qua" },
-  { value: "7days", label: "7 ngày qua" },
-  { value: "30days", label: "30 ngày qua" },
-  { value: "this_week", label: "Tuần này" },
-  { value: "this_month", label: "Tháng này" },
-  { value: "last_month", label: "Tháng trước" },
-  { value: "this_quarter", label: "Quý này" },
-  { value: "last_quarter", label: "Quý trước" },
-  ...quarters,
-  { value: "this_year", label: "Năm nay" },
-  { value: "all", label: "Toàn bộ" },
-  { value: "custom", label: "Tùy chỉnh" },
-];
 function localDate(value: Date): string {
   return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
 }
@@ -367,15 +357,14 @@ function EmployeeShiftsPage({ user }: { user: User }) {
 }
 
 function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
-  const today = new Date();
   const [summary, setSummary] = useState<ManagerSummary | null>(null);
   const [current, setCurrent] = useState<CurrentShift[]>([]);
   const [registering, setRegistering] = useState(false);
   const [history, setHistory] = useState<ManagerShift[]>([]);
   const businessDate = useVietnamToday();
   const [period, setPeriod] = usePersistentState<ShiftPeriod>("bookhub.pageState.managerShifts.period", "this_month");
-  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.managerShifts.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
-  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.managerShifts.endDate", () => localDate(today));
+  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.managerShifts.startDate", businessDate.slice(0, 8) + "01");
+  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.managerShifts.endDate", businessDate);
   const [keyword, setKeyword] = usePersistentState("bookhub.pageState.managerShifts.keyword", "");
   const [query, setQuery] = usePersistentState("bookhub.pageState.managerShifts.query", "");
   const [loading, setLoading] = useState(true);

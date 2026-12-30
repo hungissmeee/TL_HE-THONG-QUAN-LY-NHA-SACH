@@ -1,5 +1,5 @@
 import { usePagedRows } from "./Pagination";
-import { quarters, dateRange, useVietnamToday } from "./vietnamDates";
+import { datePresets, dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart, type ChartSelection } from "./ReportChart";
@@ -340,14 +340,7 @@ export function ReportsPage() {
               setCustomStart(startDate); setCustomEnd(endDate);
             } else setQuickChange(n=>n+1);
           }}>
-            <option value="this_month">Tháng này</option><option value="today">Hôm nay</option>
-            <option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option>
-            <option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option>
-            <option value="last_month">Tháng trước</option><option value="this_quarter">Quý này</option>
-            <option value="last_quarter">Quý trước</option>
-            {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
-            <option value="this_year">Năm nay</option>
-            <option value="all">Toàn bộ</option><option value="custom">Tùy chọn</option>
+            {datePresets.map(({value,label}) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="report-date">Từ ngày<input type="date" required value={startDate} max={endDate || undefined} onChange={event => {setCustomStart(event.target.value);setCustomEnd(endDate);setDatePreset("custom");setResolution("auto");}}/></label>

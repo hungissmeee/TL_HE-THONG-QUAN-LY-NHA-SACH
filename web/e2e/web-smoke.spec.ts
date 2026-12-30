@@ -61,6 +61,9 @@ const dailySales = {
   no_date: false,
 };
 
+const datePresetLabels = ["Tháng này", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Tuần này",
+  "Tháng trước", "Quý này", "Quý trước", "Quý 1", "Quý 2", "Quý 3", "Quý 4", "Năm nay", "Toàn bộ", "Tùy chọn"];
+
 const salesOverview = {
   updated_at: "2026-12-12T15:32:00+07:00", today: "2026-12-12",
   totals: {
@@ -2480,6 +2483,7 @@ test("manager opens a historical shift detail from its code link", async ({ page
 
   await page.goto("/");
   await page.getByRole("button", { name: "Ca làm việc" }).click();
+  await expect(page.getByLabel("Lọc nhanh").locator("option")).toHaveText(datePresetLabels);
   const row = page.getByRole("row", { name: /77.*02\/12\/2026/ });
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "77" }).click();
@@ -5420,6 +5424,7 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   await expect(chosen).toHaveText("Giảm giá hóa đơn20.000 đ");
   await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   const preset=page.getByLabel("Lọc nhanh");
+  await expect(preset.locator("option")).toHaveText(datePresetLabels);
   await preset.selectOption("last_7_days");
   await expect(hits).toHaveCount(7);
   await expect(hits.first()).toHaveAccessibleName("30/07/2026 · 10.000 đ");
@@ -5503,6 +5508,7 @@ test.describe("document date filters", () => {
       });
       await page.goto("/");
       const quick = page.getByLabel("Lọc nhanh");
+      await expect(quick.locator("option")).toHaveText(datePresetLabels);
       await quick.selectOption("today");
       await expect.poll(() => requests.at(-1)).toBe("2026-12-31/2026-12-31");
       await page.clock.setFixedTime(new Date("2026-12-31T17:01:00Z"));
@@ -5644,9 +5650,9 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await expect(trend.locator(".picked")).toHaveCount(0);
   expect(await plotTop()).toBe(initialTop);
   await expect(hits.first()).toHaveAccessibleName("06/12/2026 · 7.400.000 đ");
-  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("month");
+  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("this_month");
   await expect(hits).toHaveCount(12);
-  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("quarter");
+  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("this_quarter");
   await expect(hits).toHaveCount(3);
   await hits.first().click();
   await expect(trend.locator(".chart-readout b")).toHaveText("145.720.000 đ");
@@ -5662,13 +5668,72 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await expect(page.locator(".revenue-card.day")).toContainText("12 đơn giao thành công");
   await expect(trend.locator(".chart-axis-y")).toHaveText("Doanh thu (đồng)");
   await ranking.getByRole("button",{name:"Xếp hạng theo nhóm hàng"}).click();
-  await ranking.getByLabel("Kỳ bán chạy").selectOption("day");
+  await ranking.getByLabel("Kỳ bán chạy").selectOption("today");
   await expect(ranking.locator("li")).toHaveCount(1);
   await expect(ranking.locator("li")).toContainText("Bút bi Thiên Long");
   await expect(ranking).not.toContainText("01/12/2026");
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({width, height:840});
     expect(await page.locator(".overview").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+test("dashboard filters offer independent presets without manual date fields", async ({page}) => {
+  await mockManagerSession(page);
+  const periods: string[][] = [];
+  const rankings: string[] = [];
+  await page.route("**/api/v1/reports/channel_sales?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = params.get("start_date")!, end = params.get("end_date")!, period = params.get("period")!;
+    periods.push([start,end,period]);
+    const first = start === "1753-01-01" ? "2024-01-01" : start;
+    return route.fulfill({json:{key:"channel_sales",start_date:start,end_date:end,period:true,period_value:period,
+      rows:[[first,"Shop",1,250,0,250,30,220,50],[first,"Tại quầy",1,120,0,120,0,120,0]]}});
+  });
+  await page.route("**/api/v1/overview/best-sellers?*", route => {
+    const period = new URL(route.request().url()).searchParams.get("period")!;
+    rankings.push(period);
+    return route.fulfill({json:{...bestOverview,start:period === "all" ? "1753-01-01" : bestOverview.start}});
+  });
+  await page.goto("/");
+  const trend = page.getByRole("region",{name:"Biểu đồ doanh thu"});
+  const ranking = page.getByRole("region",{name:"Xếp hạng bán chạy"});
+  const revenue = trend.getByRole("combobox"), sellers = ranking.getByRole("combobox");
+  for (const filter of [revenue,sellers]) {
+    await expect(filter.locator("option")).toHaveText(datePresetLabels.filter(label=>label!=="Tùy chọn"));
+  }
+  await expect(page.locator('.overview-charts input[type="date"]')).toHaveCount(0);
+  await expect(revenue).toHaveValue("last_7_days");
+  await expect(sellers).toHaveValue("this_month");
+  const hits = trend.locator(".time-hit");
+  await revenue.selectOption("yesterday");
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toHaveAccessibleName("11/12/2026 · 7.000.000 đ");
+  await revenue.selectOption("this_week");
+  await expect(hits).toHaveCount(6);
+  expect(periods).toHaveLength(0);
+  for (const [key,start,end,period,n] of [
+    ["last_30_days","2026-11-13","2026-12-12","day",30],
+    ["last_month","2026-11-01","2026-11-30","day",30],
+    ["last_quarter","2026-07-01","2026-09-30","month",3],
+    ["all","1753-01-01","2026-12-12","year",3],
+  ] as const) {
+    await revenue.selectOption(key);
+    await expect.poll(()=>periods.at(-1)).toEqual([start,end,period]);
+    await expect(hits).toHaveCount(n);
+    await expect(hits.first()).toHaveAccessibleName(/340 đ/);
+    await sellers.selectOption(key);
+    await expect.poll(()=>rankings.at(-1)).toBe(key);
+  }
+  await expect(hits.first()).toHaveAccessibleName("2024 · 340 đ");
+  await expect(ranking).not.toContainText("1753");
+  await sellers.selectOption("last_7_days");
+  await expect.poll(()=>rankings.at(-1)).toBe("last_7_days");
+  await expect(revenue).toHaveValue("all");
+  await expect(page.locator('.overview-charts input[type="date"]')).toHaveCount(0);
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:840});
+    for (const chart of [trend, ranking]) expect(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   }
 });
 

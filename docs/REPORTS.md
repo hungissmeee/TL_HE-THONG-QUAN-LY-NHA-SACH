@@ -35,6 +35,10 @@ Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang 
 
 ### Khoảng thời gian trên biểu đồ
 
+Trên **Tổng quan**, biểu đồ doanh thu mặc định xem **7 ngày qua**, còn xếp hạng bán chạy mặc định xem **Tháng này**. Mỗi biểu đồ có một danh sách độc lập gồm 15 kỳ có sẵn, từ **Tháng này** đến **Toàn bộ**. Ba thẻ doanh thu hôm nay, tháng này và quý này giữ nguyên.
+
+Bộ lọc nhanh trên báo cáo theo khoảng ngày, chứng từ và lịch sử ca gồm **Tháng này**, **Hôm nay**, **Hôm qua**, **7 ngày qua**, **30 ngày qua**, **Tuần này**, **Tháng trước**, **Quý này**, **Quý trước**, **Quý 1** đến **Quý 4**, **Năm nay**, **Toàn bộ** và **Tùy chọn**. Tuần bắt đầu vào thứ Hai. Hai khoảng 7 và 30 ngày đều bao gồm hôm nay.
+
 Chọn **Quý 1–4** để xem trọn quý của năm hiện tại theo giờ Việt Nam. Các bộ lọc này có trên báo cáo theo khoảng ngày, chứng từ, lịch sử ca, biểu đồ doanh thu và xếp hạng bán chạy. Chọn **Quý này** để xem từ đầu quý đến hôm nay hoặc **Quý trước** để xem trọn quý liền trước. Muốn so sánh nhiều quý, chọn **Năm nay** hoặc khoảng ngày rồi chọn **Tổng hợp → Theo quý**. Bán hàng theo thời gian, doanh thu theo thời gian, thu chi, doanh số theo kênh và lợi nhuận thực tế đều hỗ trợ. Quý bắt đầu vào tháng 1, 4, 7 hoặc 10. Bảng, biểu đồ và Excel chỉ cộng giao dịch trong khoảng đã chọn, kể cả khi lọc từ giữa quý.
 
 - Báo cáo cuối ngày và chi tiết chứng từ hai kênh trong một ngày hiển thị theo giờ. **7 ngày qua** luôn có đủ bảy mốc ngày khi có kết quả. **Năm nay** hiển thị theo tháng đến tháng hiện tại. **Toàn bộ** bắt đầu ở năm có dữ liệu đầu tiên.

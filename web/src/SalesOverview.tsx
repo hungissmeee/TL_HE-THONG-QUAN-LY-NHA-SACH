@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { CalendarDays, CalendarRange, CalendarCheck2, ChartNoAxesCombined, ChartBar } from "lucide-react";
 import { AxisChart, ChartAxes } from "./ReportChart";
-import { quarters } from "./vietnamDates";
-import { periodLabel } from "./reportPeriods";
-import { useOverview } from "./useOverview";
+import { datePresets, dateRange, type DatePreset } from "./vietnamDates";
+import { periodLabel, periodNames, suggestedPeriod } from "./reportPeriods";
+import type { ReportData } from "./ReportsPage";
+import { makeSeries } from "./reportSeries";
+import { useApiData, useOverview } from "./useOverview";
 
 const periods = [
   { key: "day", label: "Hôm nay", icon: CalendarCheck2 },
@@ -44,29 +46,44 @@ function RevenueCards({ sales }: { sales: Sales }) {
   </section>;
 }
 
-function RevenueTrend({ sales }: { sales: Sales }) {
-  const [period, setPeriod] = useState("week");
-  const index = quarters.findIndex(q => q.value === period);
-  const monthly = period === "quarter" || index >= 0;
-  const values = index >= 0 ? (sales.year_months ?? []).slice(index * 3, index * 3 + 3)
-    : monthly ? sales.monthly : period === "week" ? sales.daily.slice(-7)
-    : sales.daily.filter(item => item.date >= sales.totals.month.start);
-  const points = values.map(item => ({
-    label: periodLabel(item.date, monthly ? "month" : "day"), value: item.amount,
-  }));
-  const heading=<h2><ChartNoAxesCombined size={19}/> Doanh thu {monthly ? "theo tháng" : "theo ngày"}</h2>;
-  return <section className="overview-panel revenue-trend" aria-label="Biểu đồ doanh thu">
+const chartPresets = datePresets.filter(item => item.value !== "custom");
+type ChartPreset = Exclude<DatePreset, "custom">;
+
+function ChartFilter({label, preset, onChange}: {
+  label: string; preset: ChartPreset; onChange: (preset: ChartPreset) => void;
+}) {
+  return <select aria-label={label} value={preset} onChange={e => onChange(e.target.value as ChartPreset)}>
+    {chartPresets.map(({value,label}) => <option key={value} value={value}>{label}</option>)}
+  </select>;
+}
+
+function RevenueTrend({sales, refresh}: {sales: Sales; refresh: string}) {
+  const [preset, setPreset] = useState<ChartPreset>("last_7_days");
+  const [start, through] = dateRange(preset, sales.today);
+  const end = through > sales.today ? sales.today : through;
+  const interval = suggestedPeriod(start, end, preset);
+  // Reuse full days and calendar months already returned with the dashboard.
+  const source = interval === "day" ? sales.daily : preset === "this_quarter" ? sales.monthly
+    : interval === "month" ? sales.year_months : undefined;
+  const cached = source?.length && source[0].date <= start
+    ? source.filter(item => item.date >= start.slice(0,item.date.length) && item.date <= end) : undefined;
+  const query = new URLSearchParams({start_date:start, end_date:end, period:interval});
+  const path = start <= end && !cached ? "/api/v1/reports/channel_sales?" + query : null;
+  const {data, loading, error} = useApiData<ReportData>(path, refresh);
+  // Column 7 is the same net amount for both channels as in the revenue cards.
+  const points = cached ? cached.map(item => ({label:periodLabel(item.date,interval), value:item.amount}))
+    : data ? makeSeries(data, data.rows, 0, 7, String).map(({label,value}) => ({label,value})) : [];
+  const dimension = periodNames[interval];
+  const heading = <h2><ChartNoAxesCombined size={19}/> Doanh thu theo {dimension.toLowerCase()}</h2>;
+  return <section className="overview-panel revenue-trend" aria-label="Biểu đồ doanh thu" aria-busy={loading}>
     <div className="overview-panel-head">
       <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
-      <select aria-label="Kỳ biểu đồ doanh thu" value={period} onChange={e => setPeriod(e.target.value)}>
-        <option value="week">7 ngày qua</option>
-        <option value="month">Tháng này</option>
-        <option value="quarter">Quý này</option>
-        {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
-      </select>
+      <ChartFilter label="Kỳ biểu đồ doanh thu" preset={preset} onChange={setPreset}/>
     </div>
-    {!points.length ? <>{heading}<p>Quý này chưa bắt đầu.</p></> : <AxisChart heading={heading} key={sales.today + period} points={points} pretty={money}
-      dimension={monthly ? "Tháng" : "Ngày"} measure="Doanh thu (đồng)" line={!monthly && points.length > 1} byTime/>}
+    {error ? <p role="alert">{error}</p> : loading ? <p role="status">Đang tải doanh thu…</p> :
+      !points.length ? <>{heading}<p>{start > end ? "Kỳ này chưa bắt đầu." : "Chưa có doanh thu trong kỳ này."}</p></> :
+      <AxisChart heading={heading} key={query.toString()} points={points} pretty={money}
+        dimension={dimension} measure="Doanh thu (đồng)" line={interval === "day" && points.length > 1} byTime/>}
   </section>;
 }
 
@@ -79,8 +96,9 @@ function SellerStock({ item, grouped, threshold }: { item: Seller; grouped: bool
   </b>;
 }
 
-function BestSellers({ refresh, threshold }: { refresh: string; threshold: number }) {
-  const [period, setPeriod] = useState<Period | typeof quarters[number]["value"]>("month");
+function BestSellers({refresh, threshold}: {refresh: string; threshold: number}) {
+  const [preset, setPreset] = useState<ChartPreset>("this_month");
+  const period = preset === "today" ? "day" : preset === "this_month" ? "month" : preset === "this_quarter" ? "quarter" : preset;
   const [view, setView] = useState<"groups" | "products">("groups");
   const { data, error, loading } = useOverview<Leaders>("best-sellers?period=" + period, refresh);
   const groups = data?.groups ?? [];
@@ -90,10 +108,7 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
   return <section className="overview-panel overview-best" aria-label="Xếp hạng bán chạy" aria-busy={loading}>
     <div className="overview-panel-head">
       <div className="seller-key"><span>Tại quầy</span><span>Shop</span></div>
-      <select aria-label="Kỳ bán chạy" value={period} onChange={e => setPeriod(e.target.value as Period)}>
-        {periods.map(({key, label}) => <option key={key} value={key}>{label}</option>)}
-        {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
-      </select>
+      <ChartFilter label="Kỳ bán chạy" preset={preset} onChange={setPreset}/>
     </div>
     {!!data?.groups?.length && <div className="seller-controls">
       <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
@@ -122,8 +137,8 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
         </ol>
         </ChartAxes>
         <small>{data.groups?.length === 0 && "Chưa có nhóm bán được hàng. "}
-          Số lượng bán trước đổi trả · {periodLabel(data.start, "day")}
-          {data.start !== data.end && " – " + periodLabel(data.end, "day")}
+          Số lượng bán trước đổi trả · {preset === "all" ? "Toàn bộ" : periodLabel(data.start, "day")}
+          {preset !== "all" && data.start !== data.end && " – " + periodLabel(data.end, "day")}
         </small>
       </>}
   </section>;
@@ -141,7 +156,7 @@ export function SalesOverview({ data, error, loading, refresh, threshold }: {
         có vận đơn mới nhất giao thành công và có thời điểm giao. Tổng số đơn cộng thêm hóa đơn hợp lệ tại quầy.</p>
     </details>}
     <div className="overview-columns overview-charts" aria-busy={loading}>
-      {data && <RevenueTrend sales={data}/>}
+      {data && <RevenueTrend sales={data} refresh={refresh}/>}
       <BestSellers refresh={refresh} threshold={threshold}/>
     </div>
   </>;

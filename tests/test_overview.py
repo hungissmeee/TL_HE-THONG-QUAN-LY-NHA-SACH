@@ -87,6 +87,27 @@ class SalesOverviewTests(unittest.TestCase):
         self.repo.overview_best_sellers.assert_called_with(date(2026, 5, 1), date(2026, 5, 2), include_groups=False)
         self.assertEqual(self.client.get(path + "?period=year").status_code, 422)
 
+    def test_ranking_presets_cross_calendar_year_and_exclude_custom_dates(self):
+        self.clock.now.return_value = datetime(2027, 1, 1, 8, tzinfo=VIETNAM_TIMEZONE)
+        self.repo.overview_best_sellers.return_value = []
+        path = "/api/v1/overview/best-sellers"
+        for period, start, end in [
+            ("yesterday", "2026-12-31", "2026-12-31"),
+            ("last_7_days", "2026-12-26", "2027-01-01"),
+            ("last_30_days", "2026-12-03", "2027-01-01"),
+            ("this_week", "2026-12-28", "2027-01-01"),
+            ("last_month", "2026-12-01", "2026-12-31"),
+            ("last_quarter", "2026-10-01", "2026-12-31"),
+            ("this_year", "2027-01-01", "2027-01-01"),
+            ("all", "1753-01-01", "2027-01-01"),
+        ]:
+            with self.subTest(period=period):
+                response = self.client.get(path, params={"period": period})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.repo.overview_best_sellers.assert_called_with(
+                    date.fromisoformat(start), date.fromisoformat(end), include_groups=True)
+        self.assertEqual(self.client.get(path, params={"period": "custom"}).status_code, 422)
+
     def test_sales_endpoints_check_permissions_before_querying(self):
         for role in ["Nhân viên kho", "Thu ngân", "Unknown"]:
             self.login(role)
