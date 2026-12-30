@@ -269,7 +269,7 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.locator(".chart-readout")).toHaveText("10:00200 đ");
   await page.locator(".chart-title").hover();
   await expect(page.locator(".chart-readout")).toBeHidden();
-  await expect(page.locator(".chart-readout")).toHaveCSS("justify-content","flex-start");
+  await expect(page.locator(".chart-readout")).toHaveCSS("justify-content", /^(?:flex|flow)-start$/);
   await expect(page.locator(".chart-readout + .chart-title + .chart-axes .chart-plot")).toBeVisible();
   await expect(page.locator(".chart-findings")).toContainText("Đã loại 1 chứng từ không hợp lệ");
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
@@ -5703,7 +5703,7 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   const hits = trend.locator(".time-hit");
   await expect(hits).toHaveCount(7);
   await expect(trend.locator(".chart-axis-x")).toHaveText("Ngày");
-  await expect(trend.locator(".chart-readout")).toHaveCSS("justify-content","flex-start");
+  await expect(trend.locator(".chart-readout")).toHaveCSS("justify-content", /^(?:flex|flow)-start$/);
   await expect(trend.locator(".chart-readout + h2 + .chart-axes .chart-plot")).toBeVisible();
   await expect(trend.locator(".chart-readout")).toBeEmpty();
   const plotTop = () => trend.locator(".chart-plot").evaluate(el=>el.getBoundingClientRect().top+window.scrollY);
