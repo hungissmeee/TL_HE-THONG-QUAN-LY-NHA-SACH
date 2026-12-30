@@ -3565,7 +3565,7 @@ test("overview separates sellable stock and opens the selected order or product 
   await page.goto("/");
   const pending = page.getByRole("button", { name: /Đơn chờ xác nhận/ });
   await expect(pending).toContainText("7");
-  await expect(page.locator('.stock-plan + .overview-stages + [aria-label="Đơn cần xử lý"] + .overview-revenue')).toBeVisible();
+  await expect(page.locator('.overview-heading + .overview-revenue + .overview-formula + .stock-plan + .overview-stages + [aria-label="Đơn cần xử lý"] + .overview-charts')).toBeVisible();
   await expect(pending).toContainText("2 đơn còn chờ thanh toán");
   count = 8;
   await page.getByRole("button", {name:"Làm mới"}).click();
@@ -5682,6 +5682,16 @@ test("dashboard filters offer independent presets without manual date fields", a
   await mockManagerSession(page);
   const periods: string[][] = [];
   const rankings: string[] = [];
+  const hourly: string[] = [];
+  await page.route("**/api/v1/overview/hourly-sales?*", route => {
+    const period = new URL(route.request().url()).searchParams.get("period")!;
+    hourly.push(period);
+    const today = period === "today";
+    const amounts = Array.from({length:24},(_,hour) => today
+      ? hour > 15 ? null : hour === 9 ? 8490000 : 0
+      : hour === 23 ? 7100000 : hour === 1 ? -100000 : 0);
+    return route.fulfill({json:{date:today ? "2026-12-12" : "2026-12-11",amounts}});
+  });
   await page.route("**/api/v1/reports/channel_sales?*", route => {
     const params = new URL(route.request().url()).searchParams;
     const start = params.get("start_date")!, end = params.get("end_date")!, period = params.get("period")!;
@@ -5706,10 +5716,26 @@ test("dashboard filters offer independent presets without manual date fields", a
   await expect(revenue).toHaveValue("last_7_days");
   await expect(sellers).toHaveValue("this_month");
   const hits = trend.locator(".time-hit");
+  expect(hourly).toHaveLength(0);
+  await revenue.selectOption("today");
+  await expect(hits).toHaveCount(24);
+  await expect(trend.getByRole("heading")).toHaveText("Doanh thu theo giờ");
+  await expect(trend.locator(".chart-axis-x")).toHaveText("Giờ");
+  await expect(hits.first()).toHaveAccessibleName("00:00 · 0 đ");
+  await expect(hits.last()).toHaveAccessibleName("23:00 · Không có dữ liệu");
+  await hits.nth(9).hover();
+  await expect(trend.locator(".chart-readout")).toHaveText("09:008.490.000 đ");
+  await trend.getByRole("heading").hover();
+  await expect(trend.locator(".chart-readout")).toBeHidden();
   await revenue.selectOption("yesterday");
-  await expect(hits).toHaveCount(1);
-  await expect(hits.first()).toHaveAccessibleName("11/12/2026 · 7.000.000 đ");
+  await expect(hits.last()).toHaveAccessibleName("23:00 · 7.100.000 đ");
+  await expect(hits).toHaveCount(24);
+  await expect(hits.nth(1)).toHaveAccessibleName("01:00 · -100.000 đ");
+  await expect(trend.locator(".time-bar.negative")).toHaveCSS("background-color", "rgb(192, 69, 57)");
+  expect(hourly).toEqual(["today","yesterday"]);
+  await expect(sellers).toHaveValue("this_month");
   await revenue.selectOption("this_week");
+  await expect(trend.locator(".chart-axis-x")).toHaveText("Ngày");
   await expect(hits).toHaveCount(6);
   expect(periods).toHaveLength(0);
   for (const [key,start,end,period,n] of [

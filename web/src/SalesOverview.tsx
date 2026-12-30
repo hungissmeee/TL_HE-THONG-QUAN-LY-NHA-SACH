@@ -57,21 +57,29 @@ function ChartFilter({label, preset, onChange}: {
   </select>;
 }
 
+type HourlySales = { date: string; amounts: (number | null)[] };
+
 function RevenueTrend({sales, refresh}: {sales: Sales; refresh: string}) {
   const [preset, setPreset] = useState<ChartPreset>("last_7_days");
   const [start, through] = dateRange(preset, sales.today);
   const end = through > sales.today ? sales.today : through;
-  const interval = suggestedPeriod(start, end, preset);
+  const hourly = preset === "today" || preset === "yesterday";
+  const interval = hourly ? "hour" : suggestedPeriod(start, end, preset);
   // Reuse full days and calendar months already returned with the dashboard.
   const source = interval === "day" ? sales.daily : preset === "this_quarter" ? sales.monthly
     : interval === "month" ? sales.year_months : undefined;
   const cached = source?.length && source[0].date <= start
     ? source.filter(item => item.date >= start.slice(0,item.date.length) && item.date <= end) : undefined;
   const query = new URLSearchParams({start_date:start, end_date:end, period:interval});
-  const path = start <= end && !cached ? "/api/v1/reports/channel_sales?" + query : null;
-  const {data, loading, error} = useApiData<ReportData>(path, refresh);
+  const path = !hourly && start <= end && !cached ? "/api/v1/reports/channel_sales?" + query : null;
+  const report = useApiData<ReportData>(path, refresh);
+  const hours = useOverview<HourlySales>(hourly ? "hourly-sales?period=" + preset : null, refresh);
+  const {loading, error} = hourly ? hours : report;
+  const {data} = report;
   // Column 7 is the same net amount for both channels as in the revenue cards.
-  const points = cached ? cached.map(item => ({label:periodLabel(item.date,interval), value:item.amount}))
+  const points = hourly ? (hours.data?.amounts ?? []).map((amount, hour) => ({
+    label: periodLabel(String(hour).padStart(2, "0"), "hour"), value: amount ?? 0, missing: amount == null,
+  })) : cached ? cached.map(item => ({label:periodLabel(item.date,interval), value:item.amount}))
     : data ? makeSeries(data, data.rows, 0, 7, String).map(({label,value}) => ({label,value})) : [];
   const dimension = periodNames[interval];
   const heading = <h2><ChartNoAxesCombined size={19}/> Doanh thu theo {dimension.toLowerCase()}</h2>;
@@ -144,9 +152,7 @@ function BestSellers({refresh, threshold}: {refresh: string; threshold: number})
   </section>;
 }
 
-export function SalesOverview({ data, error, loading, refresh, threshold }: {
-  data?: Sales; error: string; loading: boolean; refresh: string; threshold: number;
-}) {
+export function RevenueSummary({data, error}: {data?: Sales; error: string}) {
   return <>
     {error ? <div className="business-error" role="alert">{error}</div>
       : data ? <RevenueCards sales={data}/> : <p role="status">Đang tải doanh thu…</p>}
@@ -155,9 +161,14 @@ export function SalesOverview({ data, error, loading, refresh, threshold }: {
       <p>Đếm mỗi mã đơn Shop một lần theo ngày giao tại Việt Nam. Đơn phải ở trạng thái Đã giao hoặc Đã hoàn tất,
         có vận đơn mới nhất giao thành công và có thời điểm giao. Tổng số đơn cộng thêm hóa đơn hợp lệ tại quầy.</p>
     </details>}
-    <div className="overview-columns overview-charts" aria-busy={loading}>
-      {data && <RevenueTrend sales={data} refresh={refresh}/>}
-      <BestSellers refresh={refresh} threshold={threshold}/>
-    </div>
   </>;
+}
+
+export function SalesCharts({data, loading, refresh, threshold}: {
+  data?: Sales; loading: boolean; refresh: string; threshold: number;
+}) {
+  return <div className="overview-columns overview-charts" aria-busy={loading}>
+    {data && <RevenueTrend sales={data} refresh={refresh}/>}
+    <BestSellers refresh={refresh} threshold={threshold}/>
+  </div>;
 }

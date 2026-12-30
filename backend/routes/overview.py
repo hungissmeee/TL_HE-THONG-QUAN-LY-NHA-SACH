@@ -73,6 +73,31 @@ def sales_overview(context: AuthenticatedContext = Depends(get_authenticated_con
         raise HTTPException(503, "Không thể tải doanh thu. Hãy thử làm mới.") from exc
 
 
+@router.get("/hourly-sales")
+def hourly_sales(
+    period: Literal["today", "yesterday"] = "today",
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "home")
+    require_page(context, "report_center")
+    now = datetime.now(VIETNAM_TIMEZONE)
+    day = now.date() if period == "today" else now.date() - timedelta(days=1)
+    try:
+        # The daily ledger returns local Vietnamese timestamps for both channels.
+        # Its net column includes refunds at the time they were issued, excluding shipping.
+        rows = BaoCaoRepository(context.db).daily_sales_report(day, day)
+        amounts = [0] * 24
+        for row in rows:
+            if row[10] == "Hợp lệ":
+                amounts[row[1].hour] += row[7]
+        if period == "today":
+            amounts[now.hour + 1:] = [None] * (23 - now.hour)
+        return {"date": day, "amounts": amounts}
+    except Exception as exc:
+        logger.exception("Không thể tổng hợp doanh thu theo giờ")
+        raise HTTPException(503, "Không thể tải doanh thu theo giờ. Hãy thử làm mới.") from exc
+
+
 RankingPeriod = Literal[
     "day", "month", "quarter", "q1", "q2", "q3", "q4", "yesterday", "last_7_days",
     "last_30_days", "this_week", "last_month", "last_quarter", "this_year", "all",

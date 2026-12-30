@@ -6,7 +6,7 @@ import {
 import { useOverview } from "./useOverview";
 import { StockAlerts, useStock } from "./StockAlerts";
 import { useVietnamToday, vietnamTimeOptions } from "./vietnamDates";
-import { SalesOverview, type Sales } from "./SalesOverview";
+import { RevenueSummary, SalesCharts, type Sales } from "./SalesOverview";
 import type { OrderFilter } from "./OnlineOrdersPage";
 import { returnStatuses } from "./returnStatus";
 import "./overview.css";
@@ -123,6 +123,7 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
         <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
+    {canSeeSales && <RevenueSummary data={sales.data} error={sales.error}/>}
     {(canSeeStock || canSeeSales) && <StockAlerts stock={stock} canSeeSales={canSeeSales}
       refresh={refresh} openProduct={openProduct}/>}
     {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
@@ -139,6 +140,6 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
       </section>}
     {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
       select={(group, page) => setSelection({ group, page })}/>}
-    {canSeeSales && <SalesOverview refresh={refresh} threshold={stock.threshold} {...sales}/>}
+    {canSeeSales && <SalesCharts refresh={refresh} threshold={stock.threshold} {...sales}/>}
   </div>;
 }

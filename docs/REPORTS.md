@@ -35,7 +35,9 @@ Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang 
 
 ### Khoảng thời gian trên biểu đồ
 
-Trên **Tổng quan**, biểu đồ doanh thu mặc định xem **7 ngày qua**, còn xếp hạng bán chạy mặc định xem **Tháng này**. Mỗi biểu đồ có một danh sách độc lập gồm 15 kỳ có sẵn, từ **Tháng này** đến **Toàn bộ**. Ba thẻ doanh thu hôm nay, tháng này và quý này giữ nguyên.
+Trên **Tổng quan**, ba thẻ doanh thu hôm nay, tháng này và quý này cùng mục **Cách tính số đơn giao thành công** nằm ngay dưới tiêu đề, trước cảnh báo tồn kho. Biểu đồ doanh thu mặc định xem **7 ngày qua**, còn xếp hạng bán chạy mặc định xem **Tháng này**. Mỗi biểu đồ có một danh sách độc lập gồm 15 kỳ có sẵn, từ **Tháng này** đến **Toàn bộ**.
+
+Chọn **Hôm nay** hoặc **Hôm qua** trên biểu đồ doanh thu để xem 24 mốc theo giờ Việt Nam, từ 00:00 đến 23:00. Mỗi cột cộng tiền hàng sau giảm giá tại quầy và đơn Shop giao thành công trong giờ, trừ tiền hoàn phát sinh trong giờ. Phí giao hàng không tính vào doanh thu. Giờ đã qua không có giao dịch được tính là 0 đồng. Các giờ chưa đến để trống.
 
 Bộ lọc nhanh trên báo cáo theo khoảng ngày, chứng từ và lịch sử ca gồm **Tháng này**, **Hôm nay**, **Hôm qua**, **7 ngày qua**, **30 ngày qua**, **Tuần này**, **Tháng trước**, **Quý này**, **Quý trước**, **Quý 1** đến **Quý 4**, **Năm nay**, **Toàn bộ** và **Tùy chọn**. Tuần bắt đầu vào thứ Hai. Hai khoảng 7 và 30 ngày đều bao gồm hôm nay.
 

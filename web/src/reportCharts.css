@@ -106,7 +106,7 @@
 .chart-ranking li :is(i,em) {position:absolute;height:100%;background:#147b72;border-radius:4px}
 .chart-ranking li em {background:#737e8a;width:1px;height:130%;top:-15%}
 .chart-ranking b {text-align:right;overflow-wrap:anywhere}
-.report-chart .negative {background:#c04539}
+.report-chart .negative,.revenue-trend .negative {background:#c04539}
 .chart-breakdown {display:flex;gap:28px;flex-wrap:wrap;justify-content:center;align-items:center;padding:12px 0}
 .chart-ring {
   position:relative;width:min(215px,100%);aspect-ratio:1;font-variant-numeric:tabular-nums
