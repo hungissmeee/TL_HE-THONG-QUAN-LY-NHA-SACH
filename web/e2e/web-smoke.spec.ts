@@ -5953,18 +5953,17 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   await expect(panel).toContainText("102 ngày");
   await expect(panel).toContainText("Từ 01/09/2026");
   await expect(panel).toContainText("Tạm ngừng nhập");
-  await panel.getByRole("button",{name:/1 sản phẩm chưa rõ tuổi tồn/}).click();
-  await expect(panel.locator("select")).toHaveCount(0);
-  await expect(panel).toContainText("Đối chiếu phiếu nhập");
+  await expect(panel.getByRole("button",{name:/chưa rõ tuổi tồn/i})).toHaveCount(0);
+  await expect(panel.getByRole("group",{name:"Loại cảnh báo"}).getByRole("button")).toHaveCount(4);
   for (const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:800});
-    for (const name of [/3 sản phẩm có nguy cơ hết hàng/, /1 sản phẩm tồn lâu/, /1 sản phẩm chưa rõ tuổi tồn/]) {
+    for (const name of [/3 sản phẩm có nguy cơ hết hàng/, /1 sản phẩm tồn lâu/]) {
       await panel.getByRole("button",{name}).click();
       expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     }
   }
-  await panel.getByRole("button",{name:/BK3/}).click();
-  await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("BK3");
+  await panel.getByRole("button",{name:/BK2/}).click();
+  await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("BK2");
 });
 
 test("admin products paginate filtered results and allow showing all rows",async({page})=>{

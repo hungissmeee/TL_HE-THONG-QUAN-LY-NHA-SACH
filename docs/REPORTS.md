@@ -4,11 +4,10 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
-Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
+Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
 - **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Cột **Còn đủ bán** chỉ hiển thị thời gian ước tính. Từ 1 đến 3 ngày, ô chuyển sang vàng. Dưới 1 ngày, ô chuyển sang đỏ. Hết hàng hiển thị **0 ngày**. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
 - **Tồn lâu** mặc định từ 90 ngày. Tuổi tính từ ngày nhập của lô cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước. Một mã có thể còn hàng từ nhiều lô. Đối chiếu lượng bán và hàng đang giữ trước khi quyết định trưng bày lại, bán theo bộ hoặc giảm giá.
-- **Chưa rõ tuổi** hiển thị riêng số đơn vị thiếu lịch sử nhập. Đối chiếu phiếu nhập và kiểm kê. Một mã có thể thuộc nhiều nhóm.
 - **Sắp hết hàng** và **Hết hàng** dựa vào lượng có thể bán sau khi trừ số đang giữ. Bấm cảnh báo ở đầu trang để mở thẳng danh sách tương ứng. Chỉnh **Ngưỡng** trong danh sách để thay đổi mức sắp hết hàng.
 - **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo cùng ngưỡng. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
 
