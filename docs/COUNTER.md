@@ -29,7 +29,6 @@ Trong **Hóa đơn → Tạo hóa đơn**, nhập đủ số điện thoại ho�
 - Nếu chưa có hồ sơ, nhập **họ tên và email** rồi bấm **Tạo hồ sơ và chọn**. Số điện thoại là tùy chọn. Hệ thống điền sẵn thông tin vừa tra, bạn có thể sửa hoặc xóa số điện thoại trước khi lưu. Khách được ghi nhận ngay trên hóa đơn đầu tiên sau khi thanh toán thành công.
 - Nếu nhiều người dùng chung số điện thoại, tra riêng bằng email. Khi ghép hai máy, cả hai cùng thấy hội viên trên hóa đơn. Bản nháp dùng chung không lưu số điện thoại hoặc email đã nhập.
 - Khi khách đăng ký Shop và xác minh cùng email, hồ sơ giữ mã tại quầy và dùng tên cùng số điện thoại trên Shop. Số cũ được thay thế. Từ đó, hãy tra bằng email hoặc số hiện tại trên Shop.
-- Hồ sơ cũ chỉ có số điện thoại vẫn tích điểm tại quầy. Hệ thống không tự gộp theo tên hay số điện thoại.
 
 [Hạng hội viên](FLASH_SALE.md#hạng-và-ưu-đãi-hội-viên) dùng số đơn và tiền hàng sau giảm trong năm dương lịch theo giờ Việt Nam. Hóa đơn tại quầy tính theo ngày lập. Shop tính theo ngày giao thành công của đơn đã thu tiền. Phần trả hàng được hoàn tiền sẽ giảm chi tiêu. Hóa đơn bị hủy hoặc hoàn toàn bộ sẽ bị loại. Đổi ngang không phát sinh thêm đơn. Thanh toán VNPAY đang chờ chưa được tính.
 
@@ -54,22 +53,4 @@ Chọn một khách để xem tiến độ lên hạng và lịch sử mua hàng
 - **Chỉ đơn tính hạng** giới hạn lịch sử ở các đơn được tính vào hạng trong năm. Đơn đặt cuối năm và giao thành công đầu năm sau được tính vào năm giao nếu đã thu tiền.
 - Bấm mã giao dịch để xem các mặt hàng, số lượng, đơn giá, giảm giá, phí giao, tiền hoàn và số tiền được tính hạng. Đơn hủy và đơn hoàn toàn bộ vẫn có trong lịch sử đầy đủ.
 
-Mỗi khách có một mã dùng cho cả hai kênh. Khi chuyển đổi dữ liệu cũ, hệ thống giữ mã tại quầy. Nhập mã Shop cũ vẫn tìm được hồ sơ này. Hóa đơn khách lẻ chưa gắn mã không xuất hiện trong lịch sử cá nhân.
-
-## Nâng cấp
-
-**Nếu đã cập nhật đến PR #24**, sao lưu CSDL, mở cửa sổ SSMS mới, chọn `CSDLQLNHASACH` rồi chạy [BookHub-LichSuDonShop.sql](../BookHub-LichSuDonShop.sql) trước khi cập nhật API và Shop. Tệp chỉ cài view và thủ tục đọc lịch sử, cấp quyền thực thi cho API. Có thể chạy lại.
-
-Với CSDL từ PR #20 đến #23 đã có hội viên tại quầy, dùng [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql). Tệp đã gồm các thủ tục và quyền cho trang Khách hàng. Với bản cũ hơn, xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống).
-
-**Nếu đã chạy bản #23**, chạy lại tệp mới theo các bước dưới đây. Bản #23 đã lưu số Shop vào `SDT` và chuyển các đơn về một mã. Bản mới xóa cột `SDT_QUAY` và cập nhật quy tắc tạo hồ sơ. Khi không còn cặp cần gộp, bảng kết quả sẽ trống. Xem thông báo ở **Messages**.
-
-1. Dừng API và các tiến trình đang ghi dữ liệu. Sao lưu CSDL rồi mở cửa sổ SSMS mới bằng tài khoản quản trị và chọn `CSDLQLNHASACH`.
-2. Để chạy thử, đổi `@ChiKiemTra BIT=0` thành `@ChiKiemTra BIT=1` và chạy toàn bộ tệp. Kiểm tra cặp mã cũ và mã giữ lại, số hóa đơn, số đơn online, chi tiêu, điểm và hạng trong kết quả. Chế độ này hoàn tác mọi thay đổi.
-3. Nếu có nhiều hồ sơ trùng email, hồ sơ bị khóa trong cặp hoặc liên kết sai, script dừng và hoàn tác. Đối chiếu các mã báo lỗi với chủ hồ sơ trước khi chạy lại.
-4. Đặt lại `@ChiKiemTra BIT=0` để áp dụng. Kiểm tra thông báo thành công trong **Messages**. Nếu chưa cập nhật PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql).
-5. Cập nhật API, Admin và Shop rồi khởi động lại. Đăng nhập lại và đối chiếu một khách tại **Bán hàng → Khách hàng** với thẻ hội viên trên Shop.
-
-Script chuyển các giao dịch về mã tại quầy khi xác định được đúng một cặp có cùng email. Với đăng ký chưa xác minh, hệ thống chỉ chuyển yêu cầu đang chờ và giữ nguyên thông tin tại quầy cho đến khi khách xác minh. Nếu tài khoản chưa xác minh đã có hoạt động online, script dừng để kiểm tra. Khách có thể đăng ký lại nếu yêu cầu cũ đã hết hạn.
-
-Các đơn cũ giữ nguyên mã đơn, ngày mua, trạng thái, số tiền và thông tin giao nhận. Hệ thống tính điểm từ giao dịch đủ điều kiện trên cả hai kênh và đối chiếu với số liệu trước khi gộp. Nếu số chứng từ, chi tiêu hoặc điểm không khớp, script hoàn tác toàn bộ. Có thể chạy lại tệp sau khi nâng cấp mà không cộng điểm lần thứ hai.
+Mỗi khách có một mã dùng cho cả hai kênh. Hóa đơn khách lẻ chưa gắn mã không xuất hiện trong lịch sử cá nhân.

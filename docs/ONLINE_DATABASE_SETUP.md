@@ -2,63 +2,6 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
-**Nếu đã dùng phiếu xuất**, dừng API và sao lưu cơ sở dữ liệu. Chọn `CSDLQLNHASACH` trong cửa sổ SSMS mới rồi chạy lần lượt hai tệp sau.
-
-1. [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) bổ sung phiên bản phiếu để kiểm tra khi sửa, cho phép bỏ trống lý do trừ **Xuất khác** và giữ nguyên tồn kho, chứng từ cũ. Bỏ qua bước này nếu đã chạy bản mới của `BookHub-XuatKhoVaHoiVien.sql`.
-2. [BookHub-NhanVien.sql](../BookHub-NhanVien.sql) thêm thủ tục `sp_SuaThongTinNhanVien` và cấp quyền thực thi cho `rl_QuanLy`. Thủ tục chỉ cập nhật họ tên và số điện thoại của nhân viên, giữ nguyên vai trò và tài khoản SQL.
-
-Cập nhật API, Admin và cấu hình Caddy rồi đăng nhập lại. Bản cài mới bằng `database/script.sql` và `database/sql_objects.sql` đã có cả hai thay đổi.
-
-Với bản đang dùng đã có thanh toán tại quầy, chạy [BookHub-BaoCao.sql](../BookHub-BaoCao.sql) trên `CSDLQLNHASACH` để tách nhân viên và nhà cung cấp trùng tên trong báo cáo chi tiết. Tệp cập nhật ba thủ tục đọc báo cáo và có thể chạy lại. Bản cài mới đã có thay đổi này trong `database/sql_objects.sql`.
-
-Từ PR #24, sao lưu CSDL rồi chạy [BookHub-LichSuDonShop.sql](../BookHub-LichSuDonShop.sql) trên `CSDLQLNHASACH` trước khi triển khai API và Shop. Bản cài mới và các bản nâng cấp gộp khách hàng, xuất kho và hội viên hiện đã có chức năng này.
-
-Với CSDL từ PR #20 đến #23, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn sao lưu, chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và chuyển lịch sử Shop về cùng mã. Nếu đã gộp ở #23, chạy lại phiên bản mới để bỏ cột `SDT_QUAY` và cập nhật thủ tục.
-
-Nếu chưa cập nhật PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) sau khi nâng cấp CSDL để bỏ giới hạn gửi tin nhắn. Thủ tục mới giữ lịch sử và vẫn nhận diện tin gửi trùng. Các bộ đếm cũ trong `BOOKHUB_RATE_LIMIT` không còn tác dụng. Bảng cũ có thể xuất hiện ngoài danh sách bản cài mới khi kiểm kê và không cần xóa.
-
-Từ PR #18 hoặc #19, chạy [bản xuất kho, hội viên tại quầy, thứ tự nhãn và trang Khách hàng](../BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nâng cấp nhãn và hội viên](../BookHub-NhanVaHoiVien.sql) trước bản xuất kho theo [hướng dẫn nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Với bản cũ hơn, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
-
-## Nâng cấp thanh toán hóa đơn tại quầy
-
-Khi cài mới chỉ cần hai tệp SQL chính. Nếu đang nâng cấp CSDL, chọn **một** tệp phù hợp với bản đang dùng.
-
-- [BookHub-XoaBangCu.sql](../BookHub-XoaBangCu.sql) dành cho bản đã nâng cấp VNPAY tại quầy và còn bảng cũ. Tệp chuyển và đối chiếu giao dịch trước khi xóa `VNPAY_TAI_QUAY`, đổi khóa ngay trên `CHI_TIET_VNPAY_QUAY` và giữ nguyên các dòng hàng. Nếu đã gộp giao dịch và xóa bảng cũ thì có thể bỏ qua bước này.
-- [BookHub-ThanhToan.sql](../BookHub-ThanhToan.sql) là bản nâng cấp đầy đủ cho CSDL có thanh toán Shop, ca làm việc, voucher và giữ hàng online. Dùng tệp này nếu chưa cài VNPAY tại quầy.
-
-Nếu CSDL đã nâng cấp xong và chỉ cần sửa lỗi lựa chọn ngân hàng trên VNPAY, cập nhật mã nguồn và khởi động lại ứng dụng. Không cần chạy thêm SQL.
-
-**Bản nâng cấp xóa bảng `NHAT_KY_KHUYEN_MAI` và hai trigger ghi lịch sử.** Sau khi nâng cấp chỉ có thể xem lại các lần chỉnh sửa cũ từ bản sao lưu. Chương trình, quy tắc voucher, hạn mức, hóa đơn, đơn hàng và số tiền giảm đã lưu vẫn được giữ lại.
-
-1. Chọn lúc vắng khách, chờ các lượt thanh toán đang diễn ra hoàn tất nếu có thể. Dừng API và sao lưu toàn bộ CSDL. Giữ lại `.env`.
-2. Mở cửa sổ mới trong SSMS bằng tài khoản quản trị. Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp nâng cấp. Tệp giữ nguyên mã giao dịch Shop và tham chiếu `POS…` của quầy, chuyển cả các yêu cầu chưa lập hóa đơn và chi tiết giỏ hàng. Hóa đơn cũ chỉ được mặc định là tiền mặt khi trước đó chưa có cột `PHUONG_THUC`.
-3. Nếu gặp lỗi 54032, cùng một số giao dịch VNPAY xuất hiện ở cả hai kênh. Tệp hoàn tác toàn bộ thay đổi. Đối chiếu với VNPAY trước khi sửa dữ liệu và chạy lại.
-4. Chạy [truy vấn kiểm tra liên kết](../scripts/check_vnpay_links.sql). Cả hai dòng khóa ngoại cần có `KICH_HOAT` và `DA_KIEM_TRA` bằng 1. Bảng kết quả sau liệt kê tối đa 100 giao dịch gần nhất của cả hai kênh. Điền `@Ma` nếu cần tra một chứng từ hoặc giao dịch.
-5. Dùng mã nguồn cùng phiên bản, khởi động lại bằng `.\start.ps1` hoặc `.\start-with-caddy.ps1`. Kiểm tra [cấu hình VNPAY tại quầy](VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy). Đối chiếu các giao dịch đang chờ trong thời gian API tạm dừng trước khi thu lại.
-
-### Liên kết giao dịch VNPAY
-
-Mỗi lần thanh toán có một khóa `MATT` trong `GIAO_DICH_THANH_TOAN`. Cột `MA_GIAO_DICH_NCC` lưu số giao dịch do VNPAY cấp và có ràng buộc duy nhất trên cả hai kênh đối với VNPAY.
-
-| Kênh | Liên kết chứng từ | Tham chiếu gửi VNPAY |
-| --- | --- | --- |
-| Shop | `MADH → DON_HANG_ONLINE.MADH`. Mỗi đơn có thể có nhiều lần thanh toán. | `MATT` dạng số |
-| Quầy | `MAHD → HOA_DON.MAHD`. Chỉ gắn hóa đơn sau khi nhận IPN thành công và đủ điều kiện bán hàng. | `THAM_CHIEU` bắt đầu bằng `POS` |
-
-Ràng buộc trên bảng ngăn một giao dịch gắn đồng thời với cả đơn Shop và hóa đơn. Mỗi hóa đơn chỉ liên kết với tối đa một giao dịch VNPAY. Chuyển khoản do nhân viên xác nhận thủ công chỉ ghi `HOA_DON.PHUONG_THUC`.
-
-Shop lưu từng mặt hàng trong `CHI_TIET_DON_HANG_ONLINE` theo mã đơn `MADH`. Tại quầy, lúc khách bắt đầu thanh toán chưa có mã hóa đơn. Vì vậy, `sp_TaoHoaDon` lưu mã sản phẩm, số lượng, đơn giá và VAT trong `CHI_TIET_VNPAY_QUAY` theo mã giao dịch `MATT`. View `vw_SoLuongGiuOnline` dùng các dòng này để tính số lượng đang giữ. Khi VNPAY xác nhận và đủ điều kiện bán, `sp_IpnVnpayQuay` dùng đúng các dòng đã lưu để lập `CHI_TIET_HOA_DON` theo `MAHD`, kể cả khi thu ngân đã đóng trình duyệt.
-
-Hai view `vw_GiaoDichShop` và `vw_VnpayQuay` lọc cùng một bảng. API Shop ghi giao dịch qua view Shop. Việc lập hóa đơn VNPAY tại quầy chỉ diễn ra trong thủ tục xử lý IPN. [Báo cáo đối soát tại quầy](REPORTS.md#đối-soát-vnpay-tại-quầy) loại trừ giao dịch Shop.
-
-## Gộp mô tả trên cơ sở dữ liệu đang dùng
-
-Nếu bảng `SAN_PHAM` còn hai cột `MO_TA_NGAN` và `MO_TA_CHI_TIET`, hãy sao lưu, dừng API và nâng cấp trước khi chạy phiên bản mới.
-
-1. Tại thư mục gốc dự án, chạy `python -m scripts.export_product_description_upgrade Nang-cap-MO_TA.sql`.
-2. Trong SSMS, chọn `CSDLQLNHASACH` và chạy toàn bộ `Nang-cap-MO_TA.sql`. Tệp gộp hai cột thành `MO_TA NVARCHAR(MAX)`, cập nhật view, thủ tục và quyền Shop trong một giao dịch. Mô tả ngắn đứng trước chi tiết, cách một dòng trống. Nội dung trùng chỉ giữ một lần. Mô tả nhóm giữ nguyên.
-3. Kiểm tra dữ liệu bằng `SELECT MASP, MO_TA FROM dbo.vw_ThongTinSanPham` rồi khởi động lại API và cập nhật cả Admin lẫn Shop. Bỏ qua các bước cài mới bên dưới.
-
 ## Thứ tự cài mới trong SSMS
 
 | Bước | Tệp | Thao tác |
@@ -80,34 +23,24 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình phát sự kiện SSE. Mở hai phiên trình duyệt. Trong Shop, đăng nhập và chọn **Liên hệ nhân viên** để gửi tin. Trong Admin, mở **Bán hàng → Tin nhắn khách hàng** và trả lời. Hai bên phải thấy tin mà không cần tải lại trang. Tài khoản chưa có đơn cũng có thể nhắn tin.
 
-### Cập nhật ca làm việc trên CSDL hiện có
-
-1. Sao lưu CSDL, dừng API và cập nhật mã nguồn. Giữ lại tệp `.env` của máy đang dùng.
-2. Nếu chỉ cần sửa ca làm việc, mở [BookHub-CaLamViec.sql](../BookHub-CaLamViec.sql) trong cửa sổ SSMS mới. Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp. Nếu cần nâng cấp cả trả hàng, chạy [BookHub-CapNhat.sql](../BookHub-CapNhat.sql) một lần theo mục bên dưới. Tệp này đã bao gồm phần ca làm việc.
-3. Kiểm tra bảng kết quả cuối. Mỗi dòng là một cặp ca trùng giờ, kèm mã, số ca và thời điểm bắt đầu, kết thúc. Bảng trống nghĩa là không có ca trùng. Hai tệp đều giữ nguyên ca và lượt đăng ký cũ.
-4. Khởi động lại bằng `.\start.ps1`. Đăng nhập tài khoản **Quản lý**, mở **Ca làm việc** và chọn một ca đang diễn ra, chưa chốt mà bạn chưa đăng ký. Kiểm tra nút **Đăng ký ca** trong cửa sổ chi tiết.
-
-Để tạo lại tệp riêng cho ca làm việc, chạy `python -m scripts.export_return_pickup_upgrade --shifts-only BookHub-CaLamViec.sql` từ thư mục gốc.
-
 ### Trả hàng
 
-Để nâng cấp cả trả hàng và cách đánh số ca trên CSDL hiện có, hãy sao lưu, dừng API và dùng tệp `BookHub-CapNhat.sql`. Có thể tạo lại tệp này bằng lệnh sau.
+`BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập. Mã nhân viên lấy từ người dùng SQL đang thao tác. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu. Xem [quy trình trả hàng](GHN_SETUP.md#trả-hàng-online).
 
-```powershell
-python -m scripts.export_return_pickup_upgrade --include-shifts BookHub-CapNhat.sql
-```
+### Liên kết giao dịch VNPAY
 
-Chạy toàn bộ tệp trong cửa sổ SSMS mới đã chọn `CSDLQLNHASACH`. Thủ tục `sp_TaoCa` giữ nguyên các ca cũ và tự cấp số kế tiếp theo ngày làm việc, bắt đầu từ 1. Khởi động lại bằng `.\start.ps1` với `BOOKSTORE_API_WORKERS=1`. Nếu dùng Caddy, nạp lại Caddyfile để áp dụng cấu hình SSE cho phiếu nhập. Khi đã chạy tệp này, bỏ qua bước nâng cấp riêng phần trả hàng bên dưới.
+Mỗi lần thanh toán có một khóa `MATT` trong `GIAO_DICH_THANH_TOAN`. Cột `MA_GIAO_DICH_NCC` lưu số giao dịch do VNPAY cấp và có ràng buộc duy nhất trên cả hai kênh đối với VNPAY.
 
-Bản cài mới đã có đủ cấu trúc trả hàng. Nếu CSDL đã có chức năng duyệt phiếu trả hàng online, kể cả đã cài vận đơn ngược, sao lưu CSDL và xuất bản nâng cấp từ thư mục gốc dự án.
+| Kênh | Liên kết chứng từ | Tham chiếu gửi VNPAY |
+| --- | --- | --- |
+| Shop | `MADH → DON_HANG_ONLINE.MADH`. Mỗi đơn có thể có nhiều lần thanh toán. | `MATT` dạng số |
+| Quầy | `MAHD → HOA_DON.MAHD`. Chỉ gắn hóa đơn sau khi nhận IPN thành công và đủ điều kiện bán hàng. | `THAM_CHIEU` bắt đầu bằng `POS` |
 
-```powershell
-python -m scripts.export_return_pickup_upgrade BookHub-TraHangOnline.sql
-```
+Ràng buộc trên bảng ngăn một giao dịch gắn đồng thời với cả đơn Shop và hóa đơn. Mỗi hóa đơn chỉ liên kết với tối đa một giao dịch VNPAY. Chuyển khoản do nhân viên xác nhận thủ công chỉ ghi `HOA_DON.PHUONG_THUC`.
 
-Trong SSMS, chọn `CSDLQLNHASACH` và chạy toàn bộ tệp vừa xuất ở cửa sổ mới. Bản nâng cấp bổ sung bên trả phí và chế độ mô phỏng cho vận đơn ngược. Vận đơn cũ giữ nhà sách trả phí và cách đồng bộ hiện tại. Tệp tạo các bảng vận chuyển còn thiếu, thêm ba bảng kiểm nhận và hoàn tiền, cập nhật thủ tục, quyền, trạng thái và báo cáo. Có thể chạy lại. Không chạy lại `database/script.sql` trên CSDL hiện có. Giữ nguyên các phiếu cũ. Sau đó chạy lại `.\start.ps1` và kiểm tra [các cách trả hàng online](GHN_SETUP.md#trả-hàng-online).
+Shop lưu từng mặt hàng trong `CHI_TIET_DON_HANG_ONLINE` theo mã đơn `MADH`. Tại quầy, lúc khách bắt đầu thanh toán chưa có mã hóa đơn. Vì vậy, `sp_TaoHoaDon` lưu mã sản phẩm, số lượng, đơn giá và VAT trong `CHI_TIET_VNPAY_QUAY` theo mã giao dịch `MATT`. View `vw_SoLuongGiuOnline` dùng các dòng này để tính số lượng đang giữ. Khi VNPAY xác nhận và đủ điều kiện bán, `sp_IpnVnpayQuay` dùng đúng các dòng đã lưu để lập `CHI_TIET_HOA_DON` theo `MAHD`, kể cả khi thu ngân đã đóng trình duyệt.
 
-`BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập. Mã nhân viên lấy từ người dùng SQL đang thao tác. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu. Xem [quy trình P1.3A](BOOKHUB_ONLINE_ROADMAP.md#p13a--tiếp-nhận-và-duyệt-yêu-cầu).
+Hai view `vw_GiaoDichShop` và `vw_VnpayQuay` lọc cùng một bảng. API Shop ghi giao dịch qua view Shop. Việc lập hóa đơn VNPAY tại quầy chỉ diễn ra trong thủ tục xử lý IPN. [Báo cáo đối soát tại quầy](REPORTS.md#đối-soát-vnpay-tại-quầy) loại trừ giao dịch Shop.
 
 ## Quy ước dữ liệu
 

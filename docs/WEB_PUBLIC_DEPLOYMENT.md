@@ -99,8 +99,6 @@ Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không
 
 ### Cập nhật ảnh sản phẩm khi web đang chạy
 
-Khi nâng cấp từ bản cũ, dừng ba tiến trình Backend, Admin và Caddy, cập nhật mã nguồn rồi chạy `.\start-with-caddy.ps1` một lần ở thư mục gốc. Có thể dùng hai lệnh khởi động riêng ở trên. Tải lại các tab đang mở để nhận mã giao diện mới. Không cần chạy SQL cho bản sửa ảnh.
-
 Sau đó, tải ảnh trong **Admin → Sản phẩm** hoặc chép vào `web/public/assets/products/` trên máy chủ. Giữ thư mục này khi thay bản triển khai và sao lưu cùng dữ liệu cửa hàng. Xem [quy tắc tên tệp và cách chọn ảnh đại diện](../web/public/assets/products/README.md).
 
 ## 5. Caddy routing và SSL

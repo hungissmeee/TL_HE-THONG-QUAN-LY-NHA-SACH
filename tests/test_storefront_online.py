@@ -338,9 +338,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         self.assertIn("offset: int = Query(default=0, ge=0, le=100000)", source)
         self.assertIn("EXEC dbo.sp_LichSuDonShop", source)
         from pathlib import Path
-        from scripts.export_counter_upgrade import shop_history_sql
-        sql = shop_history_sql()
-        self.assertEqual(sql, (Path(__file__).resolve().parents[1] / "BookHub-LichSuDonShop.sql").read_text(encoding="utf-8-sig"))
+        objects = (Path(__file__).resolve().parents[1] / "database/sql_objects.sql").read_text(encoding="utf-8-sig")
+        sql = objects.split("CREATE OR ALTER PROCEDURE dbo.sp_LichSuDonShop", 1)[1].split("\nGO", 1)[0]
         self.assertIn("WHERE D.MAKH=@MaKH", sql)
         self.assertIn("WHERE H.MAKH=@MaKH", sql)
         self.assertIn("OFFSET @BoQua ROWS FETCH NEXT @Lay ROWS ONLY", sql)
@@ -1474,5 +1473,3 @@ class CustomerAccountRecoveryModelTests(unittest.TestCase):
         digest = _token_digest(token)
         self.assertNotEqual(digest, token)
         self.assertEqual(len(digest), 64)
-
-

@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from backend.app import AuthenticatedContext, create_app, get_authenticated_context
 from backend.permissions import permissions_for
-from scripts.export_counter_upgrade import customers_sql
 
 URL = "/api/v1/customers"
 PROFILE = ("KH01", "An", "0912345678", "an@example.test", "HOAT_DONG", False,
@@ -69,17 +68,9 @@ class CustomerAdminTests(unittest.TestCase):
         self.assertEqual(self.client.get(path+"?channel=other").status_code,422)
         self.assertEqual(self.client.get(URL+"/"+"a"*21+"/purchases").status_code,422)
 
-    def test_customer_merge_uses_the_same_objects_as_a_fresh_install(self):
-        from scripts.export_customer_merge import upgrade_sql
+    def test_fresh_install_uses_one_customer_profile(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual((root / "BookHub-GopKhachHang.sql").read_text(encoding="utf-8-sig"), upgrade_sql())
         for filename in ("script.sql", "sql_objects.sql"):
             sql = (root / "database" / filename).read_text(encoding="utf-8-sig")
             self.assertNotIn("MAKH_SHOP", sql)
             self.assertNotIn("SDT_QUAY", sql)
-
-    def test_upgrade_matches_fresh_install(self):
-        path=Path(__file__).resolve().parents[1]/"BookHub-KhachHang.sql"
-        self.assertEqual(path.read_text(encoding="utf-8-sig"),customers_sql())
-        self.assertNotIn("CREATE TABLE",customers_sql())
-        self.assertNotIn("MATKHAU_HASH",customers_sql())

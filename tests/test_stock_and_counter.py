@@ -1,14 +1,12 @@
 """Giao dịch kho và gắn hội viên với hóa đơn tại quầy."""
 import unittest
 import uuid
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app import AuthenticatedContext, create_app, get_authenticated_context
 from backend.permissions import permissions_for
-from scripts.export_counter_upgrade import issue_upgrade_sql, upgrade_sql
 
 
 class CounterAndStockTests(unittest.TestCase):
@@ -27,13 +25,6 @@ class CounterAndStockTests(unittest.TestCase):
     def as_role(self, role):
         self.staff.principal = {"user": {"username": "NV01", "role": role},
                                 "permissions": permissions_for("NV01", role)}
-
-    def test_upgrade_matches_install(self):
-        self.assertEqual((Path(__file__).resolve().parents[1] / "BookHub-XuatKhoVaHoiVien.sql")
-                         .read_text(encoding="utf-8-sig"), upgrade_sql())
-
-        self.assertEqual((Path(__file__).resolve().parents[1] / "BookHub-PhieuXuat.sql")
-                         .read_text(encoding="utf-8-sig"), issue_upgrade_sql())
 
     def test_reason_required_only_for_other_and_cancellation(self):
         url = "/api/v1/stock-issues"

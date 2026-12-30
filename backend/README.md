@@ -276,8 +276,6 @@ Xem [thao tác quét mã](../web/README.md#quét-mã-khi-nhập-kho). Các phiê
 
 ## Phiếu xuất kho
 
-Với CSDL đã có phiếu xuất, chạy [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) trước khi cập nhật API và Admin.
-
 - `POST /api/v1/stock-issues` và `PUT /api/v1/stock-issues/{code}` chỉ yêu cầu `reason` khi `kind=KHAC`. Chỉ loại `TRA_NCC` cần và được gửi mã nhà cung cấp. Khi hủy phiếu, lý do hủy luôn bắt buộc.
 - Mở chi tiết để lấy `permissions` và `version`. Gửi phiên bản đang xem khi sửa hoặc hủy để tránh ghi đè thay đổi. Khi sửa, bỏ `items` nếu chỉ cập nhật thông tin chung. Nếu gửi danh sách mặt hàng, gửi toàn bộ chi tiết mới. SQL Server kiểm tra lịch sử của cả mã cũ và mới, tồn khả dụng và cập nhật chênh lệch trong một giao dịch.
 - `/api/v1/issue-drafts` hỗ trợ ghép, đồng bộ, mở lại và bỏ nháp như phiếu nhập. Dùng một tiến trình API. Gửi phiên bản đã kiểm tra đến `/{handle}/save` để ghi kho. Khi sửa chứng từ đã lưu, dùng `/api/v1/scan-links/stock_issues` với `target=issue` để quét từ điện thoại.
@@ -288,7 +286,7 @@ Với CSDL đã có phiếu xuất, chạy [BookHub-PhieuXuat.sql](../BookHub-Ph
 
 - Tạo phiên bằng `POST` với `product_code` cho bản sửa hoặc `null` cho bản mới. Máy chủ kiểm tra quyền theo thao tác. Mỗi lần mở lại cấp một mã phiên mới và tải lại sản phẩm gốc nếu đang sửa.
 - `/change` và `/leave` nhận số phiên bản cùng nội dung có thể chưa hoàn chỉnh. `/files/{key}` giữ ảnh tạm riêng theo phiên, tối đa 20 tệp JPEG, PNG hoặc WebP, 5 MB mỗi tệp. Khi bỏ ảnh, xóa nháp, nháp hết hạn hoặc lưu sản phẩm, máy chủ đóng tệp tạm.
-- Chỉ `/{handle}/save` ghi sản phẩm qua nghiệp vụ hiện có. Trường `description` tương ứng với `SAN_PHAM.MO_TA`. [Nâng cấp cơ sở dữ liệu cũ](../docs/ONLINE_DATABASE_SETUP.md#gộp-mô-tả-trên-cơ-sở-dữ-liệu-đang-dùng) trước khi bật phiên bản API này. Gửi lại yêu cầu lưu thành công trong cùng phiên trả về mã đã lưu. Ảnh được ghi riêng sau khi có mã.
+- Chỉ `/{handle}/save` ghi sản phẩm qua nghiệp vụ hiện có. Trường `description` tương ứng với `SAN_PHAM.MO_TA`. Gửi lại yêu cầu lưu thành công trong cùng phiên trả về mã đã lưu. Ảnh được ghi riêng sau khi có mã.
 
 ## Chat hỗ trợ toàn hệ thống
 
@@ -301,7 +299,7 @@ Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quả
 | Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `keyword`, `pending`, `offset` và `limit` |
 
 - Hộp thư tìm theo tên hoặc mã khách. Dùng `pending=true` để chỉ lấy hội thoại có tin cuối do khách gửi. Kết quả `total` đếm hội thoại khớp bộ lọc, còn `pending` luôn đếm tất cả khách đang chờ trả lời.
-- Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này. Khi cập nhật cơ sở dữ liệu BookHub hiện có, làm theo [thứ tự nâng cấp](../docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-bookhub-online-đang-chạy).
+- Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này.
 - Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
 - Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
 - Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.

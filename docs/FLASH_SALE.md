@@ -1,26 +1,5 @@
 # Hội viên, hàng tồn, giảm theo % và Flash Sale
 
-## Cập nhật hệ thống
-
-**Từ PR #20 đến #23**, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và đã bao gồm trang Khách hàng.
-
-Nếu chưa nâng cấp lên PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) sau các tệp nâng cấp tương ứng và trước khi khởi động API mới.
-
-**Từ PR #18 hoặc #19** hoặc đã cập nhật riêng thứ tự nhãn, dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) trước khi triển khai API, Admin và Shop. Tệp bao gồm thứ tự nhãn, [phiếu xuất, hội viên tại quầy và trang Khách hàng](COUNTER.md). Các ngoại lệ đang dùng được giữ nguyên.
-
-**Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
-
-1. Tạm dừng API, sao lưu CSDL và giữ bản sao thư mục `runtime/shop/` để đối chiếu các lựa chọn cũ.
-2. Trong SSMS, chọn `CSDLQLNHASACH` bằng tài khoản quản trị và chạy toàn bộ [BookHub-NhanVaHoiVien.sql](../BookHub-NhanVaHoiVien.sql). Tệp tạo bảng ngoại lệ, bổ sung phạm vi hạng voucher và cập nhật các view, thủ tục cùng phân quyền liên quan. Bản này đã bao gồm thứ tự nhãn mới. Có thể chạy lại mà vẫn giữ các ngoại lệ.
-3. Chạy tiếp [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql).
-4. Triển khai cùng phiên bản FastAPI, Admin và Shop. Kiểm tra **Nhãn Shop**, thẻ hội viên và một voucher giới hạn hạng trước khi mở bán.
-
-Bản mới đọc trực tiếp chứng từ trong SQL Server. Danh sách chọn tay trong `trending.json` và số bán cũ trong `counter.json` không được nhập tự động. Nếu muốn giữ một lựa chọn cũ, đặt ngoại lệ trong **Nhãn Shop**.
-
-**Bản cũ hơn** cần có [nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) với cột `THANH_VIEN_NHOM.LA_DAI_DIEN`, [Flash Sale](../BookHub-FlashSale.sql) với cột `CHUONG_TRINH_KM.HANG_TOI_THIEU` và view báo cáo `vw_DonGiaoBaoCao`. Hoàn tất các bước nâng cấp còn thiếu đến bản PR #17 trước khi chạy tệp trên.
-
-**Cài mới** chỉ dùng `database/script.sql` rồi `database/sql_objects.sql` theo README. Không chạy script cài mới trên cơ sở dữ liệu đang dùng.
-
 ## Nhãn sản phẩm trên Shop
 
 Vào **Admin → Quản lý kho → Sản phẩm → Nhãn Shop** bằng tài khoản Quản lý hoặc Admin. Chọn một trong hai thẻ để xem số liệu theo thứ tự hệ thống tự xét.

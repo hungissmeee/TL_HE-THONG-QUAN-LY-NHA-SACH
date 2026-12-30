@@ -22,7 +22,7 @@ Mở đơn có mã giao `NB-<mã đơn>` đã giao thành công, chọn **Lập 
 * **Khách tự gửi** điền sẵn đơn vị và mã mẫu `NB-GUI-<mã phiếu>`. Nhân viên hoặc chủ đơn trên Shop có thể sửa rồi xác nhận. Nhân viên bấm **Nhận kiện khách gửi** khi mô phỏng hàng về.
 * **Nhận tại quầy** chỉ cần xác nhận đã nhận hàng trực tiếp.
 
-Cả ba cách đều dẫn tới **Chờ kiểm nhận hàng trả**. Bấm **Kiểm nhận và nhập kho**, khai số hỏng và xác nhận đã nhận đủ. Nếu cần, chọn **Xác nhận đã thu COD**. Quản lý hoặc Admin chọn **Mô phỏng hoàn tiền**, kiểm tra mã mẫu rồi xác nhận. Thao tác cập nhật tồn và báo cáo trong CSDL thử nghiệm, không gọi GHN lấy hàng hay chuyển tiền thật. Đơn nội bộ vẫn dùng phương thức này sau khi tắt công tắc. Đơn giao bằng GHN và yêu cầu đã gửi tới GHN từ trước vẫn theo GHN. Với CSDL cũ, hãy [nâng cấp phần kiểm nhận và hoàn tiền](ONLINE_DATABASE_SETUP.md#trả-hàng) kể cả khi đã cài vận đơn ngược. Sau đó khởi động lại Admin, Shop và tiến trình đồng bộ bằng `start.ps1`.
+Cả ba cách đều dẫn tới **Chờ kiểm nhận hàng trả**. Bấm **Kiểm nhận và nhập kho**, khai số hỏng và xác nhận đã nhận đủ. Nếu cần, chọn **Xác nhận đã thu COD**. Quản lý hoặc Admin chọn **Mô phỏng hoàn tiền**, kiểm tra mã mẫu rồi xác nhận. Thao tác cập nhật tồn và báo cáo trong CSDL thử nghiệm, không gọi GHN lấy hàng hay chuyển tiền thật. Đơn nội bộ vẫn dùng phương thức này sau khi tắt công tắc. Đơn giao bằng GHN và yêu cầu đã gửi tới GHN từ trước vẫn theo GHN.
 
 ## Danh mục địa chỉ giao hàng hai cấp
 

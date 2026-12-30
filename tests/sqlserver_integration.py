@@ -155,7 +155,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         name = "CSDLQLNHASACH_CI_PAY"
         with closing(connect()) as db:
-            for script in ("database/script.sql", "database/sql_objects.sql", "BookHub-ThanhToan.sql"):
+            for script in ("database/script.sql", "database/sql_objects.sql"):
                 execute_file(db, script, {"CSDLQLNHASACH": name})
 
         login, password = "ci_payment_cashier", temporary_password()
@@ -402,8 +402,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             VALUES ('ci_profile_manager',N'Quản lý ca',N'Quản lý',NULL),
                    ('ci_profile_staff',N'An',N'Thu ngân','0900000001');
         """, "Employee profiles")
-        for _ in range(2):
-            execute_file(self.database, "BookHub-NhanVien.sql")
         with closing(connect("CSDLQLNHASACH", user="ci_profile_manager", password=password,
                              autocommit=False)) as db:
             service = NhanVienService(NhanVienRepository(db))
@@ -1015,33 +1013,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
-    def test_label_upgrade_preserves_overrides_and_limits_shop_permissions(self):
-        from scripts.export_shop_labels_upgrade import upgrade_sql
+    def test_label_overrides_and_shop_permissions(self):
         with connect("CSDLQLNHASACH", autocommit=False) as db:
-            # Roll back the simulated old schema together with the upgrade.
-            db.execute("""
-                DROP VIEW dbo.vw_NhanShop;
-                DROP TABLE dbo.NHAN_SAN_PHAM_SHOP;
-                ALTER TABLE dbo.CHUONG_TRINH_KM DROP CONSTRAINT CK_KM_HANG_AP_DUNG, DF_KM_HANG_AP_DUNG;
-                ALTER TABLE dbo.CHUONG_TRINH_KM DROP COLUMN HANG_AP_DUNG;
-            """)
-            execute_batches(db, upgrade_sql(), "Cài nhãn trên cấu trúc cũ")
             db.execute("""
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE)
                     VALUES ('LBL',N'Sách',N'Cuốn',5000,0,100,1);
                 INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('LBL',1);
             """)
-            execute_batches(db, upgrade_sql(), "Cài lại nhãn")
-            # Mô phỏng view cũ chưa có hai cột thứ tự, rồi thử chạy lại bản nâng cấp riêng.
-            db.execute("REVOKE SELECT (THU_TU_NHAP,THU_TU_BAN) ON dbo.vw_NhanShop FROM rl_OnlineStoreApi")
-            db.execute("""
-                ALTER VIEW dbo.vw_NhanShop AS
-                SELECT MASP, MANHOM, MASP AS DAI_DIEN, NULL AS NHAP_CUOI, 0 AS DA_BAN,
-                       1 AS HANG, 0 AS MOI, 0 AS BAN_NHIEU, XU_HUONG, PHO_BIEN
-                FROM dbo.NHAN_SAN_PHAM_SHOP
-            """)
-            execute_file(db, "BookHub-SapXepNhan.sql")
-            execute_file(db, "BookHub-SapXepNhan.sql")
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
             row = c.execute("SELECT XU_HUONG,THU_TU_NHAP,THU_TU_BAN FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchone()
@@ -1414,44 +1392,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual([b["name"] for b in eligible_books("YuruCamp", 0, lookup)["items"]], names)
             db.rollback()
 
-    def test_product_description_upgrade_preserves_both_fields_and_shop_access(self):
-        from contextlib import closing
-        from scripts.export_product_description_upgrade import upgrade_sql
-
-        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
-            db.execute("""
-                EXEC sp_rename 'dbo.SAN_PHAM.MO_TA', 'MO_TA_CHI_TIET', 'COLUMN';
-                ALTER TABLE dbo.SAN_PHAM ADD MO_TA_NGAN NVARCHAR(500) NULL;
-            """)
-            db.execute("""
-                GRANT SELECT (MO_TA_NGAN) ON dbo.SAN_PHAM TO rl_OnlineStoreApi;
-                INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,SLTON,MO_TA_NGAN,MO_TA_CHI_TIET) VALUES
-                    ('MT1',N'A',N'Cây',1000,0,0,N'Giới thiệu',N'**Nội dung**'),
-                    ('MT2',N'B',N'Cây',1000,0,0,N'Bút',N'Bút'),
-                    ('MT3',N'C',N'Cây',1000,0,0,NULL,N'Chi tiết'),
-                    ('MT4',N'D',N'Cây',1000,0,0,N'Ngắn',NULL),
-                    ('MT5',N'E',N'Cây',1000,0,0,REPLICATE(N'x',500),REPLICATE(CONVERT(NVARCHAR(MAX),N'y'),50000)),
-                    ('MT6',N'F',N'Cây',1000,0,0,NULL,NULL);
-            """)
-            for _ in range(2):
-                execute_batches(db, upgrade_sql(), "Gộp mô tả sản phẩm")
-            rows = db.execute("SELECT MASP,MO_TA FROM dbo.vw_ThongTinSanPham WHERE MASP LIKE 'MT[1-6]'")
-            self.assertEqual({r[0]: r[1] for r in rows}, {
-                "MT1": "Giới thiệu\n\n**Nội dung**", "MT2": "Bút", "MT3": "Chi tiết",
-                "MT4": "Ngắn", "MT5": "x"*500 + "\n\n" + "y"*50000, "MT6": None,
-            })
-            db.execute("EXECUTE AS USER=N'bookhub_online_api'")
-            self.assertEqual(db.execute("SELECT MO_TA FROM dbo.SAN_PHAM WHERE MASP='MT2'").fetchval(), "Bút")
-            db.execute("REVERT")
-            db.rollback()
-
     def test_product_group_changes_are_atomic_and_leave_products_intact(self):
         from contextlib import closing
 
         from fastapi import HTTPException
         from backend.product_groups import GroupWrite, catalog, dissolve, save
         from backend.storefront_catalog import list_products
-        from scripts.export_product_groups_upgrade import upgrade_sql
 
         db = self.database
         db.execute("""
@@ -1473,7 +1419,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         group = save(staff, GroupWrite(name="Màu mực", description="Mô tả", products=["NHA", "NHB"],
                                       representative_code="NHB"))["id"]
-        execute_batches(db, upgrade_sql(), "Nâng cấp lại khi đã có nhóm")
         result = catalog(staff)
         members = [(p["code"], p["representative"]) for p in result["products"] if p["group"] == group]
         self.assertEqual(members, [("NHA", False), ("NHB", True)])
@@ -1519,7 +1464,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from fastapi import HTTPException
         from backend.book_vote import advance_due, game_history, read_game
         from backend.routes.book_vote import Ballot, NewGame, Round, close_game, eligible_books, next_round, start, vote
-        from scripts.export_book_vote_upgrade import upgrade_sql
 
         def service():
             return connect("CSDLQLNHASACH", user="bookhub_online_api",
@@ -1639,7 +1583,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(finished["round_starts"]), 3)
         times = finished["round_starts"] + [finished["finished"]]
         self.assertEqual(times, sorted(times))
-        execute_batches(db, upgrade_sql(), "Nâng cấp lại khi đã có kết quả bình chọn")
         for size in (2,4,8):
             start(NewGame(title="Thủ công", books=codes[:size], automatic=False), staff)
             g = read_game(shop)
@@ -1710,17 +1653,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(cancelled["rounds"][0][0]["books"][1]["votes"], 1)
         start(payload, staff)
         self.assertNotEqual(read_game(shop)["id"], pending.game_id)
-
-    def test_chat_upgrade_is_repeatable_and_matches_fresh_install(self):
-        def definition():
-            return self.database.cursor().execute(
-                "SELECT OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_GuiTinNhanHoTro'));"
-            ).fetchval().split("PROCEDURE dbo.sp_GuiTinNhanHoTro", 1)[1].strip()
-
-        installed = definition()
-        for _ in range(2):
-            execute_file(self.database, "BookHub-BoGioiHan.sql")
-            self.assertEqual(definition(), installed)
 
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
@@ -1880,11 +1812,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                    - totals["actual_profit"][6] - totals["actual_profit"][7], places=2)
         self.assertEqual(totals["cash_flow"][2], totals["import_detail"][9])
 
-    def test_document_reports_disambiguate_employees_and_suppliers_after_upgrade(self):
+    def test_document_reports_disambiguate_employees_and_suppliers(self):
         from core.bao_cao.repository import BaoCaoRepository
 
-        execute_file(self.database, "BookHub-BaoCao.sql")
-        execute_file(self.database, "BookHub-BaoCao.sql")
         db = connect("CSDLQLNHASACH", autocommit=False)
         self.addCleanup(db.close)
         self.addCleanup(db.rollback)
@@ -2401,61 +2331,28 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
-    def test_customer_merge_preview_and_ambiguous_email_rollback(self):
-        from tests.customer_merge_sql import install_legacy_membership
-
-        script = "BookHub-GopKhachHang.sql"
-        # The fixture and upgrade share a transaction so ROLLBACK also restores the test database.
-        nested = {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"}
-        for ambiguous in (False, True):
-            with self.subTest(ambiguous=ambiguous), connect("CSDLQLNHASACH", autocommit=False) as db:
-                install_legacy_membership(db)
-                db.execute("""
-                    INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
-                        VALUES ('PREVIEW-POS',N'An','Preview@example.test',1);
-                    INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,EMAIL_DA_XAC_THUC)
-                        VALUES ('PREVIEW-SHOP',N'An','preview@example.test','fixture',1);
-                """)
-                if ambiguous:
-                    db.execute("""INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
-                                  VALUES ('PREVIEW-2',N'Khác','preview@example.test',1)""")
-                    with self.assertRaisesRegex(RuntimeError, '51826'):
-                        execute_file(db, script, nested)
-                else:
-                    result = execute_file(db, script, {**nested, "DECLARE @ChiKiemTra BIT=0": "DECLARE @ChiKiemTra BIT=1"})
-                    self.assertEqual([tuple(row[:3]) for row in result], [('PREVIEW-SHOP','PREVIEW-POS',True)])
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.KHACH_HANG WHERE MAKH LIKE 'PREVIEW-%'").fetchval(), 0)
-                self.assertIsNone(db.execute("SELECT COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP')").fetchval())
-                db.rollback()
-
     def test_customer_directory_and_combined_purchase_history(self):
         from fastapi import Response
         from backend.routes.customers import CustomerSearch, purchases, search
 
-        execute_file(self.database, "BookHub-KhachHang.sql")
-        execute_file(self.database, "BookHub-KhachHang.sql")
         with connect("CSDLQLNHASACH", autocommit=False) as db:
-            # Recreate the old linked pair, including both copies of the same email.
-            from tests.customer_merge_sql import install_legacy_membership, verify_upgrade
-            install_legacy_membership(db)
             execute_batches(db, """
                 CREATE USER ci_customer_manager WITHOUT LOGIN;
                 CREATE USER ci_customer_cashier WITHOUT LOGIN;
                 ALTER ROLE rl_QuanLy ADD MEMBER ci_customer_manager;
                 ALTER ROLE rl_ThuNgan ADD MEMBER ci_customer_cashier;
                 EXEC dbo.sp_LuuDiaGioi 'staging',9461,9462,N'Tỉnh',N'Phường';
-                INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,SDT)
-                    VALUES ('CM-SHOP',N'Minh Anh','cm@example.test','fixture','0900000056'),
-                           ('CM-OTHER',N'An','cm2@example.test','fixture','0900000056');
-                UPDATE dbo.KHACH_HANG SET EMAIL_DA_XAC_THUC=1 WHERE MAKH='CM-SHOP';
-                INSERT dbo.KHACH_HANG (MAKH,HOTEN,SDT,EMAIL,TAO_TAI_QUAY,MAKH_SHOP)
-                    VALUES ('CM-OLD',N'Khách cũ','0925678123','cm@example.test',1,'CM-SHOP'),
-                           ('CM-POS',N'Khách mới','0909876543',NULL,1,NULL);
+                INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,SDT,TAO_TAI_QUAY)
+                    VALUES ('CM-OLD',N'Minh Anh','cm@example.test','fixture','0900000056',1),
+                           ('CM-OTHER',N'An','cm2@example.test','fixture','0900000056',0),
+                           ('CM-POS',N'Khách mới','pos@example.test',NULL,'0909876543',1);
+                UPDATE dbo.KHACH_HANG SET EMAIL_DA_XAC_THUC=1 WHERE MAKH='CM-OLD';
+                INSERT dbo.LICH_SU_GOP_KHACH (MA_CU,MAKH) VALUES ('CM-SHOP','CM-OLD');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
                     VALUES ('CM-SP',N'Bút máy',N'Cây',100000,0,100,10000);
                 DECLARE @Jan datetime=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1);
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MAKH) VALUES
-                    ('CM-H1',@Jan,300000,1,'CM-OLD'),('CM-H2',@Jan,300000,0,'CM-SHOP'),
+                    ('CM-H1',@Jan,300000,1,'CM-OLD'),('CM-H2',@Jan,300000,0,'CM-OLD'),
                     ('CM-H3',DATEADD(DAY,-1,@Jan),300000,1,'CM-OLD'),
                     ('CM-H4',@Jan,300000,1,NULL),('CM-H5',@Jan,300000,1,'CM-OTHER');
                 INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
@@ -2465,16 +2362,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.DON_HANG_ONLINE
                     (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,NGAYDAT,PHI_VAN_CHUYEN,
                      TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
-                    SELECT ID,'CM-SHOP','DA_GIAO',PAY,DATEADD(DAY,-1,@Jan),25000,N'An','0',9462,N'Test'
+                    SELECT ID,'CM-OLD','DA_GIAO',PAY,DATEADD(DAY,-1,@Jan),25000,N'An','0',9462,N'Test'
                     FROM (VALUES ('CM-A','COD_DA_THU'),('CM-B','COD_CHO_THU'),('CM-C','THANH_CONG')) O(ID,PAY);
                 INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
-                    SELECT MADH,'CM-SP',N'Bút ban đầu',100000,0,2,10000 FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-SHOP';
+                    SELECT MADH,'CM-SP',N'Bút ban đầu',100000,0,2,10000 FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-OLD';
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
                     SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(HOUR,-7,@Jan)
-                    FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-SHOP';
+                    FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-OLD';
                 INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('CM-C','admin');
             """, "Tra cứu lịch sử mua hàng")
-            verify_upgrade(self,db)
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'ci_customer_cashier'")
             for name in ("sp_DanhSachKhachHang", "sp_LichSuMuaHangKhach"):
@@ -2520,11 +2416,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             verify_shop_history(self, db)
             db.rollback()
 
-    def test_shop_history_upgrade_is_repeatable(self):
+    def test_shop_history_permissions_on_fresh_install(self):
         with connect("CSDLQLNHASACH", autocommit=False) as db:
-            db.execute("DROP PROCEDURE dbo.sp_LichSuDonShop; DROP VIEW dbo.vw_HoaDonHoiVien;")
-            for _ in range(2):
-                execute_file(db, "BookHub-LichSuDonShop.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
             db.execute("EXECUTE AS USER=N'bookhub_online_api'")
             self.assertEqual(db.execute(
                 "SELECT HAS_PERMS_BY_NAME('dbo.sp_LichSuDonShop','OBJECT','EXECUTE')").fetchval(), 1)
@@ -2571,28 +2464,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PX-API'").fetchval(),7)
             db.rollback()
 
-    def test_counter_upgrade_from_existing_schema(self):
-        # Gỡ riêng các phần bổ sung trong giao dịch thử, rồi nâng cấp trên các bảng hiện có.
-        with connect("CSDLQLNHASACH", autocommit=False) as db:
-            db.execute("""
-                DROP TABLE dbo.CHI_TIET_PHIEU_XUAT, dbo.PHIEU_XUAT;
-                DROP INDEX IX_HD_HOIVIEN ON dbo.HOA_DON;
-                ALTER TABLE dbo.HOA_DON DROP CONSTRAINT FK_HD_KH;
-                ALTER TABLE dbo.HOA_DON DROP COLUMN MAKH;
-                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP CONSTRAINT FK_GDTT_KH_QUAY,CK_GDTT_KH_QUAY;
-                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP COLUMN MAKH_QUAY;
-                ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT CK_KH_QUAY,DF_KH_QUAY;
-                DROP TRIGGER dbo.trg_KhachHang_EmailTaiQuay;
-                ALTER TABLE dbo.KHACH_HANG DROP COLUMN TAO_TAI_QUAY;
-                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES ('UPG21',GETDATE(),10000,1);
-            """)
-            execute_file(db, "BookHub-XuatKhoVaHoiVien.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.vw_DanhSachHoaDon WHERE MAHD='UPG21' AND MAKH IS NULL").fetchval(),1)
-            db.rollback()
-
-    def test_counter_upgrade_and_non_sale_stock_issues(self):
-        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
-        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
+    def test_non_sale_stock_issues(self):
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             c = db.cursor()
             c.execute("""
@@ -2622,8 +2494,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.rollback()
 
     def test_stock_issue_edits_and_optional_reason(self):
-        execute_file(self.database, "BookHub-PhieuXuat.sql")
-        execute_file(self.database, "BookHub-PhieuXuat.sql")
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             c = db.cursor()
             c.execute("""

@@ -1,18 +1,6 @@
 # BookHub Online – Hệ thống quản lý nhà sách
 
-BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
-
-**Nâng cấp phiếu xuất và hồ sơ nhân viên** — Với CSDL đã có chức năng xuất kho, dừng API, sao lưu và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-PhieuXuat.sql](BookHub-PhieuXuat.sql) và [BookHub-NhanVien.sql](BookHub-NhanVien.sql), sau đó cập nhật API, Admin và cấu hình Caddy. Bản cài mới đã có cả hai thay đổi. Nếu đã chạy bản mới của `BookHub-XuatKhoVaHoiVien.sql`, chỉ cần chạy thêm tệp nhân viên.
-
-**[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
-
-**Từ PR #24** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-LichSuDonShop.sql](BookHub-LichSuDonShop.sql) trước khi cập nhật API và Shop. Tệp bổ sung lịch sử mua hàng hai kênh, giữ nguyên dữ liệu hiện có.
-
-**Từ PR #20 đến #23** — Dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-GopKhachHang.sql](BookHub-GopKhachHang.sql) theo [hướng dẫn gộp khách hàng](docs/COUNTER.md#nâng-cấp) để giữ mã tại quầy, lịch sử và điểm của cả hai kênh. Nếu đã chạy bản #23, chạy lại tệp mới để bỏ số điện thoại phụ và yêu cầu email khi tạo hồ sơ.
-
-**Nếu chưa cập nhật PR #22** — Chạy thêm [BookHub-BoGioiHan.sql](BookHub-BoGioiHan.sql) sau khi nâng cấp CSDL để cập nhật thủ tục chat. Cập nhật API, Admin và Shop cùng phiên bản rồi đăng nhập lại.
-
-**Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất, hội viên tại quầy và trang Khách hàng. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Hệ thống gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
 ## 1. Thành phần hệ thống
 
@@ -38,12 +26,12 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - [Lập phiếu xuất kho](docs/COUNTER.md#phiếu-xuất) để xuất hủy, trả nhà cung cấp, dùng nội bộ, tặng hoặc xuất khác. Có thể ghép hai thiết bị, lưu nháp, lọc, in, sửa và hoàn kho nếu lập sai. Chỉ xuất khác bắt buộc nhập lý do.
 - [Tra hội viên bằng số điện thoại hoặc email](docs/COUNTER.md#hội-viên-tại-quầy) khi bán trực tiếp. Tạo hồ sơ mới cần họ tên và email. Số điện thoại là tùy chọn.
 - [Tra cứu khách hàng](docs/COUNTER.md#quản-lý-khách-hàng) trong **Bán hàng → Khách hàng** để xem hạng, số đơn, chi tiêu trong năm và lịch sử mua online lẫn tại quầy.
-- Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách nâng cấp và sao lưu trước khi xóa nhật ký khuyến mãi](docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy) và [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
+- Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 - Quản lý và Admin có thể [sửa họ tên và số điện thoại nhân viên](web/README.md#sửa-hồ-sơ-nhân-viên). Chỉ Admin được tạo tài khoản, đổi vai trò và khóa hoặc mở khóa tài khoản.
 - Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.
-- [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy). Khi nâng cấp CSDL đang dùng, xem [cách chạy tệp cập nhật trả hàng và ca làm việc](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
+- [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy).
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
-- [Trả hàng online](docs/GHN_SETUP.md#trả-hàng-online) khi khách không nhận, tạo vận đơn lấy hàng về, nhận kiện khách tự gửi hoặc nhận tại quầy. Sau khi giao thành công, chỉ nhận trả toàn bộ đơn, nhập lại hàng tốt và ghi nhận hoàn đủ tiền trên chính đơn hàng. Có thể [mô phỏng trả hàng nội bộ](docs/GHN_SETUP.md#mô-phỏng-trả-hàng-nội-bộ) trên staging. Với CSDL đã có duyệt phiếu, xem [hướng dẫn nâng cấp](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
+- [Trả hàng online](docs/GHN_SETUP.md#trả-hàng-online) khi khách không nhận, tạo vận đơn lấy hàng về, nhận kiện khách tự gửi hoặc nhận tại quầy. Sau khi giao thành công, chỉ nhận trả toàn bộ đơn, nhập lại hàng tốt và ghi nhận hoàn đủ tiền trên chính đơn hàng. Có thể [mô phỏng trả hàng nội bộ](docs/GHN_SETUP.md#mô-phỏng-trả-hàng-nội-bộ) trên staging.
 - Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn Shop có thể dùng một voucher riêng sau khi tự giảm theo MAKM trên từng sản phẩm. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức và các khoản chi vượt ngân sách.
 - Xem [Các mẫu báo cáo, biểu đồ và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
 - Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý có thể chuyển vòng, hủy cuộc thi đang mở hoặc ẩn kết quả khỏi Shop sau khi có quán quân.
@@ -87,14 +75,6 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — Từ PR #24, chạy [bản lịch sử đơn Shop](BookHub-LichSuDonShop.sql). Từ PR #20 đến #23, dùng [bản gộp khách hàng](BookHub-GopKhachHang.sql). Từ PR #18 hoặc #19, dùng [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Xem [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống) nếu dùng bản cũ hơn.
-
-[Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
-
-Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để bổ sung `VONG_BINH_CHON`, `CACH_DONG` và các thủ tục mới, kể cả khi đã có lịch sử bình chọn.
-
-**Cài mới**
-
 1. Mở `database/script.sql` bằng SSMS.
 2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chọn `@GhnEnv` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` cho dữ liệu mẫu. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
@@ -102,7 +82,7 @@ Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để b�
 5. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`. Hai file SQL trên đã bao gồm phần GHN.
 6. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
 
-[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) có thứ tự chạy cả bốn tệp. Nếu cần dữ liệu mẫu, chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
+[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) mô tả hai bước bắt buộc. Nếu cần dữ liệu mẫu, [tạo tệp SQL](database/seeds/README.md), chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
 
 ## 6. Cấu hình môi trường
 
@@ -208,5 +188,4 @@ CI xanh là điều kiện cần, không thay thế việc backup/restore, xác 
 - [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_SETUP.md) – Cài đặt SQL Login dịch vụ và database.
 - [docs/WEB_PUBLIC_DEPLOYMENT.md](docs/WEB_PUBLIC_DEPLOYMENT.md) – Triển khai Windows/Caddy/HTTPS.
 - [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md) – Thiết lập VNPay Sandbox.
-- [docs/BOOKHUB_ONLINE_ROADMAP.md](docs/BOOKHUB_ONLINE_ROADMAP.md) – Trạng thái và lộ trình phát triển.
 - [database/seeds/README.md](database/seeds/README.md) – Nạp danh mục sản phẩm và dữ liệu thử nghiệm tùy chọn.

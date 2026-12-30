@@ -67,7 +67,7 @@ Nếu quầy báo **Ngân hàng thanh toán không được hỗ trợ** trong k
 
 ### Trước khi bật
 
-1. Trên bản đang dùng, [nâng cấp SQL](ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy). Dùng CSDL riêng để thử nghiệm. **Sandbox không chuyển tiền thật nhưng IPN thành công vẫn lập hóa đơn và trừ kho trong CSDL đang kết nối.**
+1. Dùng CSDL riêng để thử nghiệm. **Sandbox không chuyển tiền thật nhưng IPN thành công vẫn lập hóa đơn và trừ kho trong CSDL đang kết nối.**
 2. Trong `.env` của máy chủ, kiểm tra `BOOKSTORE_ONLINE_SQL_USER`, `BOOKSTORE_ONLINE_SQL_PASSWORD` và năm biến `BOOKSTORE_VNPAY_*` ở mục 1. Khai báo IPN trong cổng quản trị VNPAY. Nếu Shop đã nhận được IPN thì quầy dùng lại chính địa chỉ này.
 3. Quầy tự bật khi đủ cấu hình. Đặt `BOOKSTORE_POS_VNPAY_ENABLED=0` để tắt riêng VNPAY tại quầy. Khi tắt hoặc thiếu cấu hình, thu ngân phải kiểm tra tiền vào tài khoản và xác nhận thủ công. Khởi động lại API sau khi chỉnh `.env`.
 4. Với giao dịch thật, dùng terminal, khóa và Payment URL chính thức do VNPAY cấp. Kiểm tra HTTPS, đồng hồ máy chủ và IPN với VNPAY trước khi thu tiền. Kết thúc các yêu cầu đang chờ trước khi đổi môi trường hoặc đổi khóa.

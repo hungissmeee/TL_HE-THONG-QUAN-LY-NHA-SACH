@@ -154,8 +154,6 @@ Trong **Ca làm việc → Thêm ca**, chọn ngày bắt đầu và nhập gi�
 
 Với tài khoản **Quản lý** hoặc **Thu ngân**, cột **Đăng ký** hiển thị **Chưa đăng ký** hoặc **Đã đăng ký**. Bấm vào dòng hoặc mã ca để mở chi tiết, chọn **Đăng ký ca** rồi xác nhận. Nút này chỉ xuất hiện khi ca đang diễn ra, chưa chốt và bạn chưa đăng ký. Mỗi người chỉ tự đăng ký cho mình. Tài khoản hệ thống `admin` vẫn quản lý lịch và chốt ca riêng.
 
-Nếu đang dùng CSDL cũ, xem [cách cập nhật ca làm việc](../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-ca-làm-việc-trên-csdl-hiện-có).
-
 ## Kiểm thử
 
 Trong thư mục `web`, chạy `npm run build`, sau đó chạy `npm run test:e2e` và `npm run test:shop:e2e` với Chromium đã cài cho Playwright. Kiểm thử trình duyệt sử dụng phản hồi API mô phỏng. CI chạy thêm kiểm thử tích hợp trên SQL Server, bao gồm kiểm tra quyền và đối chiếu đơn cũ sau khi cập nhật tên địa giới.

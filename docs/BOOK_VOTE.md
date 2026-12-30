@@ -42,24 +42,6 @@ Trong **Bán hàng → Bình chọn sách** của Admin hoặc **Bình chọn** 
 
 Chọn một cuộc để xem quán quân, sau đó chọn vòng để xem giờ mở, giờ chốt, các cặp đấu, số phiếu và sách thắng. Khách đăng nhập còn thấy lựa chọn của mình. Với cuộc đang diễn ra, xem các vòng đã chốt ngay trên trang chính.
 
-Các cuộc tạo trước khi nâng cấp giữ nguyên cặp đấu, kể cả sách được miễn vòng đầu, phiếu và kết quả. Ngày tạo cuộc là ngày bắt đầu vòng đầu tiên. Những vòng cũ thiếu thời điểm bắt đầu sẽ hiển thị **Chưa có dữ liệu**. Hệ thống ghi thời điểm thực tế cho các vòng mở sau khi nâng cấp.
-
-## Cài đặt
-
-**Cài mới** theo [hướng dẫn cơ sở dữ liệu](ONLINE_DATABASE_SETUP.md). Hai tệp `database/script.sql` và `database/sql_objects.sql` đã có phần bình chọn.
-
-**Nâng cấp BookHub đang sử dụng** trên nhánh `feature/bookhub-online`
-
-1. Dừng ứng dụng và sao lưu cơ sở dữ liệu trước khi nâng cấp. Kể cả khi đã có lịch sử bình chọn, hãy chạy bản nâng cấp mới để hỗ trợ hủy và ẩn kết quả. Dùng tệp `BookHub_BinhChon_HuyVaKetThuc.sql` đi kèm bản tải hoặc tạo từ thư mục gốc dự án đã cập nhật bằng lệnh sau.
-
-   ```powershell
-   python -m scripts.export_book_vote_upgrade BookHub_BinhChon_HuyVaKetThuc.sql
-   ```
-
-2. Chạy [nâng cấp nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) nếu cơ sở dữ liệu chưa có nhóm. Mở SSMS bằng tài khoản quản trị, chọn đúng `CSDLQLNHASACH`, rồi chạy toàn bộ tệp nâng cấp trong một cửa sổ mới. Tệp bổ sung các bảng còn thiếu, cập nhật view, thủ tục và quyền. Tránh chạy bộ cài mới trên cơ sở dữ liệu đang dùng.
-3. Build lại Admin và Shop, khởi động lại backend theo [README](../README.md). Có thể dùng `.\start.ps1` trong PowerShell tại thư mục gốc sau khi thiết lập môi trường.
-4. Trên máy thử nghiệm, chọn sáu cuốn để kiểm tra nút mở bị khóa, sau đó chọn thêm hai cuốn để mở bình chọn. Trong Shop, bỏ phiếu ở cả hai nhánh. Chốt vòng ở Admin, kiểm tra bốn sách vào bán kết và nét đậm trên sơ đồ. Chốt các vòng còn lại rồi mở **Lịch sử bình chọn** để kiểm tra thời gian và kết quả.
-
 ## Vận hành và dữ liệu
 
 - Backend chạy bằng `python -m backend` kiểm tra hạn mỗi 30 giây. Khi tải dữ liệu, API cũng kiểm tra hạn theo giờ UTC của SQL Server. Giao diện hiển thị giờ Việt Nam và tự cập nhật sau tối đa khoảng 20 giây khi đang mở trang. Sau thời gian ngừng máy, vòng quá hạn được chốt một lần và vòng mới có đủ 24 giờ.

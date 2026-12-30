@@ -1,7 +1,6 @@
 """Contract tests for employee and SQL Login management routes."""
 
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,7 +10,6 @@ from pydantic import ValidationError
 
 from backend.app import create_app, get_authenticated_context
 from backend.routes import employees
-from scripts.export_counter_upgrade import employee_upgrade_sql
 
 
 def make_context(username="admin", role="Quản trị hệ thống", permissions=None):
@@ -83,10 +81,6 @@ class EmployeeRouteTests(unittest.TestCase):
         self.assertIn("/api/v1/employees/{employee_code}/profile", paths)
         self.assertIn("/api/v1/employees/{employee_code}/role", paths)
         self.assertIn("/api/v1/employees/{employee_code}/status", paths)
-
-    def test_employee_upgrade_matches_fresh_install_procedure(self):
-        script = Path(__file__).resolve().parents[1] / "BookHub-NhanVien.sql"
-        self.assertEqual(script.read_text(encoding="utf-8-sig"), employee_upgrade_sql())
 
     def test_manager_can_read_profiles_without_sql_login_details(self):
         manager = make_context(username="QL001", role="Quản lý")
