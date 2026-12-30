@@ -180,11 +180,11 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
       </div>
       {stock.data && stock.data.low + stock.data.out > 0 &&
         <div className="stock-alerts" role="group" aria-label="Cảnh báo tồn kho">
-          <TriangleAlert size={16}/>
+          <TriangleAlert size={22}/>
           {stock.data.low > 0 && <button onClick={() => stock.jumpTo("low")}>
             <b>{formatCount(stock.data.low)}</b> sắp hết
           </button>}
-          {stock.data.out > 0 && <button onClick={() => stock.jumpTo("out")}>
+          {stock.data.out > 0 && <button className="out" onClick={() => stock.jumpTo("out")}>
             <b>{formatCount(stock.data.out)}</b> hết hàng
           </button>}
         </div>}
@@ -192,7 +192,7 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
         <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
-    {canSeeSales && <SalesOverview refresh={refresh} {...sales}/>}
+    {canSeeSales && <SalesOverview openProduct={openProduct} refresh={refresh} threshold={stock.threshold} {...sales}/>}
     {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
       <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
         {stages.map(({ status, name, icon: Icon }) => (

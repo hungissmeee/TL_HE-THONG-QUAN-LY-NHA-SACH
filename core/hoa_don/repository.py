@@ -257,6 +257,14 @@ class HoaDonRepository:
         finally:
             cursor.close()
 
+    def member_phone_suggestions(self, prefix):
+        cursor = self._connection().cursor()
+        try:
+            cursor.execute("EXEC dbo.sp_GoiYSoDienThoaiTaiQuay ?", prefix)
+            return [row[0] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def counter_member(self, email, phone, full_name):
         conn = self._connection()
         cursor = conn.cursor()

@@ -1,5 +1,6 @@
 """Số liệu vận hành tại trang Tổng quan của nhân viên."""
 
+import calendar
 import logging
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -33,33 +34,38 @@ def sales_overview(context: AuthenticatedContext = Depends(get_authenticated_con
     today = now.date()
     starts = _period_starts(today)
     daily_start = min(starts["month"], today - timedelta(days=6))
-    first = min(starts["quarter"], daily_start)
+    first = min(today.replace(month=1, day=1), daily_start)
     try:
         # "Sau hoàn" already deducts discounts and refunds. Shipping and
         # COD settlement are separate columns, not additional sales.
         rows = BaoCaoRepository(context.db).channel_sales_report(first, today)
-        days = {first + timedelta(days=i): {"counter": 0, "shop": 0, "orders": 0}
+        days = {first + timedelta(days=i): {"counter": 0, "shop": 0, "orders": 0, "delivered": 0}
                 for i in range((today - first).days + 1)}
         channels = {"Tại quầy": "counter", "Shop": "shop"}
         for row in rows:
             day = days[row[0]]
             day[channels[row[1]]] += row[7]
             day["orders"] += row[2]
+            if row[1] == "Shop":
+                # One per delivered order, zero for a refund event.
+                day["delivered"] += row[2]
         totals = {}
         for key, start in starts.items():
             summary = {field: sum(value[field] for day, value in days.items() if day >= start)
-                       for field in ("counter", "shop", "orders")}
+                       for field in ("counter", "shop", "orders", "delivered")}
             totals[key] = {"start": start, **summary, "amount": summary["counter"] + summary["shop"]}
         monthly = {}
         for day, value in days.items():
-            if day >= starts["quarter"]:
+            if day.year == today.year:
                 month = day.isoformat()[:7]
                 monthly[month] = monthly.get(month, 0) + value["counter"] + value["shop"]
         return {
             "updated_at": now, "today": today, "totals": totals,
             "daily": [{"date": day, "amount": value["counter"] + value["shop"]}
                       for day, value in days.items() if day >= daily_start],
-            "monthly": [{"date": month, "amount": amount} for month, amount in monthly.items()],
+            "monthly": [{"date": month, "amount": amount} for month, amount in monthly.items()
+                        if month >= starts["quarter"].isoformat()[:7]],
+            "year_months": [{"date": month, "amount": amount} for month, amount in monthly.items()],
         }
     except Exception as exc:
         logger.exception("Không thể tổng hợp doanh thu")
@@ -68,24 +74,65 @@ def sales_overview(context: AuthenticatedContext = Depends(get_authenticated_con
 
 @router.get("/best-sellers")
 def best_sellers_overview(
-    period: Literal["day", "month", "quarter"] = "month",
+    period: Literal["day", "month", "quarter", "q1", "q2", "q3", "q4"] = "month",
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     require_page(context, "home")
     require_page(context, "report_center")
     today = datetime.now(VIETNAM_TIMEZONE).date()
-    start = _period_starts(today)[period]
+    end = today
+    if period.startswith("q") and period != "quarter":
+        start = today.replace(month=3 * int(period[1]) - 2, day=1)
+        end = start.replace(month=start.month + 2, day=calendar.monthrange(start.year, start.month + 2)[1])
+    else:
+        start = _period_starts(today)[period]
     can_group = "product_groups" in context.principal["permissions"]
     try:
-        rows = BaoCaoRepository(context.db).overview_best_sellers(start, today, include_groups=can_group)
+        rows = BaoCaoRepository(context.db).overview_best_sellers(start, end, include_groups=can_group)
         ranked = {"product": [], "group": []}
-        for kind, code, name, counter, shop, total in rows:
-            ranked[kind].append({"code": code, "name": name, "counter": counter, "shop": shop, "total": total})
-        return {"start": start, "end": today, "products": ranked["product"],
+        for kind, code, name, counter, shop, total, available in rows:
+            ranked[kind].append({"code": code, "name": name, "counter": counter, "shop": shop,
+                                 "total": total, "min_available" if kind == "group" else "available": available})
+        return {"start": start, "end": end, "products": ranked["product"],
                 "groups": ranked["group"] if can_group else None}
     except Exception as exc:
         logger.exception("Không thể tổng hợp hàng bán chạy")
         raise HTTPException(503, "Không thể tải hàng bán chạy. Hãy thử làm mới.") from exc
+
+
+@router.get("/stock-alerts")
+def stock_alerts(
+    history: int = Query(default=30, ge=1, le=365),
+    coverage: int = Query(default=14, ge=1, le=365),
+    reserve: int = Query(default=2, ge=0, le=100000),
+    age: int = Query(default=90, ge=1, le=3650),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "home")
+    require_page(context, "report_center")
+    today = datetime.now(VIETNAM_TIMEZONE).date()
+    through = today - timedelta(days=1)
+    try:
+        rows = BaoCaoRepository(context.db).stock_alerts(through, history, coverage, reserve, age)
+        items = []
+        for code, name, unit, stock, held, available, sold, needed, oldest, unknown, demand, window in rows:
+            # A reserve shortfall alone does not imply that an item is selling fast.
+            risk = demand > 0 and available * window < demand * coverage
+            days_old = (today - oldest).days if oldest else None
+            if not risk and not unknown and (days_old is None or days_old < age):
+                continue
+            items.append({
+                "code": code, "name": name, "unit": unit, "on_hand": stock, "held": held,
+                "available": max(0, available), "sold": sold,
+                "days_left": max(0, available) * window / demand if demand > 0 else None,
+                "forecast_sold": demand, "forecast_days": window,
+                "reorder": needed if risk else 0, "oldest": oldest, "days_old": days_old,
+                "unknown": unknown,
+            })
+        return {"start": today - timedelta(days=history), "end": through, "items": items}
+    except Exception as exc:
+        logger.exception("Không thể tính cảnh báo tồn kho")
+        raise HTTPException(503, "Không thể tải cảnh báo tồn kho. Hãy thử làm mới.") from exc
 
 
 @router.get("/orders")

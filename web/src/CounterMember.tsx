@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiRequest } from "./api";
 import { CircleCheck, UserRoundSearch, X } from "lucide-react";
 import "./counter-member.css";
 
@@ -20,9 +21,36 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
   const [creating,setCreating]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [focused,setFocused]=useState(false);
+  const [phones,setPhones]=useState<string[]>([]);
+  const [active,setActive]=useState(-1);
+  const [unavailable,setUnavailable]=useState(false);
+  const locked=disabled||busy;
+  const prefix=contact.replace(/[\s.()-]/g,"").replace(/^\+84/,"0");
+  const suggest=focused&&!locked&&!creating&&!member&&/^[0-9]{5,14}$/.test(prefix);
+  const expanded=suggest&&phones.length>0;
+  useEffect(()=>{
+    if(!suggest)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const timer=window.setTimeout(async()=>{
+      try {
+        const result=await apiRequest<{phones:string[]}>("/api/v1/invoices/member/suggestions",{
+          method:"POST",body:JSON.stringify({prefix}),signal,
+        });
+        if(!signal.aborted)setPhones(result.phones);
+      } catch {
+        if(!signal.aborted)setUnavailable(true);
+      }
+    },250);
+    return ()=>{window.clearTimeout(timer);controller.abort()};
+  },[prefix,suggest]);
   const validEmail=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && !/[^\x00-\x7F]/.test(email);
   const canSubmit=creating?name.trim().length>=2&&validEmail:!!contact.trim();
   function edit(value:string) {
+    setPhones([]);
+    setActive(-1);
+    setUnavailable(false);
     setContact(value);
     setName("");
     setEmail("");
@@ -31,19 +59,21 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
     setError("");
     blockCheckout(!!value.trim());
   }
-  async function find() {
+  async function find(selected?:string) {
     if(disabled||busy||(!member&&!canSubmit))return;
+    setFocused(false);
+    if(selected)setContact(selected);
     setBusy(true);
     setError("");
     blockCheckout(true);
     try {
       const result=await choose(member?null:creating?{
         contact:email.trim(),full_name:name.trim(),additional_contact:phone.trim()||undefined,
-      }:{contact:contact.trim()});
+      }:{contact:selected??contact.trim()});
       if(member||result)edit("");
       else if(!creating){
         if(contact.includes("@"))setEmail(contact.trim());
-        else setPhone(contact.trim());
+        else setPhone(selected??contact.trim());
         setCreating(true);
       }
     } catch(reason) {
@@ -51,11 +81,10 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
       blockCheckout(!member);
     } finally {setBusy(false)}
   }
-  const locked=disabled||busy;
   return <div className="counter-member" onKeyDown={e=>{
     if(e.key==="Enter"&&e.target instanceof HTMLInputElement&&!e.nativeEvent.isComposing){
       e.preventDefault();
-      void find();
+      void find(expanded&&active>=0?phones[active]:undefined);
     }
   }}>
     {member?<div className="counter-member-active">
@@ -68,10 +97,29 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
       {!creating?<><label htmlFor="member-contact">Tích điểm hội viên</label>
         <div className="counter-member-row">
           <input id="member-contact" aria-label="Số điện thoại hoặc email" placeholder="Số điện thoại hoặc email"
-            autoComplete="off" maxLength={254} disabled={locked} value={contact} onChange={e=>edit(e.target.value)}/>
+            role="combobox" aria-autocomplete="list" aria-expanded={expanded}
+            aria-controls={expanded?"member-suggestions":undefined}
+            aria-activedescendant={expanded&&active>=0?"member-phone-"+active:undefined}
+            autoComplete="off" maxLength={254} disabled={locked} value={contact}
+            onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);setActive(-1);setPhones([])}}
+            onChange={e=>{edit(e.target.value);setFocused(true)}}
+            onKeyDown={e=>{
+              if(e.key==="Escape"){setFocused(false);setActive(-1)}
+              if(expanded&&(e.key==="ArrowDown"||e.key==="ArrowUp")){
+                e.preventDefault();
+                setActive(i=>e.key==="ArrowDown"?(i+1)%phones.length:i<=0?phones.length-1:i-1);
+              }
+            }}/>
           <button className="secondary-button" type="button" disabled={locked||!canSubmit}
             aria-label="Tra hội viên" title="Tra hội viên" onClick={()=>void find()}><UserRoundSearch size={18}/></button>
         </div>
+        {expanded&&<div id="member-suggestions" className="member-suggestions" role="listbox" aria-label="Số điện thoại gợi ý">
+          {phones.map((value,i)=><button type="button" key={value} role="option" tabIndex={-1}
+            id={"member-phone-"+i} aria-selected={active===i} onMouseDown={e=>e.preventDefault()}
+            onClick={()=>void find(value)}>{value}</button>)}
+        </div>}
+        {suggest&&unavailable&&<small role="status">Chưa tải được gợi ý. Nhập đủ số để tra trực tiếp.</small>}
+        {focused&&/^\d{1,4}$/.test(prefix)&&<small>Nhập 5 chữ số đầu để xem gợi ý.</small>}
       </>:<>
         <div className="counter-member-row"><strong>Tích điểm hội viên</strong>
           <button type="button" className="text-button" disabled={locked} onClick={()=>edit(contact)}>Tra lại</button>

@@ -5,6 +5,9 @@ from datetime import date
 from core.bao_cao.repository import BaoCaoRepository
 
 
+PERIODS = {"day", "month", "quarter", "year"}
+
+
 class BaoCaoService:
     """Facade chỉ cho phép gọi các báo cáo đã định nghĩa."""
 
@@ -43,7 +46,7 @@ class BaoCaoService:
 
     def sales_by_period_report(self, start_date, end_date, period="day"):
         start, end = self.validate_dates(start_date, end_date)
-        if period not in {"day", "month", "year"}:
+        if period not in PERIODS:
             raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
         return self.repository.sales_by_period_report(start, end, period)
 
@@ -53,13 +56,13 @@ class BaoCaoService:
 
     def cash_flow_report(self, start_date, end_date, period="day"):
         start, end = self.validate_dates(start_date, end_date)
-        if period not in {"day", "month", "year"}:
+        if period not in PERIODS:
             raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
         return self.repository.cash_flow_report(start, end, period)
 
     def revenue_report(self, start_date, end_date, period="day"):
         start, end = self.validate_dates(start_date, end_date)
-        if period not in {"day", "month", "year"}:
+        if period not in PERIODS:
             raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
         return self.repository.revenue_report(start, end, period)
 
@@ -110,7 +113,8 @@ class BaoCaoService:
     def flash_report(self, start, end, keyword=""):
         return self.repository.flash_report(*self.validate_dates(start, end), self._keyword(keyword))
 
-    def current_inventory_report(self, threshold=5, status="all", keyword=""):
+    @staticmethod
+    def _stock_threshold(threshold, status):
         try:
             threshold = int(threshold)
         except (TypeError, ValueError):
@@ -119,8 +123,11 @@ class BaoCaoService:
             raise ValueError("Ngưỡng sắp hết hàng phải từ 1 đến 100000.")
         if status not in {"all", "low", "out"}:
             raise ValueError("Tình trạng tồn kho không hợp lệ.")
+        return threshold
+
+    def current_inventory_report(self, threshold=5, status="all", keyword=""):
         return self.repository.current_inventory_report(
-            threshold, status, self._keyword(keyword)
+            self._stock_threshold(threshold, status), status, self._keyword(keyword)
         )
 
     def stock_movement_report(self, start_date, end_date, keyword=""):
@@ -141,7 +148,7 @@ class BaoCaoService:
 
     def channel_sales_report(self, start_date, end_date, period="day"):
         start, end = self.validate_dates(start_date, end_date)
-        if period not in {"day", "month", "year"}:
+        if period not in PERIODS:
             raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
         return self.repository.channel_sales_report(start, end, period)
 
@@ -149,9 +156,11 @@ class BaoCaoService:
         start, end = self.validate_dates(start_date, end_date)
         return self.repository.online_sales_report(start, end, self._keyword(keyword))
 
-    def best_sellers_report(self, start_date, end_date, keyword=""):
+    def best_sellers_report(self, start_date, end_date, keyword="", threshold=5, status="all"):
         start, end = self.validate_dates(start_date, end_date)
-        return self.repository.best_sellers_report(start, end, self._keyword(keyword))
+        return self.repository.best_sellers_report(
+            start, end, self._keyword(keyword), self._stock_threshold(threshold, status), status
+        )
 
     def online_cancellations_report(self, start_date, end_date, keyword=""):
         start, end = self.validate_dates(start_date, end_date)
@@ -168,7 +177,7 @@ class BaoCaoService:
 
     def actual_profit_report(self, start_date, end_date, period="day"):
         start, end = self.validate_dates(start_date, end_date)
-        if period not in {"day", "month", "year"}:
+        if period not in PERIODS:
             raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
         return self.repository.actual_profit_report(start, end, period)
 

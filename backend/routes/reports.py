@@ -20,6 +20,11 @@ from core.bao_cao.service import BaoCaoService
 logger = logging.getLogger("bookstore.web.reports")
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
+DELIVERY_RULE = (
+    "Mỗi mã đơn Đã giao hoặc Đã hoàn tất được tính một lần khi vận đơn mới nhất giao thành công "
+    "và có thời điểm giao. Không cộng theo số sản phẩm, giao dịch hay lần giao."
+)
+
 REPORTS = {
     "aging": {
         "title": "TUỔI TỒN KHO", "method": "aging_report", "no_date": True, "search": True,
@@ -46,7 +51,7 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
                     "Khả dụng", "SL bán ròng", "Tồn mục tiêu", "Giá nhập hiện tại", "Lý do"],
         "money_cols": [4, 10], "number_cols": [3, 5, 6, 7, 8, 9], "sum_cols": list(range(3, 10)),
-        "note": "Lấy lượng bán bình quân hai kênh sau hoàn tại quầy × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
+        "note": "Lấy mức bán ròng bình quân ngày cao nhất giữa kỳ đã chọn và 3, 7 ngày gần nhất trong kỳ (thêm kỳ từ lần nhập đầu nếu đủ lịch sử) × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
     },
     "actual_profit": {
         "title": "LỢI NHUẬN THỰC TẾ THEO KÊNH", "method": "actual_profit_report", "period": True,
@@ -65,7 +70,7 @@ REPORTS = {
         "sum_cols": [3, 4, 5, 7, 8, 9, 13, 14, 16, 17],
         "group_headers": [(3, 6, "ĐƠN ĐẶT TRONG KỲ"), (7, 12, "KẾT QUẢ ĐƠN ĐÃ GIAO"),
                           (13, 16, "LÃI GỘP ĐƠN ĐÃ GIAO")],
-        "note": "Theo ngày đặt và trạng thái hiện tại. Lãi gộp bằng tiền hàng sau giảm của đơn đã giao trừ giá vốn lúc xuất kho. Giảm phí giao tính riêng. Chưa trừ phí vận hành, vận chuyển hay tách VAT. So sánh bình quân với đơn đã giao không dùng mã cùng kỳ.",
+        "note": "Theo ngày đặt và trạng thái hiện tại. " + DELIVERY_RULE + " Tỷ lệ giao = số đơn đã giao / lượt đặt × 100%. Lãi gộp bằng tiền hàng sau giảm của đơn đã giao trừ giá vốn lúc xuất kho. Giảm phí giao tính riêng. Chưa trừ phí vận hành, vận chuyển hay tách VAT. So sánh bình quân với đơn đã giao không dùng mã cùng kỳ.",
     },
     "daily_sales": {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
@@ -137,7 +142,7 @@ REPORTS = {
         "date_cols": [0], "period": True, "number_cols": [2],
         "money_cols": list(range(3, 11)), "sum_cols": list(range(2, 11)),
         "group_headers": [(2, 7, "BÁN HÀNG"), (8, 10, "VẬN CHUYỂN & THU HỘ")],
-        "note": "Quầy theo ngày bán và ngày hoàn. Shop theo ngày giao thành công. Phí giao và COD tách riêng, không cộng vào doanh số. COD theo trạng thái đối soát hiện tại.",
+        "note": "Quầy theo ngày bán và ngày hoàn. Shop theo ngày giao thành công. " + DELIVERY_RULE + " Phí giao và COD tách riêng, không cộng vào doanh số. COD theo trạng thái đối soát hiện tại.",
     },
     "online_sales": {
         "title": "CHI TIẾT ĐƠN SHOP ĐÃ GIAO",
@@ -145,15 +150,16 @@ REPORTS = {
         "headers": ["Mã đơn", "Giao thành công", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Phí giao hàng", "COD chờ đối soát", "COD đã đối soát", "Mã KM"],
         "search": True, "date_cols": [1], "number_cols": [2],
         "money_cols": list(range(3, 9)), "sum_cols": list(range(2, 9)),
-        "note": "Tìm theo mã đơn hoặc mã khuyến mãi. Mỗi đơn tính một lần theo ngày giao tại Việt Nam. COD gồm cả phí giao.",
+        "note": "Theo ngày giao tại Việt Nam. " + DELIVERY_RULE + " COD gồm cả phí giao.",
     },
     "best_sellers": {
         "title": "SẢN PHẨM BÁN CHẠY HAI KÊNH",
         "method": "best_sellers_report",
-        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "SL tại quầy", "SL Shop", "Tổng SL bán", "Tiền hàng tại quầy", "Tiền hàng Shop", "Tổng tiền hàng"],
-        "search": True, "number_cols": [3, 4, 5], "money_cols": [6, 7, 8],
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "SL tại quầy", "SL Shop", "Tổng SL bán", "Tiền hàng tại quầy", "Tiền hàng Shop", "Tổng tiền hàng",
+                    "Khả dụng", "Cảnh báo tồn kho"],
+        "search": True, "stock_filter": True, "number_cols": [3, 4, 5, 9], "money_cols": [6, 7, 8],
         "sum_cols": list(range(3, 9)),
-        "note": "Xếp theo số lượng bán trên hóa đơn hợp lệ và đơn Shop đã giao. Tiền hàng trước giảm giá, chưa trừ trả hàng và không gồm phí giao.",
+        "note": "Xếp theo số lượng bán trên hóa đơn hợp lệ và đơn Shop đã giao. Tiền hàng trước giảm giá, chưa trừ trả hàng và không gồm phí giao. Cảnh báo theo tồn hiện tại trừ lượng đang giữ, kể cả khi xem kỳ cũ.",
     },
     "online_cancellations": {
         "title": "ĐƠN SHOP ĐÃ HỦY VÀ HOÀN TIỀN",
@@ -232,7 +238,7 @@ REPORTS = {
         "title": "BÁO CÁO TỒN KHO HIỆN TẠI",
         "method": "current_inventory_report",
         "note": "Khả dụng bằng tồn thực tế trừ lượng đang giữ cho đơn Shop và giao dịch VNPAY tại quầy còn hiệu lực. Bộ lọc tình trạng áp dụng cho lượng khả dụng. Giá trị tồn tính theo giá nhập hiện tại.",
-        "headers": ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Tồn thực tế", "Giá trị tồn", "Giá nhập hiện tại", "Giá bán", "Mã vạch", "Đang giữ", "Khả dụng", "Tình trạng"],
+        "headers": ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Tồn thực tế", "Giá trị tồn", "Giá nhập hiện tại", "Giá bán", "Mã vạch", "Đang giữ", "Khả dụng", "Cảnh báo tồn kho"],
         "money_cols": [5, 6, 7], "number_cols": [0, 4, 9, 10],
         "sum_cols": [4, 5, 9, 10], "search": True, "stock_filter": True, "no_date": True,
     },
@@ -329,7 +335,7 @@ REPORT_GROUPS = [
     ]},
 ]
 
-PERIOD_LABELS = {"day": "Ngày", "month": "Tháng", "year": "Năm"}
+PERIOD_LABELS = {"day": "Ngày", "month": "Tháng", "quarter": "Quý", "year": "Năm"}
 
 
 def _json_value(value):
@@ -387,6 +393,8 @@ def _run_report(
             return service.daily_sales_report(start, end, None, keyword)
         if definition.get("period"):
             return getattr(service, method)(start, end, period)
+        if report_key == "best_sellers":
+            return service.best_sellers_report(start, end, keyword, threshold, status)
         if definition.get("search"):
             return getattr(service, method)(start, end, keyword)
         return getattr(service, method)(start, end)
@@ -470,6 +478,8 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     percent_format = workbook.add_format({"num_format": '0.00"%"'})
     period = payload.get("period_value") if payload.get("period") else "day"
     date_format = workbook.add_format({"num_format": {"month": "mm/yyyy", "year": "yyyy"}.get(period, "dd/mm/yyyy")})
+    quarter_formats = [workbook.add_format({"num_format": f'"Quý {q}/"yyyy'})
+                       for q in range(1, 5)] if period == "quarter" else []
     datetime_format = workbook.add_format({"num_format": "dd/mm/yyyy hh:mm"})
     total_format = workbook.add_format({"bold": True, "top": 1, "num_format": "#,##0;[Red]-#,##0"})
 
@@ -516,6 +526,8 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
                     worksheet.write_string(row_index, col, value, fmt)
                 else:
                     date_cell_format = datetime_format if "T" in value or " " in value else date_format
+                    if quarter_formats and col == 0:
+                        date_cell_format = quarter_formats[(parsed_date.month - 1) // 3]
                     worksheet.write_datetime(row_index, col, parsed_date, date_cell_format)
             elif isinstance(value, bool):
                 worksheet.write_boolean(row_index, col, value, fmt)
@@ -588,6 +600,10 @@ def _report_parameters(
     if report_key == "members":
         caption = datetime.now(VIETNAM_TIMEZONE).strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
         caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng", "Kim cương")[tier]
+    if report_key == "online_sales":
+        caption += f" · {len(payload['rows'])} đơn giao thành công"
+    if definition.get("period"):
+        caption += " · Theo " + PERIOD_LABELS[period].lower()
     if definition.get("stock_filter"):
         label = {"all": "Tất cả", "low": "Sắp hết", "out": "Hết hàng"}[status]
         caption += f" · {label} · Ngưỡng sắp hết {threshold}"
@@ -622,7 +638,7 @@ def export_report(
     report_key: str,
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
-    period: str = Query(default="day", pattern="^(day|month|year)$"),
+    period: str = Query(default="day", pattern="^(day|month|quarter|year)$"),
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
@@ -648,7 +664,7 @@ def get_report(
     report_key: str,
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
-    period: str = Query(default="day", pattern="^(day|month|year)$"),
+    period: str = Query(default="day", pattern="^(day|month|quarter|year)$"),
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),

@@ -1939,6 +1939,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             dashboard = sales_overview(AuthenticatedContext("ci", {}, db, {"permissions": ["home", "report_center"]}))
         self.assertEqual(dashboard["totals"]["day"]["amount"], 190)
         self.assertEqual(dashboard["totals"]["day"]["orders"], 2)
+        self.assertEqual(dashboard["totals"]["day"]["delivered"], 1)
+        # The selected range cuts through Q4. All five procedures keep the exact
+        # filter while dating the aggregate to the start of that quarter.
+        for query in (repo.channel_sales_report, repo.cash_flow_report, repo.revenue_report,
+                      repo.actual_profit_report, repo.sales_by_period_report):
+            quarterly = query(day, day, "quarter")
+            self.assertEqual({str(row[0]) for row in quarterly}, {"2026-10-01"})
+            self.assertCountEqual([row[1:] for row in quarterly], [row[1:] for row in query(day, day)])
+        quarter = repo.channel_sales_report(first, "2026-12-03", "quarter")
+        self.assertEqual([row[2] for row in quarter if row[1]=="Shop"], [2])
         self.assertEqual(dashboard["daily"][-1]["amount"], 190)
         self.assertEqual(repo.online_sales_report(day, day)[0][0], "RP-A")
         # Cost at issue differs from current purchase price. Cross-day returns restore only the original cost.
@@ -1950,15 +1960,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         order = repo.restock_report(day, 2, 7, 2, "RP1")[0]
         self.assertEqual(order[5:10], (8, 2, 6, 4, 16))
         self.assertEqual(order[3:5], (10, 600))
+        alerts = {r[0]: r for r in repo.stock_alerts(day, 2, 7, 2, 90)}
+        self.assertEqual(alerts["RP1"][3:8], (8, 2, 6, 4, 10))
+        recent = {r[0]: r for r in repo.stock_alerts(day, 30, 14, 2, 90)}["RP1"]
+        self.assertGreaterEqual(recent[10] / recent[11], 4 / 3)
+        self.assertEqual(recent[7], (recent[10] * 14 + recent[11] - 1) // recent[11] + 2 - 6)
         self.assertFalse(repo.restock_report(day, 2, 1, 0, "RP1"))
         performance = repo.voucher_report(day, day, "VOUCHER-RP")[0]
         self.assertEqual(performance[3:13], (3, 1, 1, Decimal("33.33"), 200, 10, 190, 190, 0, 5))
         self.assertEqual(performance[13:], (84, 106, Decimal("55.79"), 0, 0))
         self.assertEqual(repo.online_sales_report("2026-12-03", "2026-12-03")[0][7:9], (0, 205))
-        self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300))
+        self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300, 6, "Còn hàng"))
+        self.assertEqual(repo.best_sellers_report(day, day, "RP1", 6, "low")[0][-1], "Sắp hết")
+        self.assertFalse(repo.best_sellers_report(day, day, "RP1", 5, "low"))
         # Accounting can read product totals without access to group membership.
         top = repo.overview_best_sellers(day, day, include_groups=False)
-        self.assertIn(("product", "RP1", "Sách", 1, 2, 3), [tuple(row) for row in top])
+        self.assertIn(("product", "RP1", "Sách", 1, 2, 3, 6), [tuple(row) for row in top])
         self.assertEqual(repo.online_cancellations_report(day, day)[0][2:], (205, "Chờ kiểm nhận", None, 0, 205))
         self.assertEqual(repo.online_returns_report(day, day)[0][4:7], (1, 1, "Chờ duyệt"))
         self.assertEqual(repo.current_inventory_report(6, "low", "RP1")[0][9:], (2, 6, "Sắp hết"))
@@ -1986,7 +2003,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             EXECUTE AS USER = 'ci_overview';
         """)
         top = repo.overview_best_sellers(day, day, include_groups=True)
-        self.assertIn(("Bộ sách thử", 5, 2, 7), [row[2:] for row in top if row[0] == "group"])
+        self.assertIn(("Bộ sách thử", 5, 2, 7), [row[2:6] for row in top if row[0] == "group"])
         self.assertEqual({row[1]: row[5] for row in top if row[0] == "product" and row[1] in ("RP1", "RP2")},
                          {"RP1": 3, "RP2": 4})
         cursor.execute("REVERT;")
@@ -2611,6 +2628,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(pyodbc.Error, "51807"):
                 c.execute("""EXEC dbo.sp_TaoPhieuXuat ?,'HUY',N'Bút hỏng',NULL,
                     N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
+            db.rollback()
+
+    def test_report_update_can_be_reapplied_to_an_installed_database(self):
+        from contextlib import closing
+        from scripts.export_report_update import build_update
+
+        with closing(connect("CSDLQLNHASACH")) as db:
+            before = db.execute("SELECT COUNT(*) FROM dbo.SAN_PHAM").fetchval()
+            execute_batches(db, build_update(), "report and counter update")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.SAN_PHAM").fetchval(), before)
+
+    def test_counter_phone_prefix_is_limited_to_active_members(self):
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                CREATE USER ci_phone_lookup WITHOUT LOGIN;
+                ALTER ROLE rl_ThuNgan ADD MEMBER ci_phone_lookup;
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,SDT,TAO_TAI_QUAY,TRANGTHAI)
+                SELECT CONCAT('PHONE-',N),N'An',CONCAT('p',N,'@phone.test'),
+                       CASE WHEN N=2 THEN '+84991200001' ELSE CONCAT('099120000',N) END,1,
+                       CASE WHEN N=0 THEN 'TAM_KHOA' ELSE 'HOAT_DONG' END
+                FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7)) V(N);
+                EXECUTE AS USER='ci_phone_lookup';
+            """)
+            rows = c.execute("EXEC dbo.sp_GoiYSoDienThoaiTaiQuay '09912'").fetchall()
+            self.assertEqual([tuple(row) for row in rows], [(f"099120000{i}",) for i in (1,3,4,5,6)])
+            c.execute("REVERT;")
             db.rollback()
 
     def test_counter_member_requires_email_only_on_creation(self):

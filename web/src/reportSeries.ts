@@ -18,8 +18,8 @@ const templates: Record<string,Template> = {
   sales_product:{byCode:[1,0], groups:[1,0,2], primary:5, cards:[5,3,9,10]},
   promotion:{byCode:[1,0], groups:[1,0], primary:8, cards:[8,3,5,7]},
   channel_sales:{groups:[1,0], primary:7, cards:[7,2,6,9]},
-  online_sales:{groups:[1,9,0], primary:5, cards:[5,2,6,7]},
-  best_sellers:{byCode:[1,0], groups:[1,0,2], primary:5, cards:[5,3,4,8]},
+  online_sales:{groups:[1,9,0], primary:countRows, cards:[countRows,5,2,6], count:"Số đơn giao thành công"},
+  best_sellers:{byCode:[1,0], groups:[1,0,2,10], primary:5, cards:[5,3,4,8]},
   members:{groups:[2,0], primary:4, cards:[countRows,3,4], count:"Số hội viên"},
   flash:{byCode:[2,1], groups:[0,8,2,1], primary:7, cards:[7,3,5,6]},
   voucher:{groups:[0,2], primary:9, cards:[4,8,9,14]},
@@ -89,7 +89,25 @@ export function columnTitle(report:ReportData, column:number) {
     ? parent.label+" · "+name : labels[name] ?? name;
 }
 
+export function metricUnit(report:ReportData, column:number) {
+  if(report.money_cols.includes(column)) return "đồng";
+  if(report.percent_cols.includes(column)) return "%";
+  const label = columnTitle(report,column).toLocaleLowerCase("vi");
+  if(label.includes("hóa đơn")) return "hóa đơn";
+  if(label.includes("đơn")) return "đơn";
+  if(label.includes("chứng từ")) return "chứng từ";
+  if(label.includes("phiếu")) return "phiếu";
+  if(label.includes("hội viên")) return "hội viên";
+  if(label.includes("mặt hàng")) return "mặt hàng";
+  if(label.includes("dòng")) return "dòng";
+  if(label.includes("lượt")) return "lượt";
+  return "sản phẩm";
+}
+
 const explanations: Record<string,string> = {
+  "Số đơn giao thành công":"Đếm từng mã đơn Đã giao hoặc Đã hoàn tất một lần theo ngày giao thành công của vận đơn mới nhất, theo giờ Việt Nam.",
+  "Số đơn đã giao":"Đếm một lần mỗi đơn đặt trong kỳ đã giao thành công theo vận đơn mới nhất, kể cả đơn đã hoàn tất.",
+  "Số đơn":"Cộng hóa đơn hợp lệ tại quầy và đơn Shop giao thành công trong kỳ. Phiếu hoàn tiền không tạo thêm đơn.",
   "Doanh số":"Tiền hàng sau giảm giá, chưa trừ tiền hoàn.",
   "Doanh thu":"Tiền bán hàng tại quầy sau giảm giá, chưa trừ tiền hoàn.",
   "Doanh số sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",

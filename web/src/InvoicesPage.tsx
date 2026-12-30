@@ -6,7 +6,7 @@ import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileClock, Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
-import { ModalBackdrop } from "./ModalDialog";
+import { ModalBackdrop, ModalDialog } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
@@ -23,6 +23,46 @@ type Detail={header:PaymentInfo & {customer_name?:string;customer_code?:string;m
 type Direction="asc"|"desc";
 function detailAttributes(item:Detail["items"][number]){
  return (item.isbn?["ISBN "+item.isbn]:[]).concat(item.publication_year?["Năm XB "+item.publication_year]:[]).concat(item.publisher?[item.publisher]:[]).concat(item.authors?[item.authors]:[]).concat(item.genres?[item.genres]:[]).concat(item.brand?[item.brand]:[]).concat(item.brand_origin?[item.brand_origin]:[]).concat(item.manufactured_at?["Ngày SX "+String(item.manufactured_at).slice(0,10)]:[]).join(" · ");
+}
+
+function PromotionField({promotions,value,grossCents,disabled,change}:{
+  promotions:Promotion[];value:string;grossCents:number;disabled:boolean;change:(code:string)=>void;
+}) {
+  const [open,setOpen]=useState(false);
+  function choose(code:string) {
+    change(code);
+    setOpen(false);
+  }
+  return <div className="counter-promotion">
+    <label htmlFor="counter-code">Khuyến mãi</label>
+    <div className="counter-member-row">
+      <input id="counter-code" placeholder="Nhập mã" maxLength={32} disabled={disabled} value={value}
+        onChange={e=>change(e.target.value.trim().toUpperCase())} autoComplete="off"/>
+      <button type="button" className="secondary-button" aria-haspopup="dialog" disabled={disabled}
+        onClick={()=>setOpen(true)}>Chọn mã</button>
+    </div>
+    {open&&<ModalDialog label="Chọn mã tại quầy" className="counter-offers" onDismiss={()=>setOpen(false)}>
+      <header><h3>Chọn mã khuyến mãi</h3>
+        <button type="button" className="small-icon-button" aria-label="Đóng" onClick={()=>setOpen(false)}><X size={18}/></button>
+      </header>
+      <p>Tiền hàng <strong>{money(grossCents/100)}</strong></p>
+      <div className="counter-offer-list">
+        <button type="button" disabled={disabled} aria-pressed={!value} onClick={()=>choose("")}>Không dùng mã</button>
+        {!promotions.length&&<p>Chưa có chương trình tại quầy đang áp dụng.</p>}
+        {promotions.map(p=>{
+          const minimum=num(p.minimum_subtotal);
+          const shortfall=Math.round(minimum*100)-grossCents;
+          return <button type="button" key={p.code} disabled={disabled||shortfall>0}
+            aria-pressed={value===p.code} onClick={()=>choose(p.code)}>
+            <strong>{p.code} · Giảm {num(p.discount_rate)}%</strong>
+            <span>{p.name}</span>
+            <small>{minimum>0?"Đơn từ "+money(minimum):"Không yêu cầu giá trị tối thiểu"}</small>
+            {shortfall>0&&<small className="offer-shortfall">Cần thêm {money(shortfall/100)}</small>}
+          </button>;
+        })}
+      </div>
+    </ModalDialog>}
+  </div>;
 }
 
 function num(v:unknown){return Number(v||0)}
@@ -157,7 +197,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
  const grossLines=Object.values(cart).map(x=>lineCents(x.product.price,x.quantity));
  const grossCents=grossLines.reduce((sum,line)=>sum+line,0);
  const invalidPromotion=!!promotion&&!selectedPromotion;
- const missing=Math.max(0,(selectedPromotion?.minimum_subtotal||0)*100-grossCents)/100;
+ const missing=Math.max(0,Math.round(num(selectedPromotion?.minimum_subtotal)*100)-grossCents)/100;
  const rate=missing?0:num(selectedPromotion?.discount_rate);
  const {subtotal,discount,total}=invoiceTotals(grossLines,rate);
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
@@ -263,10 +303,8 @@ function CreateInvoice({close,saved,initial,local,username}:{
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
     <CounterMemberField key={member?.code??"guest"} member={member} disabled={locked||shared.busy}
       choose={chooseMember} blockCheckout={setCheckingMember}/>
-    <label>Khuyến mãi<input list="pos-promotions" placeholder="Nhập hoặc chọn mã" maxLength={32}
-      disabled={locked} value={promotion} onChange={e=>(draft?shared.promotion.set:setPromotion)(e.target.value.trim().toUpperCase())} autoComplete="off"/></label>
-    <datalist id="pos-promotions">{look.promotions.map(p=><option key={p.code} value={p.code}
-      disabled={(p.minimum_subtotal||0)*100>grossCents}>{p.name} ({num(p.discount_rate)}%){p.minimum_subtotal?" · Từ "+money(p.minimum_subtotal):""}</option>)}</datalist>
+    <PromotionField promotions={look.promotions} value={promotion} grossCents={grossCents}
+      disabled={locked} change={draft?shared.promotion.set:setPromotion}/>
     {invalidPromotion&&<small role="alert" className="business-error">Mã chưa hợp lệ tại quầy. Hãy kiểm tra hoặc xóa mã.</small>}
     {selectedPromotion&&<small>{selectedPromotion.name} · Giảm {num(selectedPromotion.discount_rate)}%</small>}
     {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Xóa mã để tiếp tục với đơn hiện tại.</small>}

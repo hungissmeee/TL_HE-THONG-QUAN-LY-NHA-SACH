@@ -117,6 +117,22 @@ def resolve_member(payload: MemberInput, context: AuthenticatedContext):
         raise HTTPException(500, "Chưa thể tra hoặc tạo hồ sơ. Hãy thử lại.") from exc
 
 
+class PhonePrefix(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prefix: str = Field(pattern=r"^[0-9]{5,14}$")
+
+
+@router.post("/member/suggestions")
+def member_suggestions(payload: PhonePrefix, response: Response,
+                       context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return {"phones": HoaDonRepository(context.db).member_phone_suggestions(payload.prefix)}
+    except Exception as exc:
+        raise HTTPException(503, "Chưa tải được gợi ý. Hãy nhập đủ số điện thoại để tra.") from exc
+
+
 @router.post("/member")
 def counter_member(payload: MemberInput, response: Response,
                    context: AuthenticatedContext = Depends(get_authenticated_context)):

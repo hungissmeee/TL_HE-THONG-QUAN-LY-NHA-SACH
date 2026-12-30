@@ -3,7 +3,7 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChartBar, ChartColumn, ChartLin
 import type { ReportData } from "./ReportsPage";
 import { ReportMetricPicker } from "./ReportMetricPicker";
 import { chartInterval, periodNames } from "./reportPeriods";
-import { chartTemplate, columnTitle, countRows, includedRows, makeSeries, metricExplanation, type Point } from "./reportSeries";
+import { chartTemplate, columnTitle, countRows, includedRows, makeSeries, metricExplanation, metricUnit, type Point } from "./reportSeries";
 import "./reportCharts.css";
 
 type Format = (value:unknown, column:number, report:ReportData)=>string;
@@ -13,6 +13,12 @@ export type ChartSelection = { metric?:number; group?:number; mode?:Mode; limit?
 const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
 const percent=(v:number)=>v.toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
 const compact=new Intl.NumberFormat("vi-VN",{notation:"compact",maximumFractionDigits:1});
+
+export function AxisLabels({x,y}:{x:string;y:string}) {
+  return <div className="chart-axes">
+    <span><b>Trục X</b> {x}</span><span><b>Trục Y</b> {y}</span>
+  </div>;
+}
 
 function Ranking({points,pretty}:Plot) {
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
@@ -106,7 +112,7 @@ export function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTi
       </button>)}
       {[...labels].map(i=><span key={i} className={!byTime||i===0||i===points.length-1||i===Math.floor((points.length-1)/2)?"chart-x":"chart-x extra-tick"}
         title={points[i].label} style={{left:x(i)+"%",maxWidth:byTime?undefined:100/points.length+"%"}}>
-        {byTime ? points[i].label.replace(/^(\d\d\/\d\d)\/\d{4}$/,"$1") : points[i].label}
+        {byTime ? points[i].label.replace(/^Quý /,"Q").replace(/^(\d\d\/\d\d)\/\d{4}$/,"$1") : points[i].label}
       </span>)}
     </div>
   </div>;
@@ -121,10 +127,13 @@ function Findings({points,pretty,byTime,report,group,skipped,metric}:Plot & {
   const negative=points.filter(p=>p.value<0).length;
   const mix=chartTemplate(report).mix?.map(i=>({label:report.headers[i],value:Number(report.totals[i])}))
     .sort((a,b)=>b.value-a.value);
-  const attention=report.key==="current_inventory"?report.rows.filter(row=>Number(row[10])<=0).length:0;
+  const stock=report.stock_filter ? report.rows.map(row=>row[row.length-1]) : [];
+  const out=stock.filter(value=>value==="Hết hàng").length;
+  const lowStock=stock.filter(value=>value==="Sắp hết").length;
   return <aside className="chart-findings" aria-label="Điểm đáng chú ý">
     <h3>Điểm đáng chú ý</h3>
-    {attention>0&&<p className="chart-alert">{attention} mặt hàng không còn hàng để bán.</p>}
+    {out>0&&<p className="chart-alert">{out} mặt hàng không còn hàng để bán.</p>}
+    {lowStock>0&&<p className="chart-alert">{lowStock} mặt hàng sắp hết. Xem cột cảnh báo trong Bảng chi tiết.</p>}
     {skipped>0&&<p>{report.key==="stock_card"?"Đã loại "+skipped+" dòng số dư đầu kỳ.":"Đã loại "+skipped+" chứng từ không hợp lệ."}</p>}
     {byTime&&before&&<div className="chart-change">
       <span>{last.label} so với {before.label}</span>
@@ -180,6 +189,9 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
     onSelect({...selection,metric:column});
     onChart();
   };
+  const unit=metricUnit(report,metric);
+  const measure=title(metric)+" ("+unit+")";
+  const dimension=title(group);
   const showOrder=style==="bars" && data.length>1;
   const showLimit=style==="bars" && data.length>5;
   const changeMode=(mode:Mode)=>onSelect({...selection,mode});
@@ -190,13 +202,13 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
       <div className="chart-main">
         {points.length?<><div className="chart-caption">
           <div className="chart-heading">
-            <h3>{title(metric)}</h3>
-            {groups.length>1 ? <label>theo
+            <h3>{style==="ring"?"Tỷ trọng ":""}{style==="ring"?title(metric).toLocaleLowerCase("vi"):title(metric)} theo {dimension.toLocaleLowerCase("vi")}</h3>
+            {groups.length>1 && <label>Nhóm theo
               <select aria-label="Nhóm theo" value={group} onChange={event=>
                 onSelect({metric,group:Number(event.target.value)})}>
                 {groups.map(i=><option key={i} value={i}>{title(i)}</option>)}
               </select>
-            </label> : <span>theo {title(group).toLocaleLowerCase("vi")}</span>}
+            </label>}
           </div>
           {data.length>1 && <div role="group" aria-label="Kiểu biểu đồ">
             {byTime && <button type="button" aria-label="Biểu đồ đường" aria-pressed={style==="line"}
@@ -222,6 +234,8 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
             {bottom?"Thấp đến cao":"Cao đến thấp"}
           </button>}
         </div>}
+        {style==="ring"?<div className="chart-axes">Tỷ trọng (%) · {measure}</div>:
+          <AxisLabels x={style==="bars"?measure:dimension} y={style==="bars"?dimension:measure}/>}
         {style==="ring"?<Breakdown points={data} pretty={pretty}/>:
           style==="bars"?<Ranking points={points} pretty={pretty}/>:
             <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime} pretty={pretty}/>}

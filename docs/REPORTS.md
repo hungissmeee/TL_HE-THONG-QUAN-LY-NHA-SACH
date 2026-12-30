@@ -2,6 +2,17 @@
 
 Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản lý, Kế toán hoặc Admin. Chọn nhóm rồi chọn mẫu. Đổi mẫu sẽ tải dữ liệu ngay và xóa từ khóa cũ. Trong **Bộ lọc**, đổi **Lọc nhanh** hoặc **Tổng hợp** để cập nhật ngay. Khi tự nhập khoảng ngày, từ khóa hay điều kiện riêng của mẫu, bấm **Xem báo cáo** hoặc nhấn Enter trong ô tìm kiếm.
 
+## Cảnh báo trên Tổng quan
+
+Admin, Quản lý và Kế toán có thể chọn số ngày tính sức bán, số ngày dự trữ, số đơn vị dự phòng và tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
+
+- **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Quy tắc này phát hiện cả mặt hàng còn nhiều nhưng bán nhanh. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
+- **Tồn lâu** mặc định từ 90 ngày. Tuổi tính từ ngày nhập của lô cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước. Một mã có thể còn hàng từ nhiều lô. Đối chiếu lượng bán và hàng đang giữ trước khi quyết định trưng bày lại, bán theo bộ hoặc giảm giá.
+- **Chưa rõ tuổi** hiển thị riêng số đơn vị thiếu lịch sử nhập. Đối chiếu phiếu nhập và kiểm kê. Một mã có thể thuộc nhiều nhóm.
+- **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo ngưỡng ở mục Tồn kho cần bổ sung. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
+
+Ví dụ, bán ròng 60 cuốn trong 30 ngày và còn 8 cuốn khả dụng thì dự kiến bán được 4 ngày. Nếu dự trữ 14 ngày và dự phòng 2 cuốn, nên nhập thêm 22 cuốn (2 × 14 + 2 − 8). Hệ thống chỉ hiển thị gợi ý.
+
 ## Đọc biểu đồ
 
 1. Bấm ô số liệu muốn xem. Dấu tích cho biết biểu đồ đang hiển thị số nào. Nếu mẫu còn số liệu khác, bấm **Tất cả số liệu** để xem từng mục theo **Số tiền** và **Số lượng**, kèm tổng sau khi lọc.
@@ -19,10 +30,14 @@ Khi xem theo tên sản phẩm, nhân viên, nhà cung cấp hoặc chương tr�
 
 **Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc. Biểu đồ xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
 
+Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang chọn. Với thanh ngang, trục X là giá trị và Y là nhóm. Với cột hoặc đường, trục X là nhóm hoặc thời gian và Y là giá trị. Tỷ trọng dùng phần trăm.
+
 ### Khoảng thời gian trên biểu đồ
 
+Chọn **Quý 1–4** để xem trọn quý của năm hiện tại theo giờ Việt Nam. Các bộ lọc này có trên báo cáo theo khoảng ngày, chứng từ, lịch sử ca, biểu đồ doanh thu và xếp hạng bán chạy. Chọn **Quý này** để xem từ đầu quý đến hôm nay hoặc **Quý trước** để xem trọn quý liền trước. Muốn so sánh nhiều quý, chọn **Năm nay** hoặc khoảng ngày rồi chọn **Tổng hợp → Theo quý**. Bán hàng theo thời gian, doanh thu theo thời gian, thu chi, doanh số theo kênh và lợi nhuận thực tế đều hỗ trợ. Quý bắt đầu vào tháng 1, 4, 7 hoặc 10. Bảng, biểu đồ và Excel chỉ cộng giao dịch trong khoảng đã chọn, kể cả khi lọc từ giữa quý.
+
 - Báo cáo cuối ngày và chi tiết chứng từ tại quầy trong một ngày hiển thị theo giờ. **7 ngày qua** luôn có đủ bảy mốc ngày khi có kết quả. **Năm nay** hiển thị theo tháng đến tháng hiện tại. **Toàn bộ** bắt đầu ở năm có dữ liệu đầu tiên.
-- Tự chọn ngày sẽ đặt lại **Tổng hợp** về **Tự động**. Khoảng đến 90 ngày chia theo ngày, khoảng dài hơn chia theo tháng, trên 1.098 ngày chia theo năm. Với mẫu hỗ trợ tổng hợp, có thể chọn lại ngày, tháng hoặc năm. Để biểu đồ vẫn bao quát cả kỳ, trục ngày trên 366 ngày chuyển sang tháng và trục tháng trên 30 năm chuyển sang năm. Bảng và Excel giữ mức tổng hợp đã chọn.
+- Tự chọn ngày sẽ đặt lại **Tổng hợp** về **Tự động**. Khoảng đến 90 ngày chia theo ngày, khoảng dài hơn chia theo tháng, trên 1.098 ngày chia theo năm. Với mẫu hỗ trợ tổng hợp, có thể chọn lại ngày, tháng, quý hoặc năm. Để biểu đồ vẫn bao quát cả kỳ, trục ngày trên 366 ngày chuyển sang tháng và trục tháng trên 30 năm chuyển sang năm. Bảng và Excel giữ mức tổng hợp đã chọn.
 - Mốc trống hiện **Không có dữ liệu**. Đường biểu diễn ngắt tại mốc trống. Nhận xét so sánh hai kỳ có dữ liệu gần nhất, dùng chênh lệch tuyệt đối nếu kỳ trước bằng 0 hoặc âm.
 
 Hóa đơn hủy và dòng số dư đầu kỳ vẫn tra cứu được trong bảng. Biểu đồ loại chúng khỏi doanh số và phát sinh kho. Khi thiếu giá vốn, hệ thống cảnh báo và ẩn lựa chọn tổng giá vốn, lợi nhuận chưa xác định. Xem [quy tắc tính tuổi tồn, hạng hội viên và giá Flash Sale](FLASH_SALE.md).
@@ -50,6 +65,8 @@ Vào **Báo cáo doanh thu → Đối soát VNPAY tại quầy**. Chọn ngày t
 Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân viên, doanh thu theo kỳ và ca, thu chi, cuối ca và lịch sử ca tách riêng tiền mặt với chuyển khoản. Các khoản thu tính sau giảm giá, trước hoàn tiền. Chuyển khoản đã gồm VNPAY. Tiền thừa được loại khỏi tiền mặt. Phiếu trả chưa ghi cách hoàn tiền nên tiền hoàn được trình bày riêng.
 
 ## Shop và tại quầy
+
+**Số đơn giao thành công** đếm mỗi mã đơn Shop một lần theo ngày giao tại Việt Nam. Đơn ở trạng thái Đã giao hoặc Đã hoàn tất, có vận đơn mới nhất giao thành công và có mốc giao. Số lượng sản phẩm, số lượt thanh toán và các vận đơn cũ không làm tăng số đơn. Tổng số đơn trên Tổng quan cộng thêm hóa đơn hợp lệ tại quầy. Báo cáo voucher chọn đơn theo ngày đặt nên có thể cho kết quả khác.
 
 | Mẫu | Cách đối chiếu |
 | --- | --- |
@@ -81,14 +98,14 @@ Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho ch
 Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 30 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 2 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
 
 1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop rồi trừ số đã kiểm nhận trả trong kỳ, kể cả hàng hỏng.
-2. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu lượng bán ròng âm, chỉ lấy dự phòng.
+2. So sánh bình quân bán ròng mỗi ngày của cả kỳ với 3 và 7 ngày cuối (nếu đủ ngày). Nếu lần nhập đã duyệt đầu tiên nằm trong kỳ, không có giao dịch bán hoặc trả trước lần nhập đó trong kỳ và lượng nhập đủ giải thích tồn và bán ròng, tính thêm bình quân từ ngày nhập. Đây là ước tính, không loại được từng ngày hết hàng giữa kỳ. Dùng mức cao nhất, ưu tiên kỳ dài hơn khi bằng nhau. Cột bán ròng vẫn tính cả kỳ. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu mọi mức đều không dương, chỉ lấy dự phòng.
 3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
 
-Ví dụ, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 10 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
+Ví dụ, hàng mới bán ròng 9 cuốn trong 3 ngày thì sức bán là 3 cuốn/ngày, dù đang xem 30 ngày. Dự trữ 14 ngày, dự phòng 2 và còn 10 cuốn khả dụng thì đề xuất nhập 34 cuốn. Với hàng bán đều, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 10 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
 
 ## Lợi nhuận thực tế theo kênh
 
-Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem theo ngày, tháng hoặc năm. **Lợi nhuận gộp hàng hóa** bằng tiền hàng trừ giảm giá, hoàn tiền, giá vốn sau điều chỉnh và tổn thất hàng hỏng. Biên gộp tính trên doanh thu sau hoàn khi doanh thu dương. Số liệu chưa tách VAT và chưa trừ vận chuyển, lương, tiền thuê hay các chi phí vận hành khác.
+Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem theo ngày, tháng, quý hoặc năm. **Lợi nhuận gộp hàng hóa** bằng tiền hàng trừ giảm giá, hoàn tiền, giá vốn sau điều chỉnh và tổn thất hàng hỏng. Biên gộp tính trên doanh thu sau hoàn khi doanh thu dương. Số liệu chưa tách VAT và chưa trừ vận chuyển, lương, tiền thuê hay các chi phí vận hành khác.
 
 - Tại quầy, dùng giá vốn trên dòng hóa đơn. Ghi nhận hoàn tiền và điều chỉnh giá vốn theo ngày lập phiếu. Hàng hỏng được tính tổn thất một lần.
 - Shop ghi nhận khi giao thành công, dùng giá vốn lúc xuất kho. Khi kiểm nhận hàng trả, đảo giá vốn đã xuất và ghi tổn thất phần hỏng. Trừ tiền hàng sau giảm trong kỳ ghi nhận hoàn tiền. Phí giao, tiền thu hộ và các đơn hủy trước giao không làm tăng doanh số.

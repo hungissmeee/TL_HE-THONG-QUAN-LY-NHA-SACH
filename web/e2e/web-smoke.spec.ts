@@ -64,9 +64,9 @@ const dailySales = {
 const salesOverview = {
   updated_at: "2026-12-12T15:32:00+07:00", today: "2026-12-12",
   totals: {
-    day: {start:"2026-12-12",amount:8490000,counter:5210000,shop:3280000,orders:42},
-    month: {start:"2026-12-01",amount:81320000,counter:51020000,shop:30300000,orders:384},
-    quarter: {start:"2026-10-01",amount:396780000,counter:240560000,shop:156220000,orders:1837},
+    day: {start:"2026-12-12",amount:8490000,counter:5210000,shop:3280000,orders:42,delivered:12},
+    month: {start:"2026-12-01",amount:81320000,counter:51020000,shop:30300000,orders:384,delivered:142},
+    quarter: {start:"2026-10-01",amount:396780000,counter:240560000,shop:156220000,orders:1837,delivered:689},
   },
   daily: [606,575,709,460,690,740,510,750,975,568,700,849]
     .map((amount,i) => ({date:"2026-12-" + String(i+1).padStart(2,"0"), amount:amount * 10000})),
@@ -80,12 +80,15 @@ const bestOverview = {
       const counter = [138,150,89,64,53,35][i], shop = [96,47,62,59,32,18][i];
       return {code: String(i+1), name, counter, shop, total:counter+shop};
     }),
-  products: [{code:"SP08",name:"Bút bi",counter:48,shop:22,total:70},{code:"SP01",name:"Bút bi",counter:23,shop:10,total:33}],
+  products: [{code:"SP08",name:"Bút bi",counter:48,shop:22,total:70,available:0},{code:"SP01",name:"Bút bi",counter:23,shop:10,total:33,available:4}],
 };
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/system/time", route => route.fulfill({ json: { server_time: new Date().toISOString() } }));
   await page.route("**/api/v1/overview/sales", route => route.fulfill({json:salesOverview}));
+  await page.route("**/api/v1/overview/stock-alerts?*",route=>route.fulfill({json:{
+    start:"2026-11-12",end:"2026-12-11",items:[],
+  }}));
   await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:bestOverview}));
   await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
   await page.route("**/api/v1/chat/events", route => route.fulfill({ status: 204 }));
@@ -1516,7 +1519,7 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
       if(path.endsWith("/events")) return route.fulfill({status:204});
       if(path.endsWith("/member")){
         const {details}=request.postDataJSON();
-        const member=details&&(details.full_name||details.contact==="an@example.test")?
+        const member=details&&(details.full_name||details.contact==="an@example.test"||details.contact==="0912311111")?
           {code:"KH01",name:"Nguyễn An",orders:2,spend:110000,tier:1}:null;
         Object.assign(draft,{member,version:draft.version+1});
         return route.fulfill({json:{member,draft}});
@@ -1537,6 +1540,7 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
   }
   await page.route("**/api/v1/invoices**", route => {
     if (route.request().url().endsWith("/lookups")) return route.fulfill({json:lookups});
+    if (route.request().url().endsWith("/member/suggestions")) return route.fulfill({json:{phones:[]}});
     if (route.request().method() === "POST") {
       saved.push(route.request().postDataJSON());
       return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
@@ -4073,7 +4077,11 @@ test("cash register rounds half cents like SQL Server and rejects malformed cash
   const pos=page.locator(".invoice-pos-page");
   await pos.getByLabel("Tìm sản phẩm").fill("SP01");
   await pos.getByLabel("Tìm sản phẩm").press("Enter");
-  await expect(pos.locator('option[value="KM02"]')).toBeDisabled();
+  await pos.getByRole("button",{name:"Chọn mã"}).click();
+  const offers = page.getByRole("dialog",{name:"Chọn mã tại quầy"});
+  await expect(offers.getByRole("button",{name:/KM02/})).toBeDisabled();
+  await expect(offers.getByRole("button",{name:/KM01/})).toBeEnabled();
+  await offers.getByRole("button",{name:"Đóng"}).click();
   await pos.getByLabel("Số lượng SP01", {exact:true}).fill("2");
   await pos.getByLabel("Khuyến mãi").fill("km02");
   await pos.getByLabel("Số lượng SP01", {exact:true}).fill("1");
@@ -5368,9 +5376,36 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   expect(queries.at(-1)?.get("period")).toBe("month");
   await expect(hits.first()).toHaveAccessibleName("01/2026 · 10.000 đ");
   await expect(hits.last()).toHaveAccessibleName("08/2026 · 10.000 đ");
+  await page.getByLabel("Tổng hợp").selectOption("quarter");
+  await expect(hits).toHaveCount(3);
+  await expect(hits.first()).toHaveAccessibleName("Quý 1/2026 · 10.000 đ");
+  await expect(hits.nth(1)).toHaveAccessibleName("Quý 2/2026 · Không có dữ liệu");
+  await expect(hits.last()).toHaveAccessibleName("Quý 3/2026 · 10.000 đ");
+  await expect(page.locator(".chart-heading h3")).toHaveText("Giảm giá hóa đơn theo quý");
+  await expect(page.locator(".report-chart .chart-axes")).toContainText("Trục X Quý");
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
+  await expect(page.locator(".report-table tbody td:first-child")).toHaveText(["Quý 1/2026","Quý 3/2026"]);
+  await page.getByRole("button",{name:"Biểu đồ",exact:true}).click();
   await page.getByLabel("Tổng hợp").selectOption("year");
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toHaveAccessibleName("2026 · 20.000 đ");
+  for (const [key, start, end] of [
+    ["q1","01-01","03-31"], ["q2","04-01","06-30"], ["q3","07-01","09-30"], ["q4","10-01","12-31"],
+  ]) {
+    await preset.selectOption(key);
+    await expect.poll(() => {
+      const query = queries.at(-1);
+      return [query?.get("start_date"), query?.get("end_date"), query?.get("period")];
+    }).toEqual(["2026-" + start, "2026-" + end, "month"]);
+  }
+  await preset.selectOption("last_quarter");
+  await expect.poll(() => queries.at(-1)?.get("start_date")).toBe("2026-04-01");
+  await expect(hits).toHaveCount(3);
+  expect(queries.at(-1)?.get("start_date")).toBe("2026-04-01");
+  expect(queries.at(-1)?.get("end_date")).toBe("2026-06-30");
+  await preset.selectOption("this_quarter");
+  await expect(hits).toHaveCount(2);
+  expect(queries.at(-1)?.get("start_date")).toBe("2026-07-01");
   await preset.selectOption("today");
   await expect(hits.first()).toHaveAccessibleName("05/08/2026 · 10.000 đ");
   expect(queries.at(-1)?.get("period")).toBe("day");
@@ -5545,6 +5580,9 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await expect(ranking.locator("li").first()).toContainText("234");
   await ranking.getByRole("button",{name:"Xếp hạng theo sản phẩm"}).click();
   await expect(ranking.locator("li span")).toHaveText(["Bút bi · SP08","Bút bi · SP01"]);
+  await expect(ranking.locator(".stock-warning")).toHaveText(["Hết hàng","Sắp hết · còn 4"]);
+  await expect(page.locator(".revenue-card.day")).toContainText("12 đơn giao thành công");
+  await expect(trend.locator(".chart-axes")).toContainText("Trục Y Doanh thu (đồng)");
   await ranking.getByRole("button",{name:"Xếp hạng theo nhóm hàng"}).click();
   await ranking.getByLabel("Kỳ bán chạy").selectOption("day");
   await expect(ranking.locator("li")).toHaveCount(1);
@@ -5612,4 +5650,111 @@ test("dashboard keeps other panels usable on sales failure and falls back to ind
   await page.getByRole("button",{name:"Làm mới"}).click();
   await expect(page.locator(".overview-revenue")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("counter suggests phone prefixes and confirms the selected number before assigning a member",async({page})=>{
+  const {pos}=await openScannerInvoice(page);
+  const prefixes:string[]=[];
+  await page.route("**/api/v1/invoices/member/suggestions",route=>{
+    const {prefix}=route.request().postDataJSON();
+    prefixes.push(prefix);
+    return route.fulfill({json:{phones:["0912311111","0912322222"]}});
+  });
+  const contact=pos.getByLabel("Số điện thoại hoặc email");
+  await contact.fill("0912");
+  await expect(pos.getByText(/5 chữ số đầu/)).toBeVisible();
+  await contact.fill("+84 9123");
+  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  expect(prefixes).toEqual(["09123"]);
+  await contact.press("Escape");
+  await expect(pos.getByRole("listbox",{name:"Số điện thoại gợi ý"})).toHaveCount(0);
+  await contact.fill("09123");
+  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  await contact.press("ArrowDown");
+  await contact.press("Enter");
+  await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
+  await pos.getByRole("button",{name:"Bỏ hội viên"}).click();
+  await contact.fill("09123");
+  await pos.getByRole("option",{name:"0912311111"}).click();
+  await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
+});
+
+test("cashier selects eligible promotions and can remove them without typing",async({page})=>{
+  const {pos}=await openScannerInvoice(page);
+  const open=pos.getByRole("button",{name:"Chọn mã"});
+  const dialog=page.getByRole("dialog",{name:"Chọn mã tại quầy"});
+  const offer=dialog.getByRole("button",{name:/KM10/});
+  await open.click();
+  await expect(offer).toBeDisabled();
+  await expect(offer).toContainText("Cần thêm 80.000");
+  await page.keyboard.press("Escape");
+  const product=pos.getByLabel("Tìm sản phẩm");
+  for(const n of [1,2]){
+    await product.fill("SP01");
+    await product.press("Enter");
+    await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue(String(n));
+  }
+  await open.click();
+  await offer.click();
+  await expect(pos.getByLabel("Khuyến mãi")).toHaveValue("KM10");
+  await expect(pos.getByText("Giảm giá (10%)")).toBeVisible();
+  await open.click();
+  await dialog.getByRole("button",{name:"Không dùng mã"}).click();
+  await expect(pos.getByLabel("Khuyến mãi")).toHaveValue("");
+  await expect(pos.getByText("Giảm giá (0%)")).toBeVisible();
+});
+
+test("delivered metric counts orders separately from units and switches axis labels",async({page})=>{
+  await mockManagerSession(page);
+  const item={key:"online_sales",title:"Chi tiết đơn Shop đã giao",search:true};
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Shop",items:[item]}]}}));
+  await page.route("**/api/v1/reports/online_sales?*",route=>route.fulfill({json:{
+    ...dailySales,...item,headers:["Mã đơn","Giao thành công","SL bán","Tiền hàng","Giảm giá","Doanh số","Phí giao hàng","COD chờ đối soát","COD đã đối soát","Mã KM"],
+    rows:[["DH1","2026-12-02",5,500,0,500,0,0,0,"KM1"],["DH2","2026-12-02",2,200,0,200,0,0,0,"KM2"]],
+    totals:{2:7,3:700,4:0,5:700,6:0,7:0,8:0},date_cols:[1],money_cols:[3,4,5,6,7,8],number_cols:[2],sum_cols:[2,3,4,5,6,7,8],
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  await expect(page.locator(".report-summary .chosen")).toHaveText("Số đơn giao thành công2");
+  await expect(page.locator(".metric-hint")).toContainText("vận đơn mới nhất");
+  await page.getByLabel("Nhóm theo").selectOption("9");
+  await expect(page.locator(".chart-axes span")).toHaveText(["Trục X Số đơn giao thành công (đơn)","Trục Y Mã khuyến mãi"]);
+  await page.getByRole("button",{name:"Biểu đồ cột"}).click();
+  await expect(page.locator(".chart-axes span")).toHaveText(["Trục X Mã khuyến mãi","Trục Y Số đơn giao thành công (đơn)"]);
+});
+
+test("dashboard flags fast depletion and aging lots with independent actions on mobile",async({page})=>{
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  const queries:URLSearchParams[]=[];
+  await page.route("**/api/v1/overview/stock-alerts?*",route=>{
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const stock={unit:"Cuốn",on_hand:8,held:2,available:6,oldest:null,days_old:null,unknown:0};
+    return route.fulfill({json:{start:"2026-11-12",end:"2026-12-11",items:[
+      {...stock,code:"BK1",name:"Sách bán nhanh",sold:30,days_left:6,reorder:query.get("coverage")==="7"?3:10},
+      {...stock,code:"BK2",name:"Sách tồn lâu",sold:0,days_left:null,reorder:0,oldest:"2026-09-01",days_old:102},
+      {...stock,code:"BK3",name:"Sách thiếu phiếu nhập",sold:0,days_left:null,reorder:0,unknown:8},
+    ]}});
+  });
+  await page.goto("/");
+  const panel=page.getByRole("region",{name:"Cảnh báo và gợi ý nhập hàng"});
+  await expect(panel).toContainText("Nhập thêm 10 cuốn");
+  await expect(panel).toContainText("Khoảng 6 ngày");
+  expect(Object.fromEntries(queries[0])).toEqual({history:"30",coverage:"14",reserve:"2",age:"90"});
+  await panel.getByLabel("Dự trữ").selectOption("7");
+  await expect(panel).toContainText("Nhập thêm 3 cuốn");
+  await panel.getByRole("button",{name:/Tồn lâu 1/}).click();
+  await expect(panel).toContainText("102 ngày");
+  await expect(panel).toContainText("Từ 01/09/2026");
+  await expect(panel).toContainText("Tạm ngừng nhập");
+  await panel.getByRole("button",{name:/Chưa rõ tuổi 1/}).click();
+  await expect(panel).toContainText("Đối chiếu phiếu nhập");
+  for (const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:800});
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }
+  await panel.getByRole("button",{name:/BK3/}).click();
+  await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("BK3");
 });

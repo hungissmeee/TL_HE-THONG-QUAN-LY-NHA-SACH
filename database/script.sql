@@ -2312,6 +2312,30 @@ END;
 GO
 GRANT EXECUTE ON dbo.sp_HoiVienTaiQuay TO rl_ThuNgan,rl_QuanLy;
 GO
+-- Chỉ gợi ý số của hồ sơ còn hoạt động. Tra chính xác trước khi gắn vào hóa đơn.
+CREATE OR ALTER PROCEDURE dbo.sp_GoiYSoDienThoaiTaiQuay
+    @DauSo VARCHAR(32)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @DauSo IS NULL OR DATALENGTH(@DauSo) NOT BETWEEN 5 AND 14
+        OR @DauSo COLLATE Latin1_General_100_BIN2 LIKE '%[^0-9]%'
+        THROW 51834, N'Cần ít nhất 5 chữ số đầu của số điện thoại.', 1;
+
+    DECLARE @QuocTe VARCHAR(17) = CASE WHEN LEFT(@DauSo,1)='0' THEN '+84'+SUBSTRING(@DauSo,2,13) END;
+    SELECT DISTINCT TOP (5) P.SDT
+    FROM dbo.KHACH_HANG K
+    CROSS APPLY (VALUES (CASE WHEN LEN(K.SDT)=12 AND LEFT(K.SDT,3)='+84'
+                              THEN '0'+RIGHT(K.SDT,9) ELSE K.SDT END)) P(SDT)
+    WHERE K.TRANGTHAI='HOAT_DONG' AND (K.TAO_TAI_QUAY=1 OR K.MATKHAU_HASH IS NOT NULL)
+      AND (K.SDT LIKE @DauSo+'%' OR K.SDT LIKE @QuocTe+'%')
+      AND P.SDT LIKE @DauSo+'%' AND LEN(P.SDT) BETWEEN 9 AND 15
+      AND P.SDT COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+    ORDER BY P.SDT;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_GoiYSoDienThoaiTaiQuay TO rl_ThuNgan,rl_QuanLy;
+GO
 -- END POS_MEMBER
 
 -- Ghép tồn hiện tại với các lô nhập còn hiệu lực, từ mới đến cũ (FIFO).
@@ -5545,8 +5569,8 @@ BEGIN
 
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 51301, N'Khoảng ngày thống kê không hợp lệ.', 1;
-    IF @NhomTheo NOT IN ('day', 'month', 'year')
-        THROW 51302, N'Kiểu nhóm thời gian phải là day, month hoặc year.', 1;
+    IF @NhomTheo NOT IN ('day', 'month', 'quarter', 'year')
+        THROW 51302, N'Kiểu nhóm thời gian phải là day, month, quarter hoặc year.', 1;
 
     ;WITH Sales AS (
         SELECT K.KY, SUM(SL) AS SL_BAN, SUM(TIEN_HANG - GIAM) AS DOANH_THU_BAN,
@@ -5555,6 +5579,7 @@ BEGIN
         FROM dbo.vw_ThuHoaDonTaiQuay
         CROSS APPLY (VALUES (CASE @NhomTheo
             WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAYLAP), MONTH(NGAYLAP), 1)
+            WHEN 'quarter' THEN DATEFROMPARTS(YEAR(NGAYLAP), (DATEPART(QUARTER, NGAYLAP) - 1) * 3 + 1, 1)
             WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAYLAP), 1, 1)
             ELSE CAST(NGAYLAP AS DATE) END)) K(KY)
         WHERE TRANGTHAI = 1 AND SL > 0 AND NGAYLAP >= @TuNgay AND NGAYLAP < DATEADD(DAY, 1, @DenNgay)
@@ -5564,6 +5589,7 @@ BEGIN
         SELECT
             CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), (DATEPART(QUARTER, PDT.NGAY_DOI_TRA) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
                 ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
             END AS KY,
@@ -5587,6 +5613,7 @@ BEGIN
           AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
         GROUP BY CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), (DATEPART(QUARTER, PDT.NGAY_DOI_TRA) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
                 ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
             END
@@ -5595,6 +5622,7 @@ BEGIN
         SELECT
             CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), (DATEPART(QUARTER, NGAY_DOI_TRA) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
                 ELSE CAST(NGAY_DOI_TRA AS DATE)
             END AS KY,
@@ -5604,6 +5632,7 @@ BEGIN
           AND NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
         GROUP BY CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), (DATEPART(QUARTER, NGAY_DOI_TRA) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
                 ELSE CAST(NGAY_DOI_TRA AS DATE)
             END
@@ -6019,8 +6048,8 @@ BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54002, N'Khoảng ngày báo cáo doanh số không hợp lệ.', 1;
-    IF @NhomTheo NOT IN ('day', 'month', 'year')
-        THROW 54003, N'Kiểu nhóm thời gian phải là day, month hoặc year.', 1;
+    IF @NhomTheo NOT IN ('day', 'month', 'quarter', 'year')
+        THROW 54003, N'Kiểu nhóm thời gian phải là day, month, quarter hoặc year.', 1;
 
     SELECT K.KY, SUM(T.BAN), SUM(T.TIEN_HANG), SUM(T.GIAM),
         SUM(T.TIEN_HANG - T.GIAM), SUM(T.HOAN), SUM(T.TIEN_HANG - T.GIAM - T.HOAN),
@@ -6028,6 +6057,7 @@ BEGIN
     FROM dbo.vw_ChungTuBanTaiQuay T
     CROSS APPLY (VALUES (CASE @NhomTheo
         WHEN 'month' THEN DATEFROMPARTS(YEAR(T.NGAY), MONTH(T.NGAY), 1)
+        WHEN 'quarter' THEN DATEFROMPARTS(YEAR(T.NGAY), (DATEPART(QUARTER, T.NGAY) - 1) * 3 + 1, 1)
         WHEN 'year' THEN DATEFROMPARTS(YEAR(T.NGAY), 1, 1)
         ELSE CAST(T.NGAY AS DATE) END)) K(KY)
     WHERE T.TRANGTHAI = 1 AND T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
@@ -6044,8 +6074,8 @@ BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54004, N'Khoảng ngày báo cáo dòng tiền không hợp lệ.', 1;
-    IF @NhomTheo NOT IN ('day', 'month', 'year')
-        THROW 54005, N'Kiểu nhóm thời gian phải là day, month hoặc year.', 1;
+    IF @NhomTheo NOT IN ('day', 'month', 'quarter', 'year')
+        THROW 54005, N'Kiểu nhóm thời gian phải là day, month, quarter hoặc year.', 1;
 
     ;WITH Receipts AS (
         SELECT K.KY, SUM(TIEN_HANG - GIAM) AS TIEN_THU,
@@ -6053,6 +6083,7 @@ BEGIN
         FROM dbo.vw_ThuHoaDonTaiQuay
         CROSS APPLY (VALUES (CASE @NhomTheo
             WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAYLAP), MONTH(NGAYLAP), 1)
+            WHEN 'quarter' THEN DATEFROMPARTS(YEAR(NGAYLAP), (DATEPART(QUARTER, NGAYLAP) - 1) * 3 + 1, 1)
             WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAYLAP), 1, 1)
             ELSE CAST(NGAYLAP AS DATE) END)) K(KY)
         WHERE TRANGTHAI = 1 AND NGAYLAP >= @TuNgay AND NGAYLAP < DATEADD(DAY, 1, @DenNgay)
@@ -6062,6 +6093,7 @@ BEGIN
         SELECT
             CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), MONTH(PN.NGAYNHAP), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), (DATEPART(QUARTER, PN.NGAYNHAP) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), 1, 1)
                 ELSE CAST(PN.NGAYNHAP AS DATE)
             END AS KY,
@@ -6073,6 +6105,7 @@ BEGIN
           AND PN.NGAYNHAP < DATEADD(DAY, 1, @DenNgay)
         GROUP BY CASE @NhomTheo
             WHEN 'month' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), MONTH(PN.NGAYNHAP), 1)
+            WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), (DATEPART(QUARTER, PN.NGAYNHAP) - 1) * 3 + 1, 1)
             WHEN 'year' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), 1, 1)
             ELSE CAST(PN.NGAYNHAP AS DATE)
         END
@@ -6081,6 +6114,7 @@ BEGIN
         SELECT
             CASE @NhomTheo
                 WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+                WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), (DATEPART(QUARTER, PDT.NGAY_DOI_TRA) - 1) * 3 + 1, 1)
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
                 ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
             END AS KY,
@@ -6090,6 +6124,7 @@ BEGIN
           AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
         GROUP BY CASE @NhomTheo
             WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+            WHEN 'quarter' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), (DATEPART(QUARTER, PDT.NGAY_DOI_TRA) - 1) * 3 + 1, 1)
             WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
             ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
         END
@@ -7012,6 +7047,65 @@ AS RETURN (
 );
 GO
 
+-- Tính chung cho báo cáo nhập hàng và cảnh báo trên trang Tổng quan.
+CREATE OR ALTER FUNCTION dbo.fn_KeHoachNhapHang(
+    @TuNgay DATE, @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT
+)
+RETURNS TABLE
+AS RETURN (
+    WITH BienDong AS (
+        SELECT C.MASP, CONVERT(BIGINT,C.SOLUONG) AS SL, CAST(H.NGAYLAP AS DATE) AS NGAY
+        FROM dbo.HOA_DON H JOIN dbo.CHI_TIET_HOA_DON C ON H.MAHD = C.MAHD
+        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), CAST(P.NGAY_DOI_TRA AS DATE) AS NGAY
+        FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
+        WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, C.SOLUONG, CAST(DATEADD(HOUR,7,D.GIAO_UTC) AS DATE) AS NGAY
+        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
+        WHERE D.GIAO_UTC >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND D.GIAO_UTC < DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+        UNION ALL
+        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), CAST(DATEADD(HOUR,7,B.NGAY_KIEM) AS DATE) AS NGAY
+        FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH
+        WHERE B.NGAY_KIEM>=DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND B.NGAY_KIEM<DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+    ), Ban AS (
+        SELECT MASP, SUM(SL) AS SL, MIN(NGAY) AS DAU_KY_BAN,
+               SUM(CASE WHEN NGAY >= DATEADD(DAY,-2,@NgayChot) THEN SL ELSE 0 END) AS SL3,
+               SUM(CASE WHEN NGAY >= DATEADD(DAY,-6,@NgayChot) THEN SL ELSE 0 END) AS SL7
+        FROM BienDong GROUP BY MASP
+    ), Nhap AS (
+        SELECT C.MASP, MIN(CONVERT(DATE,P.NGAYNHAP)) AS DAU_KY_NHAP,
+               SUM(CONVERT(BIGINT,C.SOLUONG)) AS TONG_NHAP
+        FROM dbo.CHI_TIET_PHIEU_NHAP C JOIN dbo.PHIEU_NHAP P ON P.MAPN=C.MAPN
+        WHERE P.TRANGTHAI=1 AND P.NGAYNHAP < DATEADD(DAY,1,@NgayChot)
+        GROUP BY C.MASP
+    )
+    SELECT S.MASP, S.TENSP, S.DVT, S.BARCODE, S.GIANHAP, S.SLTON, COALESCE(H.GIU,0) AS GIU,
+           K.KHA_DUNG, COALESCE(B.SL,0) AS BAN_RONG, M.MUC_TIEU, M.MUC_TIEU-K.KHA_DUNG AS CAN_NHAP,
+           R.SL AS BAN_DU_BAO, R.NGAY AS KY_DU_BAO
+    FROM dbo.SAN_PHAM S
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = S.MASP
+    LEFT JOIN Ban B ON B.MASP = S.MASP
+    LEFT JOIN Nhap N ON N.MASP = S.MASP
+    CROSS APPLY (VALUES (S.SLTON - COALESCE(H.GIU,0))) K(KHA_DUNG)
+    CROSS APPLY (
+        SELECT TOP (1) V.SL, V.NGAY
+        FROM (VALUES (COALESCE(B.SL,0),@SoNgay),(B.SL7,7),(B.SL3,3),
+              -- Chỉ rút ngắn lịch sử cho hàng mới khi phiếu nhập giải thích được tồn và bán.
+              (B.SL, CASE WHEN N.DAU_KY_NHAP <= B.DAU_KY_BAN AND N.TONG_NHAP >= S.SLTON+B.SL
+                          THEN DATEDIFF(DAY,N.DAU_KY_NHAP,@NgayChot)+1 END)) V(SL,NGAY)
+        WHERE V.NGAY <= @SoNgay
+        ORDER BY CAST(V.SL AS DECIMAL(25,6)) / V.NGAY DESC, V.NGAY DESC
+    ) R
+    CROSS APPLY (VALUES (@DuPhong + CASE WHEN R.SL > 0
+        THEN (R.SL * @NgayDuTru + R.NGAY - 1) / R.NGAY ELSE 0 END)) M(MUC_TIEU)
+    WHERE S.IS_DELETED = 0
+);
+GO
+
 -- Một dòng mỗi mặt hàng cần bổ sung. Dùng các ngày trọn vẹn trước hôm nay.
 CREATE OR ALTER PROCEDURE dbo.sp_DeXuatNhapHang
     @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT, @TuKhoa NVARCHAR(100) = NULL
@@ -7023,42 +7117,37 @@ BEGIN
         THROW 54026, N'Tham số dự trữ không hợp lệ.', 1;
     DECLARE @TuNgay DATE = DATEADD(DAY, 1 - @SoNgay, @NgayChot);
 
-    ;WITH BienDong AS (
-        SELECT C.MASP, CONVERT(BIGINT,C.SOLUONG) AS SL
-        FROM dbo.HOA_DON H JOIN dbo.CHI_TIET_HOA_DON C ON H.MAHD = C.MAHD
-        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY,1,@NgayChot)
-        UNION ALL
-        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG)
-        FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
-        WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
-        UNION ALL
-        SELECT C.MASP, C.SOLUONG
-        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
-        WHERE D.GIAO_UTC >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
-          AND D.GIAO_UTC < DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
-        UNION ALL
-        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG)
-        FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH
-        WHERE B.NGAY_KIEM>=DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
-          AND B.NGAY_KIEM<DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
-    ), Ban AS (
-        SELECT MASP, SUM(SL) AS SL FROM BienDong GROUP BY MASP
-    )
-    SELECT S.MASP, S.TENSP, S.DVT, N.SL, CAST(N.SL * S.GIANHAP AS DECIMAL(28,2)),
-           S.SLTON, COALESCE(H.GIU,0), K.KHA_DUNG, COALESCE(B.SL,0), M.MUC_TIEU, S.GIANHAP,
-           CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết khả dụng'
-                WHEN COALESCE(B.SL,0) <= 0 THEN N'Dưới mức dự phòng' ELSE N'Thiếu theo sức bán' END
-    FROM dbo.SAN_PHAM S
-    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = S.MASP
-    LEFT JOIN Ban B ON B.MASP = S.MASP
-    CROSS APPLY (VALUES (S.SLTON - COALESCE(H.GIU,0))) K(KHA_DUNG)
-    CROSS APPLY (VALUES (@DuPhong + CASE WHEN B.SL > 0
-        THEN (B.SL * @NgayDuTru + @SoNgay - 1) / @SoNgay ELSE 0 END)) M(MUC_TIEU)
-    CROSS APPLY (VALUES (M.MUC_TIEU - K.KHA_DUNG)) N(SL)
-    WHERE S.IS_DELETED = 0 AND N.SL > 0 AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,S.MASP)>0
+    SELECT S.MASP, S.TENSP, S.DVT, S.CAN_NHAP, CAST(S.CAN_NHAP * S.GIANHAP AS DECIMAL(28,2)),
+           S.SLTON, S.GIU, S.KHA_DUNG, S.BAN_RONG, S.MUC_TIEU, S.GIANHAP,
+           CASE WHEN S.KHA_DUNG <= 0 THEN N'Hết khả dụng'
+                WHEN S.BAN_DU_BAO <= 0 THEN N'Dưới mức dự phòng' ELSE N'Thiếu theo sức bán' END
+    FROM dbo.fn_KeHoachNhapHang(@TuNgay,@NgayChot,@SoNgay,@NgayDuTru,@DuPhong) S
+    WHERE S.CAN_NHAP > 0 AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,S.MASP)>0
         OR CHARINDEX(@TuKhoa,S.TENSP)>0 OR CHARINDEX(@TuKhoa,S.BARCODE)>0)
-    ORDER BY CASE WHEN K.KHA_DUNG <= 0 THEN 0 ELSE 1 END, N.SL DESC, S.MASP;
+    ORDER BY CASE WHEN S.KHA_DUNG <= 0 THEN 0 ELSE 1 END, S.CAN_NHAP DESC, S.MASP;
 END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_CanhBaoTonKho
+    @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT, @TuoiTon INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @NgayChot IS NULL OR @SoNgay NOT BETWEEN 1 AND 365 OR @NgayDuTru NOT BETWEEN 1 AND 365
+       OR @DuPhong NOT BETWEEN 0 AND 100000 OR @TuoiTon NOT BETWEEN 1 AND 3650
+        THROW 54031, N'Tham số cảnh báo tồn kho không hợp lệ.', 1;
+    DECLARE @TuNgay DATE = DATEADD(DAY, 1 - @SoNgay, @NgayChot);
+    DECLARE @HomNay DATE = DATEADD(DAY, 1, @NgayChot);
+
+    SELECT S.MASP, S.TENSP, S.DVT, S.SLTON, S.GIU, S.KHA_DUNG, S.BAN_RONG, S.CAN_NHAP,
+           T.CU_NHAT, COALESCE(T.CHUA_RO,0), S.BAN_DU_BAO, S.KY_DU_BAO
+    FROM dbo.fn_KeHoachNhapHang(@TuNgay,@NgayChot,@SoNgay,@NgayDuTru,@DuPhong) S
+    LEFT JOIN dbo.vw_TuoiTonKho T ON T.MASP=S.MASP
+    WHERE (S.BAN_DU_BAO>0 AND S.CAN_NHAP>0)
+       OR T.CU_NHAT<=DATEADD(DAY,-@TuoiTon,@HomNay) OR T.CHUA_RO>0;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_CanhBaoTonKho TO rl_QuanLy, rl_KeToan;
 GO
 
 -- Một dòng mỗi đơn để không nhân doanh số theo số mặt hàng hoặc theo số vận đơn.
@@ -7076,7 +7165,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoLoiNhuanThucTe
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day','month','year')
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day','month','quarter','year')
         THROW 54027, N'Kỳ báo cáo lợi nhuận không hợp lệ.', 1;
     ;WITH ChungTu AS (
         SELECT T.NGAY, N'Tại quầy' AS KENH, T.TIEN_HANG, T.GIAM, T.HOAN,
@@ -7119,6 +7208,7 @@ BEGIN
         FROM ChungTu T
         CROSS APPLY (VALUES (CASE @NhomTheo
             WHEN 'month' THEN DATEFROMPARTS(YEAR(T.NGAY),MONTH(T.NGAY),1)
+            WHEN 'quarter' THEN DATEFROMPARTS(YEAR(T.NGAY), (DATEPART(QUARTER, T.NGAY) - 1) * 3 + 1, 1)
             WHEN 'year' THEN DATEFROMPARTS(YEAR(T.NGAY),1,1)
             ELSE CAST(T.NGAY AS DATE) END)) K(KY)
         GROUP BY K.KY,T.KENH
@@ -7202,7 +7292,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanTheoKenh
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day', 'month', 'year')
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day', 'month', 'quarter', 'year')
         THROW 54021, N'Kỳ báo cáo theo kênh không hợp lệ.', 1;
 
     ;WITH Sales AS (
@@ -7224,6 +7314,7 @@ BEGIN
     FROM Sales S
     CROSS APPLY (VALUES (CASE @NhomTheo
         WHEN 'month' THEN DATEFROMPARTS(YEAR(S.NGAY), MONTH(S.NGAY), 1)
+        WHEN 'quarter' THEN DATEFROMPARTS(YEAR(S.NGAY), (DATEPART(QUARTER, S.NGAY) - 1) * 3 + 1, 1)
         WHEN 'year' THEN DATEFROMPARTS(YEAR(S.NGAY), 1, 1)
         ELSE CAST(S.NGAY AS DATE) END)) K(KY)
     GROUP BY K.KY, S.KENH ORDER BY K.KY, S.KENH;
@@ -7251,12 +7342,16 @@ END;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoHangBanChay
-    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL,
+    @Nguong INT = 5, @TrangThai VARCHAR(10) = 'all'
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54023, N'Kỳ báo cáo hàng bán chạy không hợp lệ.', 1;
+
+    IF @Nguong IS NULL OR @Nguong NOT BETWEEN 1 AND 100000 OR @TrangThai NOT IN ('all','low','out')
+        THROW 54014, N'Bộ lọc tồn kho không hợp lệ.', 1;
 
     ;WITH Lines AS (
         SELECT CT.MASP, CONVERT(BIGINT, CT.SOLUONG) AS QUAY, 0 AS SHOP,
@@ -7270,14 +7365,22 @@ BEGIN
         JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
         WHERE D.GIAO_UTC >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
           AND D.GIAO_UTC < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
+    ), Sold AS (
+        SELECT MASP, SUM(QUAY) AS QUAY, SUM(SHOP) AS SHOP, SUM(QUAY + SHOP) AS SL,
+               SUM(TIEN_QUAY) AS TIEN_QUAY, SUM(TIEN_SHOP) AS TIEN_SHOP, SUM(TIEN_QUAY + TIEN_SHOP) AS TONG
+        FROM Lines GROUP BY MASP
     )
-    SELECT S.MASP, S.TENSP, S.DVT, SUM(L.QUAY), SUM(L.SHOP), SUM(L.QUAY + L.SHOP),
-           SUM(L.TIEN_QUAY), SUM(L.TIEN_SHOP), SUM(L.TIEN_QUAY + L.TIEN_SHOP)
-    FROM Lines L JOIN dbo.SAN_PHAM S ON S.MASP = L.MASP
-    WHERE @TuKhoa IS NULL OR S.MASP LIKE N'%' + @TuKhoa + N'%' OR S.TENSP LIKE N'%' + @TuKhoa + N'%'
-       OR S.BARCODE LIKE N'%' + @TuKhoa + N'%'
-    GROUP BY S.MASP, S.TENSP, S.DVT
-    ORDER BY SUM(L.QUAY + L.SHOP) DESC, SUM(L.TIEN_QUAY + L.TIEN_SHOP) DESC, S.MASP;
+    SELECT S.MASP, S.TENSP, S.DVT, L.QUAY, L.SHOP, L.SL, L.TIEN_QUAY, L.TIEN_SHOP, L.TONG,
+           K.KHA_DUNG, CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết hàng'
+               WHEN K.KHA_DUNG <= @Nguong THEN N'Sắp hết' ELSE N'Còn hàng' END
+    FROM Sold L JOIN dbo.SAN_PHAM S ON S.MASP = L.MASP
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = S.MASP
+    CROSS APPLY (VALUES (S.SLTON - COALESCE(H.GIU, 0))) K(KHA_DUNG)
+    WHERE (@TuKhoa IS NULL OR S.MASP LIKE N'%' + @TuKhoa + N'%' OR S.TENSP LIKE N'%' + @TuKhoa + N'%'
+           OR S.BARCODE LIKE N'%' + @TuKhoa + N'%')
+      AND (@TrangThai = 'all' OR (@TrangThai = 'out' AND K.KHA_DUNG <= 0)
+           OR (@TrangThai = 'low' AND K.KHA_DUNG BETWEEN 1 AND @Nguong))
+    ORDER BY L.SL DESC, L.TONG DESC, S.MASP;
 END;
 GO
 

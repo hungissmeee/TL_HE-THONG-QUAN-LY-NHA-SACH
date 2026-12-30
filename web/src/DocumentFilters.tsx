@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
-import { dateRange, useVietnamToday } from "./vietnamDates";
+import { quarters, dateRange, useVietnamToday } from "./vietnamDates";
 
 type Page = "invoices" | "imports" | "stock-issues" | "returns";
 type Dates = {
@@ -24,6 +24,8 @@ export function DocumentDateFields({ dates, className }: { dates: Dates; classNa
         <option value="this_week">Tuần này</option>
         <option value="this_month">Tháng này</option>
         <option value="last_month">Tháng trước</option>
+        <option value="this_quarter">Quý này</option><option value="last_quarter">Quý trước</option>
+        {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
         <option value="this_year">Năm nay</option>
         <option value="all">Toàn bộ</option>
       </select>
