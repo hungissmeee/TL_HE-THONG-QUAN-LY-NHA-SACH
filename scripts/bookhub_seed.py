@@ -108,18 +108,97 @@ def demo_sql(password: str) -> str:
     )
 
 
+# Number of rows after file 02 on a new installation, then Table 5.5 in the report.
+REPORT_COUNTS = {
+    "CA_LAM_VIEC": (120, 122),
+    "CHUONG_TRINH_KM": (3, 10),
+    "NHA_CUNG_CAP": (5, 10),
+    "NHA_XUAT_BAN": (2, 10),
+    "NHAN_VIEN": (1, 10),
+    "SAN_PHAM": (500, 552),
+    "CHI_TIET_VOUCHER": (0, 13),
+    "TAC_GIA": (89, 91),
+    "THE_LOAI": (34, 34),
+    "THUONG_HIEU": (4, 10),
+    "DANH_MUC_SACH": (10, 10),
+    "SACH": (470, 510),
+    "SAN_PHAM_KHAC": (30, 42),
+    "THUOC_TG": (555, 595),
+    "THUOC_TL": (470, 510),
+    "THUOC_DMS": (470, 511),
+    "LAMCA": (120, 123),
+    "KHACH_HANG": (150, 163),
+    "LICH_SU_GOP_KHACH": (0, 10),
+    "HOA_DON": (600, 633),
+    "CHI_TIET_HOA_DON": (1500, 1573),
+    "PHIEU_NHAP": (25, 32),
+    "CHI_TIET_PHIEU_NHAP": (500, 547),
+    "PHIEU_XUAT": (0, 10),
+    "CHI_TIET_PHIEU_XUAT": (0, 10),
+    "PHIEU_DOI_TRA": (30, 31),
+    "CHI_TIET_DOI_TRA": (30, 31),
+    "ANH_SAN_PHAM": (0, 543),
+    "TINH_THANH": (1, 34),
+    "PHUONG_XA": (1, 3321),
+    "DIA_CHI_KHACH_HANG": (150, 154),
+    "GIO_HANG": (75, 102),
+    "CHI_TIET_GIO_HANG": (225, 238),
+    "DON_HANG_ONLINE": (300, 337),
+    "CHI_TIET_DON_HANG_ONLINE": (600, 644),
+    "LICH_SU_DON_HANG": (1500, 1678),
+    "YEU_CAU_HUY_DON": (0, 10),
+    "YEU_CAU_TRA_HANG_ONLINE": (0, 20),
+    "CHI_TIET_TRA_HANG_ONLINE": (0, 20),
+    "TIN_NHAN_HO_TRO": (0, 43),
+    "GIU_HANG_DON_HANG": (600, 644),
+    "GIAO_DICH_THANH_TOAN": (300, 347),
+    "CHI_TIET_VNPAY_QUAY": (0, 10),
+    "VAN_DON": (240, 265),
+    "LICH_SU_VAN_DON": (975, 1021),
+    "GHN_DON_HANG": (0, 12),
+    "GHN_VAN_DON": (0, 10),
+    "GHN_TRA_HANG": (0, 10),
+    "GUI_TRA_HANG_ONLINE": (0, 10),
+    "BIEN_BAN_TRA_ONLINE": (0, 19),
+    "CHI_TIET_KIEM_TRA_ONLINE": (0, 19),
+    "HOAN_TIEN_ONLINE": (0, 19),
+    "BOOKHUB_WEB_SESSION": (0, 10),
+    "BOOKHUB_CUSTOMER_AUTH_TOKEN": (0, 10),
+    "BOOKHUB_STOREFRONT_SESSION": (0, 15),
+    "BINH_CHON_SACH": (0, 10),
+    "CAP_BINH_CHON": (0, 36),
+    "PHIEU_BINH_CHON": (0, 31),
+    "VONG_BINH_CHON": (0, 15),
+    "NHOM_SAN_PHAM": (0, 21),
+    "THANH_VIEN_NHOM": (0, 406),
+    "NHAN_SAN_PHAM_SHOP": (0, 10),
+}
+
+
+def report_sql() -> str:
+    """Extend a staging demo, validating both the input and the final database."""
+    # Table names are fixed source constants, never user input.
+    counts = "\n    UNION ALL ".join(
+        f"SELECT '{name}', {before}, {after}, COUNT_BIG(*) FROM dbo.{name} WITH (HOLDLOCK)"
+        for name, (before, after) in REPORT_COUNTS.items()
+    )
+    return render("report.sql.in", BEFORE=counts, AFTER=counts)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Thư mục xuất bên ngoài Git")
-    parser.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
+    parser.add_argument("--demo", action="store_true", help="Tạo thêm dữ liệu thử nghiệm và bộ mẫu báo cáo")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("Chọn thư mục ngoài dự án để tránh đưa tài khoản mẫu lên Git.")
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "01_BookHub_DanhMuc_CaiMoi.sql").write_text(catalog_sql(), encoding="utf-8-sig")
     if args.demo:
+        report = report_sql()
         sql = demo_sql(getpass("Mật khẩu tài khoản thử nghiệm: "))
         (args.output / "02_BookHub_ThuNghiem_CaiMoi.sql").write_text(sql, encoding="utf-8-sig")
+        (args.output / "03_BookHub_BaoCao.sql").write_text(report, encoding="utf-8-sig")
 
 
 if __name__ == "__main__":

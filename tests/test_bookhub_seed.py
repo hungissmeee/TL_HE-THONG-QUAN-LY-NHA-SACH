@@ -43,6 +43,12 @@ class BookHubSeedTests(unittest.TestCase):
             render.assert_called_once_with("demo")
             demo = output / "02_BookHub_ThuNghiem_CaiMoi.sql"
             self.assertEqual(demo.read_text(encoding="utf-8-sig"), "-- sample")
+            report = (output / "03_BookHub_BaoCao.sql").read_text(encoding="utf-8-sig")
+            self.assertEqual(report, bookhub_seed.report_sql())
+            self.assertNotIn("/*BEFORE*/", report)
+            self.assertNotIn("/*AFTER*/", report)
+            self.assertEqual(len(bookhub_seed.REPORT_COUNTS), 62)
+            self.assertEqual(sum(b for a, b in bookhub_seed.REPORT_COUNTS.values()), 16297)
 
     def test_bundled_catalog_has_measurements_for_each_sale_unit(self):
         rows = bookhub_seed.read_catalog()
