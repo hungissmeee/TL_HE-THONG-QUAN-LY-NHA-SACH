@@ -36,7 +36,7 @@ Tiêu đề và nhãn trục thay đổi theo số liệu và cách nhóm đang 
 
 Chọn **Quý 1–4** để xem trọn quý của năm hiện tại theo giờ Việt Nam. Các bộ lọc này có trên báo cáo theo khoảng ngày, chứng từ, lịch sử ca, biểu đồ doanh thu và xếp hạng bán chạy. Chọn **Quý này** để xem từ đầu quý đến hôm nay hoặc **Quý trước** để xem trọn quý liền trước. Muốn so sánh nhiều quý, chọn **Năm nay** hoặc khoảng ngày rồi chọn **Tổng hợp → Theo quý**. Bán hàng theo thời gian, doanh thu theo thời gian, thu chi, doanh số theo kênh và lợi nhuận thực tế đều hỗ trợ. Quý bắt đầu vào tháng 1, 4, 7 hoặc 10. Bảng, biểu đồ và Excel chỉ cộng giao dịch trong khoảng đã chọn, kể cả khi lọc từ giữa quý.
 
-- Báo cáo cuối ngày và chi tiết chứng từ tại quầy trong một ngày hiển thị theo giờ. **7 ngày qua** luôn có đủ bảy mốc ngày khi có kết quả. **Năm nay** hiển thị theo tháng đến tháng hiện tại. **Toàn bộ** bắt đầu ở năm có dữ liệu đầu tiên.
+- Báo cáo cuối ngày và chi tiết chứng từ hai kênh trong một ngày hiển thị theo giờ. **7 ngày qua** luôn có đủ bảy mốc ngày khi có kết quả. **Năm nay** hiển thị theo tháng đến tháng hiện tại. **Toàn bộ** bắt đầu ở năm có dữ liệu đầu tiên.
 - Tự chọn ngày sẽ đặt lại **Tổng hợp** về **Tự động**. Khoảng đến 90 ngày chia theo ngày, khoảng dài hơn chia theo tháng, trên 1.098 ngày chia theo năm. Với mẫu hỗ trợ tổng hợp, có thể chọn lại ngày, tháng, quý hoặc năm. Để biểu đồ vẫn bao quát cả kỳ, trục ngày trên 366 ngày chuyển sang tháng và trục tháng trên 30 năm chuyển sang năm. Bảng và Excel giữ mức tổng hợp đã chọn.
 - Mốc trống hiện **Không có dữ liệu**. Đường biểu diễn ngắt tại mốc trống. Nhận xét so sánh hai kỳ có dữ liệu gần nhất, dùng chênh lệch tuyệt đối nếu kỳ trước bằng 0 hoặc âm.
 
@@ -48,13 +48,13 @@ Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tha
 
 | Nhu cầu | Chọn mẫu | Kỳ và cách tính |
 | --- | --- | --- |
-| Chốt ngày tại quầy | Báo cáo cuối ngày | Chỉ hôm nay theo giờ Việt Nam. Mỗi hóa đơn và phiếu đổi trả là một dòng. Hóa đơn hủy vẫn có thể tra cứu và được loại khỏi tổng. |
+| Chốt ngày hai kênh | Báo cáo cuối ngày | Chỉ hôm nay theo giờ Việt Nam. Mỗi hóa đơn, đơn Shop giao thành công và chứng từ hoàn là một dòng. Hóa đơn hủy vẫn có thể tra cứu và được loại khỏi tổng. |
 | Tra cứu ngày cũ | Chi tiết theo chứng từ | Chọn một ngày hoặc khoảng ngày. Tìm mã hóa đơn để xem cả phiếu trả liên quan phát sinh trong kỳ. |
 | Chốt ca | Báo cáo cuối ca | Các ca đã chốt và kết thúc hôm nay, kể cả ca mở tối qua. Tiền cuối ca bằng 0 vẫn là đã chốt. |
 | Tra cứu ca | Lịch sử ca làm việc | Theo ngày mở ca, gồm cả ca chưa chốt. Toàn bộ hóa đơn gắn với ca được cộng, kể cả sau nửa đêm. |
 | Kiểm tra [phiếu xuất](COUNTER.md#phiếu-xuất) | Thẻ kho và biến động kho | Ghi lần xuất theo giá vốn khi lập và lần hoàn theo ngày hủy phiếu. Không tính vào doanh thu hoặc số bán. |
 | Xem lượng có thể bán | Tồn kho hiện tại | Ảnh chụp tại thời điểm truy vấn. Lượng khả dụng bằng tồn thực tế trừ lượng giữ còn hiệu lực cho đơn Shop và giao dịch VNPAY tại quầy. Hết hàng nếu khả dụng không dương. Sắp hết nếu khả dụng dương và không vượt ngưỡng. |
-| Xem thu chi | Thu chi theo chứng từ | Thu bán tại quầy trừ trị giá nhập và tiền hoàn tại quầy theo ngày chứng từ. Đây là số liệu theo chứng từ, chưa bao gồm thu chi ngoài hệ thống. |
+| Xem thu chi | Thu chi theo chứng từ | Thu bán tại quầy và tiền hàng Shop đã thu theo ngày giao, trừ trị giá nhập và tiền hoàn hai kênh. Loại COD chờ đối soát. Đây là số liệu theo chứng từ, chưa bao gồm thu chi ngoài hệ thống. |
 
 Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày và cuối ca, máy chủ xác định ngày hiện tại theo UTC+7. API xem và xuất từ chối kỳ khác. Các bộ lọc nhanh như **Tháng này** tính lại theo ngày Việt Nam khi mở lại trang. Dữ liệu thời gian tại quầy sử dụng giờ địa phương của SQL Server. Máy chủ ghi nhận giao dịch tại quầy cần chạy theo giờ Việt Nam. Các mốc trực tuyến được lưu UTC và chuyển sang giờ Việt Nam khi lập báo cáo.
 
@@ -63,6 +63,16 @@ Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày 
 Vào **Báo cáo doanh thu → Đối soát VNPAY tại quầy**. Chọn ngày tạo yêu cầu theo giờ Việt Nam, tìm theo mã giao dịch, mã hóa đơn, tham chiếu `POS…` hoặc trạng thái. Cột **Cần đối soát** gồm tiền đã thu thiếu hóa đơn hợp lệ, kể cả hóa đơn đã hủy. Số tiền VNPAY đã thu tính trước phí và hoàn tiền qua ngân hàng. Dữ liệu Shop cùng nằm trong bảng thanh toán và được loại khỏi báo cáo này.
 
 Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân viên, doanh thu theo kỳ và ca, thu chi, cuối ca và lịch sử ca tách riêng tiền mặt với chuyển khoản. Các khoản thu tính sau giảm giá, trước hoàn tiền. Chuyển khoản đã gồm VNPAY. Tiền thừa được loại khỏi tiền mặt. Phiếu trả chưa ghi cách hoàn tiền nên tiền hoàn được trình bày riêng.
+
+## Tổng hợp hai kênh
+
+Cuối ngày, chi tiết chứng từ, bán hàng theo thời gian, nhân viên, sản phẩm, khuyến mãi và doanh thu theo kỳ đều gồm quầy và Shop. Quầy theo giờ lập hóa đơn hợp lệ. Shop theo giờ giao thành công tại Việt Nam. Ví dụ, đơn đặt ngày 31/12 và giao ngày 01/01 vào doanh số quý 1 năm sau. Không cộng lại báo cáo Shop vào tổng này.
+
+- Số đơn bằng số hóa đơn hợp lệ cộng số đơn Shop giao thành công. Mỗi chứng từ bán chỉ tính một lần dù có nhiều dòng hàng. Doanh số bằng tiền hàng trừ giảm giá, loại phí giao. COD chưa đối soát vẫn có doanh số. Tiền mặt và chuyển khoản là hai cột thu riêng của quầy.
+- Doanh số sau hoàn trừ tiền hàng theo ngày lập phiếu tại quầy hoặc ngày hoàn tiền trên Shop. Lợi nhuận còn trừ giá vốn đã điều chỉnh và hàng hỏng. Thiếu giá vốn thì để trống giá vốn và lợi nhuận của kỳ bị thiếu và tổng cộng.
+- Thu chi chỉ ghi nhận tiền hàng Shop đã thu theo trạng thái hiện tại vào ngày giao. Chênh lệch thu chi bằng tổng thu hai kênh trừ chi nhập và hoàn tiền hàng.
+- Chi tiết đổi trả gồm phiếu quầy và biên bản kiểm nhận Shop. Tiền hoàn của các biên bản tính đến hết kỳ. Báo cáo yêu cầu trả hàng Shop theo dõi cả yêu cầu chưa kiểm nhận.
+- Các mẫu theo ca và đối soát VNPAY tại quầy giữ phạm vi quầy. Mẫu có nhãn Shop hoặc theo kênh giữ phạm vi riêng. Ngày xuất và nhập lại trên thẻ kho là ngày biến động vật lý.
 
 ## Shop và tại quầy
 
@@ -113,9 +123,9 @@ Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem the
 
 ## Đọc và xuất số liệu
 
-- Báo cáo theo nhân viên quy tiền hoàn về nhân viên bán trên hóa đơn gốc. Báo cáo theo ca dùng phân công của người xử lý lúc lập phiếu. Thiếu phân công thì xem mục **Chưa xác định** trong doanh thu theo ca.
-- Báo cáo theo sản phẩm có số hóa đơn riêng từng mặt hàng. Một hóa đơn nhiều mặt hàng chỉ được tính một lần trong báo cáo theo thời gian.
-- Hiệu quả khuyến mãi tính hoàn lũy kế của các hóa đơn trong kỳ đến hết ngày cuối kỳ. Báo cáo doanh thu tại quầy tính tiền hoàn theo ngày phát sinh.
+- Báo cáo theo nhân viên quy tiền hoàn quầy về người bán trên hóa đơn gốc và gom giao dịch trực tuyến vào dòng Shop. Báo cáo theo ca dùng phân công của người xử lý lúc lập phiếu. Thiếu phân công thì xem mục **Chưa xác định** trong doanh thu theo ca.
+- Báo cáo theo sản phẩm có số đơn riêng từng mặt hàng. Một đơn nhiều mặt hàng chỉ được tính một lần trong báo cáo theo thời gian.
+- Hiệu quả khuyến mãi tính hoàn lũy kế của đơn hai kênh trong kỳ đến hết ngày cuối kỳ. Báo cáo doanh thu tính tiền hoàn theo ngày phát sinh.
 - Tồn đầu kỳ được suy ngược từ tồn thực tế và biến động đã ghi nhận từ đầu kỳ đến hiện tại. Hàng trả nguyên vẹn ghi nhập, hàng xuất đổi ghi xuất. Giá trị tồn có dấu * dùng giá nhập hiện tại. Thiếu chứng từ hoặc sửa tồn trực tiếp có thể ảnh hưởng số dư lịch sử.
 - Bảng hiển thị tối đa 100 dòng mỗi trang. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
 

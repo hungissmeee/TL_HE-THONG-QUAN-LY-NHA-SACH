@@ -114,6 +114,8 @@ const explanations: Record<string,string> = {
   "Doanh số sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
   "Doanh thu sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
   "Doanh số sau giảm":"Tiền hàng sau khi trừ giảm giá.",
+  "Thu tiền mặt tại quầy":"Chỉ tính tiền mặt sau khi trả lại tiền thừa tại quầy, trước hoàn tiền.",
+  "Thu chuyển khoản tại quầy":"Chuyển khoản tại quầy gồm VNPAY tại quầy, không gồm thanh toán Shop.",
   "Thu tiền mặt":"Tiền mặt nhận từ khách sau khi trả lại tiền thừa, chưa trừ tiền hoàn.",
   "Thu chuyển khoản":"Bao gồm cả VNPAY, chưa trừ tiền hoàn.",
   "Lợi nhuận":"Doanh thu trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng.",

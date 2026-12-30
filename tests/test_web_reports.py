@@ -177,7 +177,7 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["key"], "daily_sales")
-        self.assertEqual(body["headers"][12:], ["Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt", "Thu chuyển khoản"])
+        self.assertEqual(body["headers"][12:], ["Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt tại quầy", "Thu chuyển khoản tại quầy"])
         self.assertEqual(body["rows"][0][13], "001234")
         self.assertEqual((body["totals"]["14"], body["totals"]["15"]), (0, 200))
         self.assertEqual(len(body["rows"]), 2)
@@ -262,6 +262,17 @@ class ReportsApiTests(unittest.TestCase):
                                 self.assertEqual(response.json()["rows"][0][-1], "Giảm 20%")
             for query in ("members?tier=5", "aging?years=3", "flash?keyword=NEW"):
                 self.assertEqual(self._get_as(self.manager, "/api/v1/reports/" + query).status_code, 422)
+
+    def test_combined_sales_and_missing_cost_in_workbook(self):
+        day = date(2027,1,1)
+        sales = _payload("sales_time", REPORTS["sales_time"], [(day,2,300,10,290,100,190,100,0)], "day")
+        self.assertEqual(sales["totals"][6],190)
+        with ZipFile(_build_workbook("sales_time",sales)) as archive:
+            self.assertIn("ngày giao thành công", archive.read("xl/sharedStrings.xml").decode())
+            self.assertRegex(archive.read("xl/worksheets/sheet1.xml").decode(),r'<c r="G6"[^>]*><v>190</v>')
+        revenue = _payload("revenue", REPORTS["revenue"], [(day,2,190,None,0,0,None,0,0)], "day")
+        self.assertIsNone(revenue["totals"][3])
+        self.assertIsNone(revenue["totals"][6])
 
     def test_partial_costs_do_not_create_false_profit_in_table_or_excel(self):
         data = _payload("actual_profit", REPORTS["actual_profit"], [

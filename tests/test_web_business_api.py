@@ -349,6 +349,21 @@ class BusinessRouteContractTests(unittest.TestCase):
         self.assertEqual(result["promotions"][0]["discount_rate"], Decimal("10"))
         self.assertEqual(result["promotions"][0]["minimum_subtotal"], 200)
 
+    def test_paper_code_is_not_listed_and_works_without_membership(self):
+        service = FakeInvoiceService()
+        service.list_active_promotions = lambda: [("PHIEU-ABC", "Phiếu giấy", Decimal("10"), 200)]
+        with patch.object(invoices, "_service", return_value=service):
+            ctx = self.invoice_context()
+            self.assertEqual(invoices.invoice_lookups(ctx)["promotions"], [])
+            result = invoices.paper_voucher(invoices.PaperVoucher(code="PHIEU-ABC"), invoices.Response(), ctx)
+            self.assertEqual(result["discount_rate"], Decimal("10"))
+            with self.assertRaises(HTTPException) as missing:
+                invoices.paper_voucher(invoices.PaperVoucher(code="PHIEU-OTHER"), invoices.Response(), ctx)
+            self.assertEqual(missing.exception.status_code, 404)
+            invoices.create_invoice(InvoiceCreate(cash="250", promotion_code="PHIEU-ABC",
+                                    items=[{"product_code":"SP001","quantity":2}]), ctx)
+            self.assertIsNone(service.created[0]["customer_code"])
+
     def test_invoice_rejects_below_minimum_even_if_customer_pays_more(self):
         service = FakeInvoiceService()
         payload = InvoiceCreate(cash="250", promotion_code="KM01", items=[{"product_code": "SP001", "quantity": 1}])

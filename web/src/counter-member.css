@@ -26,6 +26,10 @@
   font:inherit;font-weight:550;color:var(--text);background:var(--surface);
   text-align:left;padding:9px 12px;border:0;min-height:38px
 }
+.member-suggestions button span {font-weight:400;overflow-wrap:anywhere}
+.counter-promotion .voucher-scan {justify-self:start;text-align:left;padding:4px 0}
+.voucher-paper p {font-size:13px;color:var(--muted);line-height:1.5}
+.counter-barcode {display:grid;justify-items:center;gap:6px;padding:12px 0}
 .member-suggestions button+button {border-top:1px solid var(--border)}
 .member-suggestions button:hover,.member-suggestions [aria-selected=true] {background:var(--active);color:var(--primary)}
 .counter-promotion {min-width:0;display:grid;gap:6px;color:var(--text-secondary);font-size:13px;font-weight:650}

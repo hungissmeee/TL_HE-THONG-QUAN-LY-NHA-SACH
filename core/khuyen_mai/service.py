@@ -99,6 +99,8 @@ class KhuyenMaiService:
         if (maximum or limit or budget or account or quantity) and scope not in {"shop", "items", "shipping"}:
             raise ValueError("Chỉ mã dành riêng cho Shop được đặt hạn mức.")
         voucher = (data.get("voucher_code") or "").strip().upper() or None
+        if voucher and voucher.startswith("PHIEU-") and (scope != "pos" or len(voucher) == 6):
+            raise ValueError("Mã PHIEU- cần có phần mã phía sau và chỉ áp dụng tại quầy.")
         items = data.get("items") or []
         tier = data.get("minimum_tier", 0)
         tiers = data.get("member_tiers", [])

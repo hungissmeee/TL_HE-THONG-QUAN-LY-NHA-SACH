@@ -97,7 +97,7 @@ REPORTS = {
         "group_headers": [
             (1, 4, "BÁN HÀNG"),
             (5, 6, "HOÀN TRẢ & KẾT QUẢ"),
-            (7, 8, "THU THEO HÌNH THỨC"),
+            (7, 8, "THU TẠI QUẦY"),
         ],
     },
     "sales_employee": {
@@ -192,7 +192,7 @@ REPORTS = {
             (1, 2, "BÁN HÀNG"),
             (3, 5, "GIÁ VỐN & HOÀN TRẢ"),
             (6, 6, "KẾT QUẢ"),
-            (7, 8, "THU THEO HÌNH THỨC"),
+            (7, 8, "THU TẠI QUẦY"),
         ],
     },
     "revenue_by_shift": {
@@ -207,7 +207,7 @@ REPORTS = {
             (2, 4, "BÁN HÀNG & GIÁ VỐN"),
             (5, 6, "HOÀN TRẢ"),
             (7, 7, "KẾT QUẢ"),
-            (8, 9, "THU THEO HÌNH THỨC"),
+            (8, 9, "THU TẠI QUẦY"),
         ],
     },
     "stock_movement": {
@@ -418,6 +418,8 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
     headers = list(definition["headers"])
     if definition.get("period"):
         headers[0] = PERIOD_LABELS[period]
+    if report_key in {"daily_sales", "sales_detail", "sales_time", "sales_employee", "revenue", "cash_flow"}:
+        headers[-2:] = ["Thu tiền mặt tại quầy", "Thu chuyển khoản tại quầy"]
     rows = rows or []
     if any(len(row) != len(headers) for row in rows):
         raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
@@ -610,6 +612,9 @@ def _report_parameters(
     if report_key == "members":
         caption = datetime.now(VIETNAM_TIMEZONE).strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
         caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng", "Kim cương")[tier]
+    if report_key in {"daily_sales", "sales_detail", "sales_time", "sales_employee", "sales_product",
+                      "promotion", "revenue", "return_detail", "cash_flow"}:
+        caption += " · Tại quầy + Shop"
     if report_key == "online_sales":
         caption += f" · {len(payload['rows'])} đơn giao thành công"
     if definition.get("period"):
