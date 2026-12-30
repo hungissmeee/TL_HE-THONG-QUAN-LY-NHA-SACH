@@ -4077,7 +4077,11 @@ test("cash register rounds half cents like SQL Server and rejects malformed cash
   const pos=page.locator(".invoice-pos-page");
   await pos.getByLabel("Tìm sản phẩm").fill("SP01");
   await pos.getByLabel("Tìm sản phẩm").press("Enter");
-  await expect(pos.locator('option[value="KM02"]')).toBeDisabled();
+  await pos.getByRole("button",{name:"Chọn mã"}).click();
+  const offers = page.getByRole("dialog",{name:"Chọn mã tại quầy"});
+  await expect(offers.getByRole("button",{name:/KM02/})).toBeDisabled();
+  await expect(offers.getByRole("button",{name:/KM01/})).toBeEnabled();
+  await offers.getByRole("button",{name:"Đóng"}).click();
   await pos.getByLabel("Số lượng SP01", {exact:true}).fill("2");
   await pos.getByLabel("Khuyến mãi").fill("km02");
   await pos.getByLabel("Số lượng SP01", {exact:true}).fill("1");
