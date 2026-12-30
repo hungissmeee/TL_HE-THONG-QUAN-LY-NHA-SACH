@@ -323,7 +323,10 @@
 
 .plan-controls { display:flex; flex-wrap:wrap; gap:8px 16px; min-width:0; }
 .stock-plan .overview-formula { margin-top:12px; }
-.stock-plan .overview-toggle { margin-top:15px; }
+.stock-plan .plan-toolbar { margin:14px 0 8px; gap:12px; flex-wrap:wrap; }
+.stock-plan .overview-toggle { margin:0; }
+.stock-plan .stock-warning small { display:block; color:inherit; font-weight:500; }
+.stock-plan .plan-list button:hover { background:var(--surface-raised); }
 .plan-list > * {
   width:100%; display:grid; grid-template-columns:minmax(0,1.45fr) .55fr .65fr .9fr minmax(0,1.25fr);
   gap:12px; align-items:center; font-size:13px; overflow-wrap:anywhere;
@@ -341,5 +344,5 @@
   .plan-list button > span:first-child,.plan-list button > span:last-child { grid-column:1/-1; }
   .plan-list button > span:nth-child(4) { grid-column:1/-1; }
   .plan-list button > span[data-label]::before { content:attr(data-label) " "; color:var(--muted); }
-  .plan-list button > span small { display:inline; margin-left:4px; }
+  .plan-list button > span > small { display:inline; margin-left:4px; }
 }

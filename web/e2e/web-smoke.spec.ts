@@ -5742,18 +5742,27 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   const panel=page.getByRole("region",{name:"Cảnh báo và gợi ý nhập hàng"});
   await expect(panel).toContainText("Nhập thêm 10 cuốn");
   await expect(panel).toContainText("Khoảng 6 ngày");
+  await expect(panel.getByLabel("Tồn từ")).toHaveCount(0);
+  await panel.getByLabel("Chờ hàng về").selectOption("7");
+  await expect(panel.locator(".stock-warning")).toContainText("Đặt ngay");
   expect(Object.fromEntries(queries[0])).toEqual({history:"30",coverage:"14",reserve:"2",age:"90"});
   await panel.getByLabel("Dự trữ").selectOption("7");
   await expect(panel).toContainText("Nhập thêm 3 cuốn");
   await panel.getByRole("button",{name:/Tồn lâu 1/}).click();
+  await expect(panel.locator("select")).toHaveCount(1);
+  await expect(panel.getByLabel("Tồn từ")).toBeVisible();
   await expect(panel).toContainText("102 ngày");
   await expect(panel).toContainText("Từ 01/09/2026");
   await expect(panel).toContainText("Tạm ngừng nhập");
   await panel.getByRole("button",{name:/Chưa rõ tuổi 1/}).click();
+  await expect(panel.locator("select")).toHaveCount(0);
   await expect(panel).toContainText("Đối chiếu phiếu nhập");
   for (const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:800});
-    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    for (const name of [/Nguy cơ hết hàng 1/, /Tồn lâu 1/, /Chưa rõ tuổi 1/]) {
+      await panel.getByRole("button",{name}).click();
+      expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    }
   }
   await panel.getByRole("button",{name:/BK3/}).click();
   await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("BK3");
