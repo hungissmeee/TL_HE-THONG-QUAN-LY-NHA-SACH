@@ -139,7 +139,7 @@ class ImportServiceTests(unittest.TestCase):
         self.assertIn("EXEC dbo.sp_TaoPhieuNhap", repository_source)
         self.assertIn("json.dumps", repository_source)
 
-        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        sql_path = Path(__file__).resolve().parents[1] / "database" / "script.sql"
         sql = sql_path.read_text(encoding="utf-8-sig")
         procedure = sql.split(
             "CREATE OR ALTER PROCEDURE dbo.sp_TaoPhieuNhap", 1
@@ -157,7 +157,7 @@ class ImportServiceTests(unittest.TestCase):
         repository_source = inspect.getsource(PhieuNhapRepository.cancel_import)
         self.assertIn("EXEC dbo.sp_HuyPhieuNhap", repository_source)
 
-        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        sql_path = Path(__file__).resolve().parents[1] / "database" / "script.sql"
         sql = sql_path.read_text(encoding="utf-8-sig")
         procedure = sql.split(
             "CREATE OR ALTER PROCEDURE dbo.sp_HuyPhieuNhap", 1

@@ -84,7 +84,7 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("BOOKHUB_CUSTOMER_AUTH_TOKEN", script)
 
     def test_sql_objects_enforce_customer_insert_views_and_cod_cancellation(self):
-        script = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8-sig")
+        script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", script)
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", script)
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi", script)

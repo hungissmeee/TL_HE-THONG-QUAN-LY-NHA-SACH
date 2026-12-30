@@ -6,14 +6,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "database" / "script.sql"
-OBJECTS = ROOT / "database" / "sql_objects.sql"
 
 
 class BookHubOnlineSchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.script = SCRIPT.read_text(encoding="utf-8-sig")
-        cls.objects = OBJECTS.read_text(encoding="utf-8-sig")
+        cls.script, cls.objects = SCRIPT.read_text(encoding="utf-8-sig").split("-- BEGIN SQL_OBJECTS")
 
     def test_install_files_contain_the_complete_online_schema(self):
         self.assertIn("CREATE TABLE dbo.DON_HANG_ONLINE", self.script)

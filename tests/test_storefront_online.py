@@ -338,7 +338,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         self.assertIn("offset: int = Query(default=0, ge=0, le=100000)", source)
         self.assertIn("EXEC dbo.sp_LichSuDonShop", source)
         from pathlib import Path
-        objects = (Path(__file__).resolve().parents[1] / "database/sql_objects.sql").read_text(encoding="utf-8-sig")
+        objects = (Path(__file__).resolve().parents[1] / "database/script.sql").read_text(encoding="utf-8-sig")
         sql = objects.split("CREATE OR ALTER PROCEDURE dbo.sp_LichSuDonShop", 1)[1].split("\nGO", 1)[0]
         self.assertIn("WHERE D.MAKH=@MaKH", sql)
         self.assertIn("WHERE H.MAKH=@MaKH", sql)

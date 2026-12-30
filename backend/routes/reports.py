@@ -405,7 +405,7 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
         headers[0] = PERIOD_LABELS[period]
     rows = rows or []
     if any(len(row) != len(headers) for row in rows):
-        raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy cập nhật database/sql_objects.sql.")
+        raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
     if report_key == "flash":
         # Cùng cách hiển thị cho bảng và Excel, dùng tiền giảm trước voucher trên từng dòng.
         rows = [list(row) for row in rows]

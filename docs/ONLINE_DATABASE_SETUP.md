@@ -6,10 +6,9 @@ Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Serv
 
 | Bước | Tệp | Thao tác |
 | --- | --- | --- |
-| 1 | [database/script.sql](../database/script.sql) | Trong cửa sổ SSMS, thay `NULL` tại `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh khác nhau dạng `N'…'` cho các login cần tạo. Chọn `@GhnEnv` trùng `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` khi nạp dữ liệu mẫu. Chạy toàn bộ tệp. |
-| 2 | [database/sql_objects.sql](../database/sql_objects.sql) | Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp để cài view, hàm, thủ tục, trigger và quyền. |
-| 3 | `01_BookHub_DanhMuc_CaiMoi.sql` | Tùy chọn. Nạp 500 sản phẩm có số đo, tồn kho ban đầu bằng 0. |
-| 4 | `02_BookHub_ThuNghiem_CaiMoi.sql` | Chỉ trên máy thử nghiệm, chạy ngay sau bước 3 để tạo khách, tồn kho và giao dịch mô phỏng. |
+| 1 | [database/script.sql](../database/script.sql) | Trong cửa sổ SSMS, thay `NULL` tại `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh khác nhau dạng `N'…'` cho các login cần tạo. Chọn `@GhnEnv` trùng `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` khi nạp dữ liệu mẫu. Chạy toàn bộ tệp một lần để tạo CSDL, bảng, view, hàm, thủ tục, trigger và phân quyền. |
+| 2 | `01_BookHub_DanhMuc_CaiMoi.sql` | Tùy chọn. Nạp 500 sản phẩm có số đo, tồn kho ban đầu bằng 0. |
+| 3 | `02_BookHub_ThuNghiem_CaiMoi.sql` | Chỉ trên máy thử nghiệm, chạy ngay sau bước 2 để tạo khách, tồn kho và giao dịch mô phỏng. |
 
 Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. Mở từng tệp dữ liệu trong cửa sổ mới và chọn đúng CSDL. Không lưu bản chứa mật khẩu vào Git. Xem [cách tạo bộ dữ liệu](../database/seeds/README.md) nếu cần tự chọn mật khẩu khách thử nghiệm.
 

@@ -42,7 +42,7 @@
        OR EXISTS (SELECT 1 FROM @P p JOIN dbo.CHI_TIET_DON_HANG_ONLINE d ON d.MASP=p.MASP)
         THROW 52111, N'Cần 500 sản phẩm nguyên trạng từ file 01, chưa có giá vốn, tồn hay giao dịch.', 1;
     IF NOT EXISTS (SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID(N'dbo.trg_CTHD_TruTonKho') AND is_disabled=0)
-        THROW 52112, N'Cần cài đầy đủ database/sql_objects.sql và bật trigger trừ tồn.', 1;
+        THROW 52112, N'Cần cài đầy đủ database/script.sql và bật trigger trừ tồn.', 1;
 
     -- Chỉ nạp chứng từ vào bản thử nghiệm mới. Không trộn với nghiệp vụ đã có.
     IF EXISTS (SELECT 1 FROM dbo.PHIEU_NHAP WITH (UPDLOCK,HOLDLOCK))

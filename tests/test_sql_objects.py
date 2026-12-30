@@ -6,7 +6,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_FILE = ROOT / "database" / "script.sql"
-OBJECTS_FILE = ROOT / "database" / "sql_objects.sql"
 REPOSITORIES = (
     "core/hoa_don/repository.py",
     "core/phieu_nhap/repository.py",
@@ -28,8 +27,7 @@ def read_sql(path):
 class SqlServerObjectTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.script = read_sql(SCRIPT_FILE)
-        cls.sql = read_sql(OBJECTS_FILE)
+        cls.script, cls.sql = read_sql(SCRIPT_FILE).split("-- BEGIN SQL_OBJECTS")
         cls.repository_sources = {
             path: (ROOT / path).read_text(encoding="utf-8-sig")
             for path in REPOSITORIES
@@ -47,10 +45,10 @@ class SqlServerObjectTests(unittest.TestCase):
             raise AssertionError(f"Missing stored procedure: {name}")
         return match.group(1)
 
-    def test_installation_uses_only_the_two_consolidated_sql_files(self):
+    def test_installation_uses_only_one_consolidated_sql_file(self):
         database_dir = SCRIPT_FILE.parent
         scripts = {p.relative_to(database_dir).as_posix() for p in database_dir.rglob("*.sql")}
-        self.assertEqual(scripts, {"script.sql", "sql_objects.sql"})
+        self.assertEqual(scripts, {"script.sql"})
         self.assertIn("CREATE DATABASE CSDLQLNHASACH", self.script)
         self.assertIn("CREATE TABLE dbo.THUOC_DMS", self.script)
         book = self.script.split("CREATE TABLE dbo.SACH", 1)[1].split(");", 1)[0]
@@ -109,7 +107,9 @@ class SqlServerObjectTests(unittest.TestCase):
             self.assertIn(f"QUOTENAME(@{parameter},", self.script)
         self.assertEqual(self.script.count("WITH PASSWORD = "), 2)
         self.assertEqual(self.script.count("WITH PASSWORD = ' + QUOTENAME("), 2)
-        self.assertIn("SET NOEXEC OFF;", self.script)
+        self.assertNotIn("SET NOEXEC OFF;", self.script)
+        self.assertEqual(self.sql.count("SET NOEXEC OFF;"), 1)
+        self.assertTrue(self.sql.rstrip().endswith("SET NOEXEC OFF;\nGO"))
 
     def test_customer_accounts_are_stored_in_the_customer_profile(self):
         start = self.script.index("CREATE TABLE dbo.KHACH_HANG")

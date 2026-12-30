@@ -122,7 +122,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{cls.service_password}'",
             },
         )
-        execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 
     @classmethod
@@ -155,8 +154,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         name = "CSDLQLNHASACH_CI_PAY"
         with closing(connect()) as db:
-            for script in ("database/script.sql", "database/sql_objects.sql"):
-                execute_file(db, script, {"CSDLQLNHASACH": name})
+            execute_file(db, "database/script.sql", {"CSDLQLNHASACH": name})
 
         login, password = "ci_payment_cashier", temporary_password()
         self.master.execute(f"CREATE LOGIN ci_payment_cashier WITH PASSWORD=N'{password}';")
@@ -632,10 +630,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     install["VALUES ('admin', N'Quản trị viên', N'Quản trị hệ thống', NULL);"] = (
                         "SELECT 'admin', N'Admin', N'Admin', NULL WHERE 1=0;"
                     )
-                execute_file(db, "database/script.sql", install)
+                schema, objects = (ROOT / "database/script.sql").read_text(encoding="utf-8-sig").split("-- BEGIN SQL_OBJECTS")
+                for old, new in install.items():
+                    self.assertIn(old, schema)
+                    schema = schema.replace(old, new)
+                execute_batches(db, schema, "schema before SQL objects")
                 with self.assertRaisesRegex(RuntimeError, "52118"):
                     execute_batches(db, catalog, "catalog before SQL objects")
-                execute_file(db, "database/sql_objects.sql", rename)
+                execute_batches(db, objects.replace("CSDLQLNHASACH", rename["CSDLQLNHASACH"]), "SQL objects")
                 cursor = db.cursor()
 
                 def employees():
@@ -922,7 +924,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.addCleanup(incomplete.close)
         execute_batches(incomplete, "CREATE DATABASE CSDLQLNHASACH_CI_EMPTY;", "empty database")
         with self.assertRaisesRegex(RuntimeError, "Chưa cài đủ cấu trúc BookHub"):
-            execute_file(incomplete, "database/sql_objects.sql", {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_EMPTY"})
+            objects = (ROOT / "database/script.sql").read_text(encoding="utf-8-sig").split("-- BEGIN SQL_OBJECTS")[1]
+            execute_batches(incomplete, objects.replace("CSDLQLNHASACH", "CSDLQLNHASACH_CI_EMPTY"), "incomplete schema")
 
     def test_install_rejects_padded_ghn_environment_before_creating_database(self):
         name = "CSDLQLNHASACH_CI_BAD_ENV"
@@ -2001,8 +2004,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         db = connect()
         self.addCleanup(db.close)
         name = "CSDLQLNHASACH_CI_POS"
-        for script in ("database/script.sql", "database/sql_objects.sql"):
-            execute_file(db, script, {"CSDLQLNHASACH": name})
+        execute_file(db, "database/script.sql", {"CSDLQLNHASACH": name})
         admin = connect(name, user="admin", password=self.admin_password)
         self.addCleanup(admin.close)
         cursor = admin.cursor()

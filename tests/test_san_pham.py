@@ -119,7 +119,7 @@ class ProductListColumnTests(unittest.TestCase):
         self.assertIn("SELECT", repository_source.upper())
 
         sql_source = (
-            Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+            Path(__file__).resolve().parents[1] / "database" / "script.sql"
         ).read_text(encoding="utf-8-sig")
         self.assertNotIn("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham", sql_source)
         self.assertIn("V.ISBN LIKE N'%' + @Keyword", repository_source)

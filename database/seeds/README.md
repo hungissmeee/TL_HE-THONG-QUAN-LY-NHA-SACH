@@ -14,7 +14,7 @@ File 01 lấy đủ bốn số đo cho 500 sản phẩm từ `catalog.csv`. Nế
 
 ## Nhập bằng SQL Server Management Studio
 
-1. Chọn đúng CSDL đã cài `database/script.sql` và `database/sql_objects.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.
+1. Chọn đúng CSDL đã cài `database/script.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.
 2. Mở `01_BookHub_DanhMuc_CaiMoi.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SP001 đến SP500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Shop ghép mô tả từ thông tin danh mục hiện tại khi chưa có mô tả biên tập. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
 3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem_CaiMoi.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. File 02 dùng chung một tỉnh và một phường cho 150 địa chỉ. Mỗi khách có hai đơn. Cả 300 đơn chỉ lưu `MAKH` làm chủ, dùng chung `MAPX = 1003646` và giữ riêng địa chỉ chi tiết. Qua `PHUONG_XA` lấy được `MATT = 1000001`. File 02 chỉ nạp được khi CSDL dùng `staging`. Hạn giữ hàng và ngày nhập lại thuộc đơn. Số lượng giữ lấy từ chi tiết đơn. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
 

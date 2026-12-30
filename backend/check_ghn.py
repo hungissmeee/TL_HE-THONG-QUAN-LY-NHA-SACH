@@ -96,7 +96,7 @@ def problems() -> list[str]:
                     errors.append("BOOKSTORE_GHN_ENV không khớp môi trường đã chọn khi cài CSDL.")
             if missing:
                 errors.append("Shop thiếu đối tượng hoặc quyền " + ", ".join(missing)
-                              + ". Đối chiếu database/script.sql và database/sql_objects.sql. Không cài đè dữ liệu cũ.")
+                              + ". Đối chiếu database/script.sql. Không cài đè dữ liệu cũ.")
     except SetupError as exc:
         errors.append(str(exc))
     except RuntimeError:

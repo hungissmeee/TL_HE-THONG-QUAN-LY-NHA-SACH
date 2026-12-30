@@ -182,13 +182,12 @@ The storefront API is added separately from the employee SQL-login API. The stor
 
 ### Database setup (fresh database)
 
-Run the consolidated SQL files in this order, using a SQL Server DBA account:
+Run the installer using a SQL Server DBA account.
 
 1. Open `database/script.sql`.
 2. In the SSMS editor, replace `NULL` in `@AdminPassword` and `@ServicePassword` with distinct strong passwords as Unicode SQL literals. Leave existing logins unset. Keep the edited script out of Git.
-3. Execute the complete script on a SQL Server instance where `CSDLQLNHASACH` does not already exist. It creates the employee roles and Admin login, plus the `bookhub_online_api` SQL Login and database user. The service account is added only to `rl_OnlineStoreApi`.
-4. Execute `database/sql_objects.sql` on `CSDLQLNHASACH`. This installs the Views, Stored Procedures, Triggers, and final object permissions.
-5. Set the matching service-account credentials in the root `.env`:
+3. Execute the complete script on a SQL Server instance where `CSDLQLNHASACH` does not already exist. It creates the employee roles and Admin login, plus the `bookhub_online_api` SQL Login and database user. The service account is added only to `rl_OnlineStoreApi`. The same script installs views, stored procedures, functions, triggers and object permissions.
+4. Set the matching service-account credentials in the root `.env`:
 
 ```dotenv
 BOOKSTORE_SQL_SERVER=localhost
@@ -203,7 +202,7 @@ The installer stops if `CSDLQLNHASACH` exists. For optional sample data, follow 
 
 Register the IPN URL
 `https://<your-domain>/api/v1/storefront/payments/vnpay/ipn`
-in the VNPay merchant configuration after both SQL files have completed. The browser Return URL is not the payment authority; the signed IPN callback updates payment/order state.
+in the VNPay merchant configuration after the SQL installer completes. The browser Return URL is not the payment authority; the signed IPN callback updates payment/order state.
 
 ### Storefront endpoints
 

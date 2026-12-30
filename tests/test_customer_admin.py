@@ -70,7 +70,6 @@ class CustomerAdminTests(unittest.TestCase):
 
     def test_fresh_install_uses_one_customer_profile(self):
         root = Path(__file__).resolve().parents[1]
-        for filename in ("script.sql", "sql_objects.sql"):
-            sql = (root / "database" / filename).read_text(encoding="utf-8-sig")
-            self.assertNotIn("MAKH_SHOP", sql)
-            self.assertNotIn("SDT_QUAY", sql)
+        sql = (root / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertNotIn("MAKH_SHOP", sql)
+        self.assertNotIn("SDT_QUAY", sql)

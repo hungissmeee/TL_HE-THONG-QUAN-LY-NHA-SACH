@@ -77,12 +77,11 @@ Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành v
 
 1. Mở `database/script.sql` bằng SSMS.
 2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
-3. Chọn `@GhnEnv` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` cho dữ liệu mẫu. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
-4. Chọn database `CSDLQLNHASACH`, chạy toàn bộ `database/sql_objects.sql`.
-5. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`. Hai file SQL trên đã bao gồm phần GHN.
-6. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
+3. Chọn `@GhnEnv` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` cho dữ liệu mẫu. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`. Tệp này tạo cả bảng, view, hàm, thủ tục, trigger và phân quyền.
+4. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`.
+5. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
 
-[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) mô tả hai bước bắt buộc. Nếu cần dữ liệu mẫu, [tạo tệp SQL](database/seeds/README.md), chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
+[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) mô tả cách chạy tệp SQL duy nhất. Nếu cần dữ liệu mẫu, [tạo tệp SQL](database/seeds/README.md), chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
 
 ## 6. Cấu hình môi trường
 

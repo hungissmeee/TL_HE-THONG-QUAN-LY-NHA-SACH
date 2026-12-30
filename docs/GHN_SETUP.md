@@ -81,7 +81,7 @@ Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, 
 
 ## Cài đặt trên môi trường thử nghiệm
 
-1. Dùng SQL Server thử nghiệm và cài mới theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Chạy `database/script.sql` rồi `database/sql_objects.sql`.
+1. Dùng SQL Server thử nghiệm và cài mới theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Chạy `database/script.sql`.
 2. Tạo tài khoản thử nghiệm ở [GHN Staging](https://5sao.ghn.dev/), kiểm tra địa chỉ kho lấy hàng của cửa hàng. Lấy Token API ở mục Quản lý Token của [GHN Developer Staging](https://developer.ghn.dev/) và Shop ID của cửa hàng cùng môi trường. BookHub dùng địa chỉ lấy và trả hàng mặc định của shop.
 3. Chép phần GHN từ [.env.example](../.env.example) vào `.env` ở gốc dự án. Điền Token và Shop ID ở máy chủ. Giữ `BOOKSTORE_GHN_ENV=staging`. Tạo một giá trị bí mật riêng bằng `python -c "import secrets; print(secrets.token_hex(32))"` cho `BOOKSTORE_GHN_WEBHOOK_SECRET`. Không dùng Token GHN làm giá trị này. Không đưa các giá trị bí mật vào frontend, URL hay Git.
 4. Triển khai backend, Admin và Shop cùng phiên bản. Khởi động lại bằng `start.ps1` theo quy trình của dự án. Với bản dựng thủ công, chạy `npm run build` trong `web` rồi triển khai cả `dist-admin` và `dist-shop`.
@@ -118,7 +118,7 @@ Thông báo này xuất hiện trước khi Shop gọi API tính phí. Bấm **K
 Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng cùng môi trường Python với backend và chạy `python -m backend.check_ghn`. Nếu dùng môi trường ảo của dự án, chạy `.\.venv\Scripts\python.exe -m backend.check_ghn`. Lệnh chỉ đọc cấu hình và kiểm tra cấu trúc SQL bằng tài khoản Shop. Lệnh không in giá trị bí mật và không gọi GHN.
 
 - Nếu lệnh báo tên biến GHN, kiểm tra `.env` ở thư mục gốc. Môi trường là `staging` hoặc `production`, Shop ID là số nguyên dương, Token phải thuộc cùng môi trường. Biến môi trường của tiến trình có ưu tiên cao hơn `.env`. Sau khi sửa, khởi động lại backend.
-- Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và cấu trúc hai file SQL ở trên. Không chạy bộ cài mới trên dữ liệu cũ.
+- Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và cấu trúc trong `database/script.sql`. Không chạy bộ cài mới trên dữ liệu cũ.
 - Khi kiểm tra cục bộ đạt, bấm **Kiểm tra lại GHN**, nhập đủ địa chỉ và đợi phí tự cập nhật để kiểm tra kết nối và thông tin tài khoản với dịch vụ thực tế.
 
 ## Khi GHN từ chối yêu cầu
