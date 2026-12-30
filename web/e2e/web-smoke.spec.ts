@@ -261,11 +261,11 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.locator(".report-table")).toHaveCount(0);
   await expect(page.locator(".chart-time .time-hit")).toHaveCount(24);
   await expect(page.locator(".chart-time .time-gap")).toHaveCount(23);
-  await expect(page.locator(".chart-readout")).toHaveText("Tổng200 đ");
+  await expect(page.locator(".chart-readout")).toBeHidden();
   await page.locator(".chart-time .time-hit").nth(10).hover();
   await expect(page.locator(".chart-readout")).toHaveText("10:00200 đ");
   await page.locator(".chart-title").hover();
-  await expect(page.locator(".chart-readout")).toHaveText("Tổng200 đ");
+  await expect(page.locator(".chart-readout")).toBeHidden();
   await expect(page.locator(".chart-readout")).toHaveCSS("justify-content","flex-start");
   await expect(page.locator(".chart-readout + .chart-title + .chart-axes .chart-plot")).toBeVisible();
   await expect(page.locator(".chart-findings")).toContainText("Đã loại 1 chứng từ không hợp lệ");
@@ -4916,11 +4916,11 @@ test("report chart orders periods, shows losses and switches to the full channel
   await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
   await expect(page.locator(".chart-plot polyline")).toBeVisible();
-  await expect(page.locator(".chart-readout")).toHaveText("Tổng280 đ");
+  await expect(page.locator(".chart-readout")).toBeHidden();
   await page.getByRole("button",{name:"02/12/2026 · -120 đ"}).hover();
   await expect(page.locator(".chart-readout")).toHaveText("02/12/2026-120 đ");
   await page.locator(".chart-title").hover();
-  await expect(page.locator(".chart-readout")).toHaveText("Tổng280 đ");
+  await expect(page.locator(".chart-readout")).toBeHidden();
   await expect(page.locator(".chart-change")).toContainText("Giảm 130%");
   await page.getByRole("button",{name:"01/12/2026 · 400 đ"}).focus();
   await expect(page.locator(".chart-readout")).toHaveText("01/12/2026400 đ");
@@ -4947,8 +4947,8 @@ test("report chart orders periods, shows losses and switches to the full channel
   }
   await ring.hover();
   await expect(ring.getByRole("tooltip")).toHaveCount(0);
-  await expect(ring.locator(".ring-center")).toHaveText("100%Tổng");
-  await expect(page.locator(".chart-main .chart-readout")).toHaveText("Tổng1.000 đ");
+  await expect(ring).toHaveText("");
+  await expect(page.locator(".chart-main .chart-readout")).toHaveCount(0);
   await ring.locator("path").last().focus();
   await expect(ring.getByRole("tooltip")).toHaveText("Shop300 đ · 30%");
   for(const width of [320,390,768,1280]){
@@ -5630,12 +5630,19 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await expect(trend.locator(".chart-axis-x")).toHaveText("Ngày");
   await expect(trend.locator(".chart-readout")).toHaveCSS("justify-content","flex-start");
   await expect(trend.locator(".chart-readout + h2 + .chart-axes .chart-plot")).toBeVisible();
+  await expect(trend.locator(".chart-readout")).toBeEmpty();
+  const plotTop = () => trend.locator(".chart-plot").evaluate(el=>el.getBoundingClientRect().top+window.scrollY);
+  const initialTop = await plotTop();
   await hits.nth(5).hover();
+  expect(await plotTop()).toBe(initialTop);
   await expect(hits.nth(5)).toHaveClass(/picked/);
   expect(await hits.nth(5).evaluate(el=>getComputedStyle(el).backgroundColor)).toMatch(/^rgba\(.*?, 0\.0/);
   await expect(trend.locator(".chart-readout")).toHaveText("11/12/20267.000.000 đ");
   await trend.getByRole("heading").hover();
-  await expect(trend.locator(".chart-readout")).toHaveText("Tổng50.920.000 đ");
+  await expect(trend.locator(".chart-readout")).toBeHidden();
+  await expect(trend.locator(".chart-readout")).toBeEmpty();
+  await expect(trend.locator(".picked")).toHaveCount(0);
+  expect(await plotTop()).toBe(initialTop);
   await expect(hits.first()).toHaveAccessibleName("06/12/2026 · 7.400.000 đ");
   await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("month");
   await expect(hits).toHaveCount(12);
@@ -5644,7 +5651,7 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   await hits.first().click();
   await expect(trend.locator(".chart-readout b")).toHaveText("145.720.000 đ");
   await trend.getByRole("heading").hover();
-  await expect(trend.locator(".chart-readout")).toHaveText("Tổng396.780.000 đ");
+  await expect(trend.locator(".chart-readout")).toBeHidden();
   const ranking = page.getByRole("region",{name:"Xếp hạng bán chạy"});
   await expect(ranking.getByRole("heading")).toHaveText("Nhóm hàng bán chạy");
   await expect(ranking.locator("h2 + .chart-axes ol")).toBeVisible();

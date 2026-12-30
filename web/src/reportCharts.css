@@ -114,19 +114,13 @@
 .chart-ring svg {width:100%;height:100%;overflow:visible}
 .chart-ring path {cursor:pointer;outline:none}
 .chart-ring path.picked,.chart-ring path:focus-visible {stroke-width:19}
-.ring-center,.ring-tooltip {
-  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;
-  display:grid;text-align:center;gap:4px
-}
-.ring-center {width:60%}
-.ring-center b {font-size:24px}
-.ring-center span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
 .ring-tooltip {
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;
+  display:grid;text-align:center;gap:4px;
   width:max-content;max-width:100%;overflow-wrap:anywhere;padding:9px 12px;border-radius:8px;
   font-size:13px;line-height:1.45;background:var(--surface);color:var(--text);box-shadow:0 2px 14px #17203324;
   border:1px solid var(--border);z-index:1
 }
-.chart-main .chart-ring:has(.ring-tooltip) .ring-center {visibility:hidden}
 .chart-key .picked {background:var(--surface-raised);outline:4px solid var(--surface-raised);border-radius:4px}
 .chart-key {flex:1 1 190px;min-width:0;max-width:380px;display:grid;gap:13px;font-size:13px}
 .chart-key>div {display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:3px 8px}
@@ -134,8 +128,14 @@
 .chart-key span,.chart-key small {overflow-wrap:anywhere}
 .chart-key small {grid-column:2/-1;color:var(--muted);font-size:12px}
 .chart-time {padding-top:2px}
-.chart-readout {display:flex;justify-content:flex-start;align-items:center;gap:10px;color:var(--muted);font-size:13px;flex-wrap:wrap}
-.chart-readout b {font-size:17px;color:#13695f}
+/* Keep the plot stationary as the pointer enters and leaves. */
+.chart-readout {
+  display:flex;justify-content:flex-start;align-items:center;gap:10px;color:var(--muted);
+  font-size:17px;line-height:1.5;min-height:1.5em;white-space:nowrap
+}
+.chart-readout:empty {visibility:hidden}
+.chart-readout span {font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.chart-readout b {color:#13695f}
 .chart-plot {border-left:1px solid #9fa6ae;position:relative;height:clamp(165px,24vh,255px);margin:14px 18px 42px 60px}
 .chart-plot svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .chart-plot .grid-line {width:100%;position:absolute;height:1px;border-top:1px dashed #e3e4e7}
@@ -165,9 +165,7 @@
 .chart-findings h3:not(:first-child) {margin-top:2px;padding-top:16px;border-top:1px solid var(--border)}
 .chart-findings .chart-breakdown {gap:12px;padding:0;justify-content:flex-start}
 .chart-findings .chart-ring {width:72px}
-.chart-findings .ring-center span {display:none}
 .chart-findings .ring-tooltip {left:0;top:auto;bottom:100%;transform:none;max-width:180px}
-.chart-findings .chart-ring b {font-size:11px}
 .chart-findings .chart-key {flex:1 1 155px;gap:9px;max-width:none}
 @media(max-width:1080px) {
   .report-chart {grid-template-columns:minmax(0,1fr)}

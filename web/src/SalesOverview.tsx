@@ -95,15 +95,12 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
         {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
       </select>
     </div>
-    <div className="seller-controls">
-      {!loading && rows.length>0 && <div className="chart-readout">
-        <span>Tổng hiển thị</span><b>{number.format(rows.reduce((sum,item)=>sum+item.total,0))} sản phẩm</b>
-      </div>}
-      {!!data?.groups?.length && <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
+    {!!data?.groups?.length && <div className="seller-controls">
+      <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
         <button aria-label="Xếp hạng theo nhóm hàng" aria-pressed={grouped} onClick={() => setView("groups")}>Nhóm hàng</button>
         <button aria-label="Xếp hạng theo sản phẩm" aria-pressed={!grouped} onClick={() => setView("products")}>Sản phẩm</button>
-      </div>}
-    </div>
+      </div>
+    </div>}
     <h2><ChartBar size={19}/>{grouped ? "Nhóm hàng bán chạy" : "Sản phẩm bán chạy"}</h2>
     {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tải xếp hạng…</p> :
       !rows.length ? <p role="status">Chưa có hàng bán trong kỳ này.</p> : <>

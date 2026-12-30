@@ -22,7 +22,7 @@ Ví dụ, bán đều 14 cuốn trong 7 ngày và còn 8 cuốn khả dụng th�
 
 | Cần kiểm tra | Cách xem |
 | --- | --- |
-| Doanh thu thay đổi vào lúc nào? | Dùng **Đường** để xem xu hướng hoặc **Cột** để so sánh từng kỳ. Di chuột, chạm hoặc dùng phím Tab để đọc từng giá trị. Khi đưa chuột ra ngoài vùng vẽ, dòng số liệu trở về tổng của kỳ đang xem. |
+| Doanh thu thay đổi vào lúc nào? | Dùng **Đường** để xem xu hướng hoặc **Cột** để so sánh từng kỳ. Di chuột, chạm hoặc dùng phím Tab để đọc từng giá trị. Khi đưa chuột ra ngoài vùng vẽ, dòng số liệu tự ẩn. |
 | Sản phẩm nào bán chậm? | Trong **Sản phẩm bán chạy**, chọn **Số lượng bán hai kênh**. Bấm **Cao đến thấp** để đảo thứ tự các thanh. Kết quả chỉ gồm sản phẩm có trong báo cáo. |
 | Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng, kể cả hàng hết tồn. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
 | Kênh nào đóng góp nhiều nhất? | Dùng **Tỷ trọng** để xem phần trăm, **Cột** hoặc **Thanh ngang** để so sánh giá trị. Khi có số âm hoặc tổng bằng 0, biểu đồ tỷ trọng sẽ ẩn. |

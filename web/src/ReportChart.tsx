@@ -22,14 +22,6 @@ export function ChartAxes({x,y,children}:{x:string;y:string;children:ReactNode})
   </div>;
 }
 
-function ChartReadout({points,pretty,selected}:Plot & {selected?:Point}) {
-  const value=selected?.value ?? points.reduce((sum,p)=>p.missing ? sum : sum+p.value,0);
-  return <div className="chart-readout" aria-live="polite">
-    <span>{selected?.label ?? "Tổng"}</span>
-    <b className={value<0?"loss":""}>{selected?.missing?"Không có dữ liệu":pretty(value)}</b>
-  </div>;
-}
-
 function Ranking({points,pretty}:Plot) {
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
   const span=points.reduce((max,p)=>Math.max(p.value,max),0)-low||1;
@@ -72,10 +64,6 @@ function Breakdown({points,pretty}:Plot) {
             className={active===i?"picked":undefined}/>;
         })}
       </svg>
-      <div className="ring-center" aria-hidden="true">
-        <b>{selected ? share(selected.value) : "100%"}</b>
-        <span>{selected?.label ?? "Tổng"}</span>
-      </div>
       {selected && <div className="ring-tooltip" role="tooltip">
         <strong>{selected.label}</strong>
         {pretty(selected.value)} · {share(selected.value)}
@@ -118,7 +106,9 @@ export function AxisChart({points,pretty,line,byTime,dimension,measure,heading}:
   if(points.length>=3) labels.add(Math.floor((points.length-1)/2));
   if(points.length>=8) {labels.add(Math.floor(points.length/4));labels.add(Math.floor(points.length*3/4));}
   return <div className={byTime?"chart-time":"chart-columns"}>
-    <ChartReadout points={points} pretty={pretty} selected={selected}/>
+    <div className="chart-readout" aria-live="polite">
+      {selected && <><span>{selected.label}</span><b className={selected.value<0?"loss":""}>{read(selected)}</b></>}
+    </div>
     {heading}
     <ChartAxes x={dimension} y={measure}>
     <div className="chart-plot" onMouseLeave={()=>setActive(null)} onBlur={()=>setActive(null)}>
@@ -269,10 +259,7 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
             {bottom?"Thấp đến cao":"Cao đến thấp"}
           </button>}
         </div>}
-        {(style==="ring" || style==="bars") && <>
-          <ChartReadout points={data} pretty={pretty}/>
-          {heading}
-        </>}
+        {(style==="ring" || style==="bars") && heading}
         {style==="ring"?<Breakdown points={data} pretty={n=>pretty(n)+(["đồng","%"].includes(unit)?"":" "+unit)}/>:
           style==="bars"?<ChartAxes x={measure} y={dimension}><Ranking points={points} pretty={pretty}/></ChartAxes>:
             <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime}
