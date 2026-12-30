@@ -4,14 +4,15 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
-Chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 7 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
+Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
 - **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Cột **Còn đủ bán** chỉ hiển thị thời gian ước tính. Từ 1 đến 3 ngày, ô chuyển sang vàng. Dưới 1 ngày, ô chuyển sang đỏ. Hết hàng hiển thị **0 ngày**. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
 - **Tồn lâu** mặc định từ 90 ngày. Tuổi tính từ ngày nhập của lô cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước. Một mã có thể còn hàng từ nhiều lô. Đối chiếu lượng bán và hàng đang giữ trước khi quyết định trưng bày lại, bán theo bộ hoặc giảm giá.
 - **Chưa rõ tuổi** hiển thị riêng số đơn vị thiếu lịch sử nhập. Đối chiếu phiếu nhập và kiểm kê. Một mã có thể thuộc nhiều nhóm.
-- **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo ngưỡng ở mục Tồn kho cần bổ sung. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
+- **Sắp hết hàng** và **Hết hàng** dựa vào lượng có thể bán sau khi trừ số đang giữ. Bấm cảnh báo ở đầu trang để mở thẳng danh sách tương ứng. Chỉnh **Ngưỡng** trong danh sách để thay đổi mức sắp hết hàng.
+- **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo cùng ngưỡng. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
 
-Ví dụ, bán đều 14 cuốn trong 7 ngày và còn 8 cuốn khả dụng thì dự kiến bán được 4 ngày. Với mức mặc định, nên nhập thêm 16 cuốn (2 × 7 + 10 − 8). Hệ thống chỉ hiển thị gợi ý.
+Ví dụ, bán đều 14 cuốn trong 7 ngày và còn 8 cuốn khả dụng thì dự kiến bán được 4 ngày. Với mức mặc định, nên nhập thêm 30 cuốn (2 × 14 + 10 − 8). Hệ thống chỉ hiển thị gợi ý.
 
 ## Đọc biểu đồ
 
@@ -21,7 +22,7 @@ Ví dụ, bán đều 14 cuốn trong 7 ngày và còn 8 cuốn khả dụng th�
 
 | Cần kiểm tra | Cách xem |
 | --- | --- |
-| Doanh thu thay đổi vào lúc nào? | Dùng **Đường** để xem xu hướng hoặc **Cột** để so sánh từng kỳ. Di chuột, chạm hoặc dùng phím Tab để đọc giá trị. |
+| Doanh thu thay đổi vào lúc nào? | Dùng **Đường** để xem xu hướng hoặc **Cột** để so sánh từng kỳ. Di chuột, chạm hoặc dùng phím Tab để đọc từng giá trị. Khi đưa chuột ra ngoài vùng vẽ, dòng số liệu trở về tổng của kỳ đang xem. |
 | Sản phẩm nào bán chậm? | Trong **Sản phẩm bán chạy**, chọn **Số lượng bán hai kênh**. Bấm **Cao đến thấp** để đảo thứ tự các thanh. Kết quả chỉ gồm sản phẩm có trong báo cáo. |
 | Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng, kể cả hàng hết tồn. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
 | Kênh nào đóng góp nhiều nhất? | Dùng **Tỷ trọng** để xem phần trăm, **Cột** hoặc **Thanh ngang** để so sánh giá trị. Khi có số âm hoặc tổng bằng 0, biểu đồ tỷ trọng sẽ ẩn. |
@@ -105,13 +106,13 @@ Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho ch
 
 ## Đề xuất nhập hàng
 
-Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 7 ngày trọn vẹn đến hết hôm qua, dự trữ 7 ngày và dự phòng 10 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
+Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 7 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 10 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
 
 1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop rồi trừ số đã kiểm nhận trả trong kỳ, kể cả hàng hỏng.
 2. So sánh bình quân bán ròng mỗi ngày của cả kỳ với 3 và 7 ngày cuối (nếu đủ ngày). Nếu lần nhập đã duyệt đầu tiên nằm trong kỳ, không có giao dịch bán hoặc trả trước lần nhập đó trong kỳ và lượng nhập đủ giải thích tồn và bán ròng, tính thêm bình quân từ ngày nhập. Đây là ước tính, không loại được từng ngày hết hàng giữa kỳ. Dùng mức cao nhất, ưu tiên kỳ dài hơn khi bằng nhau. Cột bán ròng vẫn tính cả kỳ. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu mọi mức đều không dương, chỉ lấy dự phòng.
 3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
 
-Ví dụ, hàng mới bán ròng 9 cuốn trong 3 ngày thì sức bán là 3 cuốn/ngày, dù đang xem 7 ngày. Với mức mặc định và 10 cuốn khả dụng, đề xuất nhập 21 cuốn. Nếu bán đều 7 cuốn trong 7 ngày, mục tiêu là 17 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 11 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
+Ví dụ, hàng mới bán ròng 9 cuốn trong 3 ngày thì sức bán là 3 cuốn/ngày, dù đang xem 7 ngày. Với mức mặc định và 10 cuốn khả dụng, đề xuất nhập 42 cuốn. Nếu bán đều 7 cuốn trong 7 ngày, mục tiêu là 24 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 18 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
 
 ## Lợi nhuận thực tế theo kênh
 

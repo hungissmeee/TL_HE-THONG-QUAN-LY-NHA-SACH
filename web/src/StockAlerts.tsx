@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, PackageSearch } from "lucide-react";
 import { useOverview } from "./useOverview";
 import { stockPlanDefaults } from "./stockPlan";
@@ -43,14 +43,74 @@ function remaining(item: Item) {
   return item.days_left < 1 ? "Dưới 1 ngày" : "Khoảng " + number.format(item.days_left) + " ngày";
 }
 
-export function StockAlerts({refresh, openProduct}: {refresh: string; openProduct: (code: string)=>void}) {
+type StockGroup = "low" | "out";
+type Stock = {
+  low: number; out: number; threshold: number;
+  items: { code: string; name: string; unit: string; available: number; on_hand: number }[];
+};
+export function useStock(enabled: boolean, refresh: string) {
+  const panel = useRef<HTMLElement>(null);
+  const [selection, setSelection] = useState<Category | StockGroup>();
+  const [group, setGroup] = useState<StockGroup>("low");
+  const [threshold, setThreshold] = usePersistentState("bookhub.pageState.overview.threshold", 5);
+  const [page, setPage] = useState(0);
+  const { data, error, loading } = useOverview<Stock>(
+    enabled ? "stock?group=" + group + "&threshold=" + threshold + "&limit=" + pageSize + "&offset=" + page * pageSize : null,
+    refresh,
+  );
+  const total = data?.[group] ?? 0;
+  const last = Math.max(0, Math.ceil(total / pageSize) - 1);
+  useEffect(() => {
+    if (data && !loading && page > last) setPage(last);
+  }, [data, loading, page, last]);
+  function select(key: Category | StockGroup) {
+    setSelection(key);
+    if (key === "low" || key === "out") {
+      setGroup(key);
+      setPage(0);
+    }
+  }
+  function jumpTo(key: StockGroup) {
+    select(key);
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "start" });
+  }
+  return { enabled, panel, selection, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last, jumpTo };
+}
+
+type StockProps = { stock: ReturnType<typeof useStock>; openProduct: (code: string) => void };
+
+function StockList({stock, openProduct}: StockProps) {
+  const { group, threshold, page, setPage, data, loading, total, last } = stock;
+  return <>
+    {data && <p>{group === "low" ? "Còn tối đa " + threshold + " đơn vị" : "Không còn hàng để bán"} sau khi trừ hàng đang giữ.</p>}
+    {loading ? <p role="status">Đang tải tồn kho…</p> :
+      data && <>{data.items.length ? <div className="overview-stock">
+        <div><span>Sản phẩm</span><span>Trong kho</span><span>Có thể bán</span></div>
+        {data.items.map(item => <button key={item.code} onClick={() => openProduct(item.code)}>
+          <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
+          <span>{number.format(item.on_hand)}</span>
+          <b className={group}>{number.format(item.available)}</b>
+        </button>)}
+      </div> : <p role="status">Không có sản phẩm {group === "low" ? "sắp hết" : "hết hàng"}.</p>}
+      {total > pageSize && <div className="overview-pages">
+        <span>{page * pageSize + 1}–{Math.min((page + 1) * pageSize, total)} / {number.format(total)} sản phẩm</span>
+        <button aria-label="Trang tồn kho trước" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft size={17}/></button>
+        <button aria-label="Trang tồn kho sau" disabled={page >= last} onClick={() => setPage(page + 1)}><ChevronRight size={17}/></button>
+      </div>}</>}
+  </>;
+}
+
+export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockProps & {
+  canSeeSales: boolean; refresh: string;
+}) {
+  const { selection, select } = stock;
   const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan.v2",
     {...stockPlanDefaults, age:90});
   const {history, coverage, reserve, age} = settings;
-  const [selection, setSelection] = useState<Category>();
   const [page, setPage] = useState(0);
   const {data, loading, error} = useOverview<Alerts>(
-    `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}`, refresh);
+    canSeeSales ? `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}` : null, refresh);
   const lists = useMemo(() => {
     const items = data?.items ?? [];
     return {
@@ -61,26 +121,38 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
       unknown: items.filter(i=>i.unknown > 0).sort((a,b)=>b.unknown-a.unknown || a.code.localeCompare(b.code)),
     };
   }, [data, age]);
-  const category = selection ?? (lists.risk.length ? "risk" : lists.aging.length ? "aging" : lists.unknown.length ? "unknown" : "risk");
-  const items = lists[category];
+  const defaultPlan = lists.risk.length ? "risk" : lists.aging.length ? "aging" : lists.unknown.length ? "unknown" : null;
+  const category = selection ?? defaultPlan ?? (!canSeeSales || stock.data?.low ? "low" : "risk");
+  const showStock = category === "low" || category === "out";
+  const items = showStock ? [] : lists[category];
   const last = Math.max(0, Math.ceil(items.length/pageSize)-1);
   const start = Math.min(page,last)*pageSize;
-  return <section className="overview-panel stock-plan" aria-label="Cảnh báo và gợi ý nhập hàng" aria-busy={loading}>
+  return <section ref={stock.panel} tabIndex={-1} className="overview-panel stock-plan stock-panel"
+    aria-label="Cảnh báo và gợi ý nhập hàng" aria-busy={showStock ? stock.loading : loading}>
     <div className="overview-panel-head">
       <h2><PackageSearch size={19}/>Cảnh báo và gợi ý nhập hàng</h2>
     </div>
     <div className="overview-panel-head plan-toolbar">
       <div className="overview-toggle" role="group" aria-label="Loại cảnh báo">
-        {(Object.keys(categories) as Category[]).map(key=><button type="button" key={key}
-          aria-pressed={category===key} onClick={()=>{setSelection(key);setPage(0)}}>
+        {canSeeSales && (Object.keys(categories) as Category[]).map(key=><button type="button" key={key}
+          aria-pressed={category===key} onClick={()=>{select(key);setPage(0)}}>
           <b>{number.format(lists[key].length)}</b> sản phẩm {categories[key]}
         </button>)}
+        {stock.enabled && (["low", "out"] as const).map(key => (
+          <button type="button" key={key} aria-pressed={category === key} onClick={() => select(key)}>
+            <b>{stock.data ? number.format(stock.data[key]) : "…"}</b> sản phẩm {key === "low" ? "sắp hết hàng" : "hết hàng"}
+          </button>
+        ))}
       </div>
-      {category !== "unknown" &&
+      {showStock ? <label>Ngưỡng
+        <select value={stock.threshold} onChange={e => { stock.setThreshold(Number(e.target.value)); select(category); }}>
+          {[1, 3, 5, 10, 15, 20, 30, 50, 100].map(n => <option key={n}>{n}</option>)}
+        </select>
+      </label> : category !== "unknown" &&
       <div className="plan-controls">
         {options.filter(([key]) => category === "aging" ? key === "age" : key !== "age").map(([key, label, values])=><label key={key}>{label}
           <select value={settings[key]} onChange={e=>{
-            setSelection(category);
+            select(category);
             setSettings({...settings,[key]:Number(e.target.value)});
             setPage(0);
           }}>
@@ -89,7 +161,9 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
         </label>)}
       </div>}
     </div>
-    {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
+    {stock.error && <p role="alert">{stock.error}</p>}
+    {error && <p role="alert">{error}</p>}
+    {showStock ? <StockList stock={stock} openProduct={openProduct}/> : error ? null : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
       <p aria-live="polite">{category==="risk" ?
         <>Bán ròng từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}.</> :
         category==="aging" ? <>Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</> :

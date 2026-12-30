@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  ArrowUpRight, Boxes, ChevronLeft, ChevronRight, ClipboardList, Clock3,
+  ArrowUpRight, ChevronLeft, ChevronRight, ClipboardList, Clock3,
   PackageCheck, RefreshCw, Truck, TriangleAlert,
 } from "lucide-react";
 import { useOverview } from "./useOverview";
-import { usePersistentState } from "./usePersistentState";
+import { StockAlerts, useStock } from "./StockAlerts";
 import { useVietnamToday, vietnamTimeOptions } from "./vietnamDates";
 import { SalesOverview, type Sales } from "./SalesOverview";
 import type { OrderFilter } from "./OnlineOrdersPage";
@@ -25,11 +25,6 @@ type OrderWork = {
   items: { order_code: string; created_at: string; status: keyof typeof orderLabels }[];
 };
 type Orders = { counts: Record<string, number>; unpaid: number; work?: OrderWork };
-type StockGroup = "low" | "out";
-type Stock = {
-  low: number; out: number; threshold: number;
-  items: { code: string; name: string; unit: string; available: number; on_hand: number }[];
-};
 type Props = {
   canSeeStock: boolean;
   canSeeSales: boolean;
@@ -44,70 +39,6 @@ const stages = [
 ];
 const pageSize = 5;
 const formatCount = (value: number) => value.toLocaleString("vi-VN");
-
-function useStock(enabled: boolean, refresh: string) {
-  const panel = useRef<HTMLElement>(null);
-  const [group, setGroup] = useState<StockGroup>("low");
-  const [threshold, setThreshold] = usePersistentState("bookhub.pageState.overview.threshold", 5);
-  const [page, setPage] = useState(0);
-  const { data, error, loading } = useOverview<Stock>(
-    enabled ? "stock?group=" + group + "&threshold=" + threshold + "&limit=" + pageSize + "&offset=" + page * pageSize : null,
-    refresh,
-  );
-  const total = data?.[group] ?? 0;
-  const last = Math.max(0, Math.ceil(total / pageSize) - 1);
-  useEffect(() => {
-    if (data && !loading && page > last) setPage(last);
-  }, [data, loading, page, last]);
-  function select(key: StockGroup) {
-    setGroup(key);
-    setPage(0);
-  }
-  function jumpTo(key: StockGroup) {
-    select(key);
-    panel.current?.focus({ preventScroll: true });
-    panel.current?.scrollIntoView({ block: "start" });
-  }
-  return { panel, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last, jumpTo };
-}
-
-function StockPanel({ stock, openProduct }: Pick<Props, "openProduct"> & { stock: ReturnType<typeof useStock> }) {
-  const { panel, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last } = stock;
-  return <section ref={panel} tabIndex={-1} className="overview-panel stock-panel" aria-label="Tồn kho cần bổ sung" aria-busy={loading}>
-    <div className="overview-panel-head">
-      <h2><Boxes size={19}/> Tồn kho cần bổ sung</h2>
-      <label>Ngưỡng
-        <select value={threshold} onChange={e => { setThreshold(Number(e.target.value)); setPage(0); }}>
-          {[1, 3, 5, 10, 15, 20, 30, 50, 100].map(n => <option key={n}>{n}</option>)}
-        </select>
-      </label>
-    </div>
-    {error ? <p role="alert">{error}</p> : <>
-      <div className="overview-toggle">
-        {(["low", "out"] as const).map(key => (
-          <button key={key} aria-pressed={group === key} onClick={() => select(key)}>
-            <b>{data ? formatCount(data[key]) : "…"}</b> sản phẩm {key === "low" ? "sắp hết hàng" : "hết hàng"}
-          </button>
-        ))}
-      </div>
-      {data && <p>{group === "low" ? "Còn tối đa " + threshold + " đơn vị" : "Không còn hàng để bán"} sau khi trừ hàng đang giữ.</p>}
-      {loading ? <p role="status">Đang tải tồn kho…</p> :
-        data && <>{data.items.length ? <div className="overview-stock">
-          <div><span>Sản phẩm</span><span>Trong kho</span><span>Có thể bán</span></div>
-          {data.items.map(item => <button key={item.code} onClick={() => openProduct(item.code)}>
-            <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
-            <span>{formatCount(item.on_hand)}</span>
-            <b className={group}>{formatCount(item.available)}</b>
-          </button>)}
-        </div> : <p role="status">Không có sản phẩm {group === "low" ? "sắp hết" : "hết hàng"}.</p>}
-        {total > pageSize && <div className="overview-pages">
-          <span>{page * pageSize + 1}–{Math.min((page + 1) * pageSize, total)} / {formatCount(total)} sản phẩm</span>
-          <button aria-label="Trang tồn kho trước" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft size={17}/></button>
-          <button aria-label="Trang tồn kho sau" disabled={page >= last} onClick={() => setPage(page + 1)}><ChevronRight size={17}/></button>
-        </div>}</>}
-    </>}
-  </section>;
-}
 
 const orderDate = new Intl.DateTimeFormat("vi-VN", {
   ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit",
@@ -192,7 +123,8 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
         <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
-    {canSeeSales && <SalesOverview openProduct={openProduct} refresh={refresh} threshold={stock.threshold} {...sales}/>}
+    {(canSeeStock || canSeeSales) && <StockAlerts stock={stock} canSeeSales={canSeeSales}
+      refresh={refresh} openProduct={openProduct}/>}
     {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
       <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
         {stages.map(({ status, name, icon: Icon }) => (
@@ -205,10 +137,8 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
           </button>
         ))}
       </section>}
-    {(canSeeStock || work) && <div className="overview-columns">
-      {canSeeStock && <StockPanel stock={stock} openProduct={openProduct}/>}
-      {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
-        select={(group, page) => setSelection({ group, page })}/>}
-    </div>}
+    {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
+      select={(group, page) => setSelection({ group, page })}/>}
+    {canSeeSales && <SalesOverview refresh={refresh} threshold={stock.threshold} {...sales}/>}
   </div>;
 }

@@ -3,7 +3,6 @@ import { CalendarDays, CalendarRange, CalendarCheck2, ChartNoAxesCombined, Chart
 import { AxisChart, ChartAxes } from "./ReportChart";
 import { quarters } from "./vietnamDates";
 import { periodLabel } from "./reportPeriods";
-import { StockAlerts } from "./StockAlerts";
 import { useOverview } from "./useOverview";
 
 const periods = [
@@ -55,9 +54,10 @@ function RevenueTrend({ sales }: { sales: Sales }) {
   const points = values.map(item => ({
     label: periodLabel(item.date, monthly ? "month" : "day"), value: item.amount,
   }));
+  const heading=<h2><ChartNoAxesCombined size={19}/> Doanh thu {monthly ? "theo tháng" : "theo ngày"}</h2>;
   return <section className="overview-panel revenue-trend" aria-label="Biểu đồ doanh thu">
     <div className="overview-panel-head">
-      <h2><ChartNoAxesCombined size={19}/> Doanh thu {monthly ? "theo tháng" : "theo ngày"}</h2>
+      <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
       <select aria-label="Kỳ biểu đồ doanh thu" value={period} onChange={e => setPeriod(e.target.value)}>
         <option value="week">7 ngày qua</option>
         <option value="month">Tháng này</option>
@@ -65,8 +65,7 @@ function RevenueTrend({ sales }: { sales: Sales }) {
         {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
       </select>
     </div>
-    <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
-    {!points.length ? <p>Quý này chưa bắt đầu.</p> : <AxisChart key={sales.today + period} points={points} pretty={money}
+    {!points.length ? <>{heading}<p>Quý này chưa bắt đầu.</p></> : <AxisChart heading={heading} key={sales.today + period} points={points} pretty={money}
       dimension={monthly ? "Tháng" : "Ngày"} measure="Doanh thu (đồng)" line={!monthly && points.length > 1} byTime/>}
   </section>;
 }
@@ -90,21 +89,24 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
   const highest = rows[0]?.total || 1;
   return <section className="overview-panel overview-best" aria-label="Xếp hạng bán chạy" aria-busy={loading}>
     <div className="overview-panel-head">
-      <h2><ChartBar size={19}/>{grouped ? "Nhóm hàng bán chạy" : "Sản phẩm bán chạy"}</h2>
+      <div className="seller-key"><span>Tại quầy</span><span>Shop</span></div>
       <select aria-label="Kỳ bán chạy" value={period} onChange={e => setPeriod(e.target.value as Period)}>
         {periods.map(({key, label}) => <option key={key} value={key}>{label}</option>)}
         {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
       </select>
     </div>
+    <div className="seller-controls">
+      {!loading && rows.length>0 && <div className="chart-readout">
+        <span>Tổng hiển thị</span><b>{number.format(rows.reduce((sum,item)=>sum+item.total,0))} sản phẩm</b>
+      </div>}
+      {!!data?.groups?.length && <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
+        <button aria-label="Xếp hạng theo nhóm hàng" aria-pressed={grouped} onClick={() => setView("groups")}>Nhóm hàng</button>
+        <button aria-label="Xếp hạng theo sản phẩm" aria-pressed={!grouped} onClick={() => setView("products")}>Sản phẩm</button>
+      </div>}
+    </div>
+    <h2><ChartBar size={19}/>{grouped ? "Nhóm hàng bán chạy" : "Sản phẩm bán chạy"}</h2>
     {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tải xếp hạng…</p> :
       !rows.length ? <p role="status">Chưa có hàng bán trong kỳ này.</p> : <>
-        <div className="seller-controls">
-          <div className="seller-key"><span>Tại quầy</span><span>Shop</span></div>
-          {!!data.groups?.length && <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
-            <button aria-label="Xếp hạng theo nhóm hàng" aria-pressed={grouped} onClick={() => setView("groups")}>Nhóm hàng</button>
-            <button aria-label="Xếp hạng theo sản phẩm" aria-pressed={!grouped} onClick={() => setView("products")}>Sản phẩm</button>
-          </div>}
-        </div>
         <ChartAxes x="Số lượng bán (sản phẩm)" y={grouped ? "Nhóm hàng" : "Sản phẩm"}>
         <ol>
           {rows.map(item => <li key={item.code}>
@@ -130,8 +132,8 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
   </section>;
 }
 
-export function SalesOverview({ data, error, loading, refresh, threshold, openProduct }: {
-  data?: Sales; error: string; loading: boolean; refresh: string; threshold: number; openProduct:(code:string)=>void;
+export function SalesOverview({ data, error, loading, refresh, threshold }: {
+  data?: Sales; error: string; loading: boolean; refresh: string; threshold: number;
 }) {
   return <>
     {error ? <div className="business-error" role="alert">{error}</div>
@@ -141,7 +143,6 @@ export function SalesOverview({ data, error, loading, refresh, threshold, openPr
       <p>Đếm mỗi mã đơn Shop một lần theo ngày giao tại Việt Nam. Đơn phải ở trạng thái Đã giao hoặc Đã hoàn tất,
         có vận đơn mới nhất giao thành công và có thời điểm giao. Tổng số đơn cộng thêm hóa đơn hợp lệ tại quầy.</p>
     </details>}
-    <StockAlerts refresh={refresh} openProduct={openProduct}/>
     <div className="overview-columns overview-charts" aria-busy={loading}>
       {data && <RevenueTrend sales={data}/>}
       <BestSellers refresh={refresh} threshold={threshold}/>

@@ -6,7 +6,7 @@ from core.bao_cao.repository import BaoCaoRepository
 
 
 DEFAULT_SALES_DAYS = 7
-DEFAULT_COVERAGE_DAYS = 7
+DEFAULT_COVERAGE_DAYS = 14
 DEFAULT_RESERVE = 10
 PERIODS = {"day", "month", "quarter", "year"}
 

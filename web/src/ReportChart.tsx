@@ -22,6 +22,14 @@ export function ChartAxes({x,y,children}:{x:string;y:string;children:ReactNode})
   </div>;
 }
 
+function ChartReadout({points,pretty,selected}:Plot & {selected?:Point}) {
+  const value=selected?.value ?? points.reduce((sum,p)=>p.missing ? sum : sum+p.value,0);
+  return <div className="chart-readout" aria-live="polite">
+    <span>{selected?.label ?? "Tổng"}</span>
+    <b className={value<0?"loss":""}>{selected?.missing?"Không có dữ liệu":pretty(value)}</b>
+  </div>;
+}
+
 function Ranking({points,pretty}:Plot) {
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
   const span=points.reduce((max,p)=>Math.max(p.value,max),0)-low||1;
@@ -44,7 +52,7 @@ function Breakdown({points,pretty}:Plot) {
     label:"Còn lại ("+(points.length-5)+")",value:points.slice(5).reduce((sum,p)=>sum+p.value,0),
   }];
   const [active,setActive]=useState<number | null>(null);
-  const selected=slices[active ?? 0] ?? slices[0];
+  const selected=active==null ? undefined : slices[active];
   const share=(value:number)=>percent(value/total*100);
   const position=(angle:number)=>[50+41*Math.sin(angle),50-41*Math.cos(angle)].join(" ");
   let end=0;
@@ -64,8 +72,11 @@ function Breakdown({points,pretty}:Plot) {
             className={active===i?"picked":undefined}/>;
         })}
       </svg>
-      <div className="ring-center" aria-hidden="true"><b>{share(selected.value)}</b><span>{selected.label}</span></div>
-      {active!=null && <div className="ring-tooltip" role="tooltip">
+      <div className="ring-center" aria-hidden="true">
+        <b>{selected ? share(selected.value) : "100%"}</b>
+        <span>{selected?.label ?? "Tổng"}</span>
+      </div>
+      {selected && <div className="ring-tooltip" role="tooltip">
         <strong>{selected.label}</strong>
         {pretty(selected.value)} · {share(selected.value)}
       </div>}
@@ -79,8 +90,10 @@ function Breakdown({points,pretty}:Plot) {
   </div>;
 }
 
-export function AxisChart({points,pretty,line,byTime,dimension,measure}:Plot & {line:boolean; byTime:boolean; dimension:string; measure:string}) {
-  const [active,setActive]=useState(()=>byTime ? points.reduce((last,p,i)=>p.missing?last:i,0) : 0);
+export function AxisChart({points,pretty,line,byTime,dimension,measure,heading}:Plot & {
+  line:boolean; byTime:boolean; dimension:string; measure:string; heading:ReactNode;
+}) {
+  const [active,setActive]=useState<number | null>(null);
   const read=(p:Point)=>p.missing?"Không có dữ liệu":pretty(p.value);
   const id=useId().replace(/:/g,"");
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
@@ -93,7 +106,7 @@ export function AxisChart({points,pretty,line,byTime,dimension,measure}:Plot & {
   const ticks=Array.from({length:Math.round((max-min)/step)+1},(_,i)=>min+i*step);
   const x=(i:number)=>100*(i+.5)/points.length;
   const y=(value:number)=>(max-value)*100/(max-min);
-  const selected=points[active] || points[points.length-1];
+  const selected=active==null ? undefined : points[active];
   // Missing observations reserve their own space, without a false drop to zero.
   const segments:{start:number; coords:string[]}[]=[];
   if(line) points.forEach((point,i)=>{
@@ -105,11 +118,10 @@ export function AxisChart({points,pretty,line,byTime,dimension,measure}:Plot & {
   if(points.length>=3) labels.add(Math.floor((points.length-1)/2));
   if(points.length>=8) {labels.add(Math.floor(points.length/4));labels.add(Math.floor(points.length*3/4));}
   return <div className={byTime?"chart-time":"chart-columns"}>
-    <div className="chart-readout" aria-live="polite">
-      <span>{selected.label}</span><b className={selected.value<0?"loss":""}>{read(selected)}</b>
-    </div>
+    <ChartReadout points={points} pretty={pretty} selected={selected}/>
+    {heading}
     <ChartAxes x={dimension} y={measure}>
-    <div className="chart-plot">
+    <div className="chart-plot" onMouseLeave={()=>setActive(null)} onBlur={()=>setActive(null)}>
       {ticks.map(tick=><div key={tick} className={tick===0?"grid-line zero":"grid-line"} style={{top:y(tick)+"%"}}>
         <span>{compact.format(tick)}</span>
       </div>)}
@@ -213,6 +225,9 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
   const unit=metricUnit(report,metric);
   const measure=title(metric)+" ("+unit+")";
   const dimension=title(group);
+  const heading=<h3 className="chart-title">
+    {style==="ring"?"Tỷ trọng "+title(metric).toLocaleLowerCase("vi"):title(metric)} theo {dimension.toLocaleLowerCase("vi")}
+  </h3>;
   const showOrder=style==="bars" && data.length>1;
   const showLimit=style==="bars" && data.length>5;
   const changeMode=(mode:Mode)=>onSelect({...selection,mode});
@@ -254,13 +269,14 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
             {bottom?"Thấp đến cao":"Cao đến thấp"}
           </button>}
         </div>}
-        <h3 className="chart-title">
-          {style==="ring"?"Tỷ trọng "+title(metric).toLocaleLowerCase("vi"):title(metric)} theo {dimension.toLocaleLowerCase("vi")}
-        </h3>
+        {(style==="ring" || style==="bars") && <>
+          <ChartReadout points={data} pretty={pretty}/>
+          {heading}
+        </>}
         {style==="ring"?<Breakdown points={data} pretty={n=>pretty(n)+(["đồng","%"].includes(unit)?"":" "+unit)}/>:
           style==="bars"?<ChartAxes x={measure} y={dimension}><Ranking points={points} pretty={pretty}/></ChartAxes>:
             <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime}
-              pretty={pretty} dimension={dimension} measure={measure}/>}
+              pretty={pretty} dimension={dimension} measure={measure} heading={heading}/>}
         {interval && observed.length<data.length && <p className="chart-note">
           {observed.length}/{data.length} {periodNames[interval].toLocaleLowerCase("vi")} có dữ liệu.
           {" "}Các mốc trống không tính vào nhận xét.

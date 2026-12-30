@@ -106,25 +106,25 @@ class SalesOverviewTests(unittest.TestCase):
 
     def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):
         rows = [
-            ("P1","Sách","Cuốn",8,2,6,7,11,date(2026,4,30),0),
-            ("P2","Bút","Cây",0,0,0,7,17,None,0),
+            ("P1","Sách","Cuốn",8,2,6,7,18,date(2026,4,30),0),
+            ("P2","Bút","Cây",0,0,0,7,24,None,0),
             ("P3","Lô cũ","Cây",5,0,5,0,5,date(2026,2,1),1),
             ("P4","Chưa rõ","Cây",1,0,1,-3,9,None,1),
-            ("P5","Dự phòng","Cây",7,0,7,7,10,date(2026,4,30),0),
+            ("P5","Dự phòng","Cây",14,0,14,7,10,date(2026,4,30),0),
             ("P6","Không bán","Cây",0,0,0,0,10,None,0),
         ]
         self.repo.stock_alerts.return_value = [(*row, row[6], 7) for row in rows] + [
-            ("HOT","Mới","Cuốn",12,2,10,9,21,None,0,9,3),
+            ("HOT","Mới","Cuốn",12,2,10,9,42,None,0,9,3),
         ]
         path = "/api/v1/overview/stock-alerts"
         result = self.client.get(path).json()
-        self.repo.stock_alerts.assert_called_once_with(date(2026,5,1),7,7,10,90)
+        self.repo.stock_alerts.assert_called_once_with(date(2026,5,1),7,14,10,90)
         self.assertEqual((result["start"],result["end"]),("2026-04-25","2026-05-01"))
         rows = {row["code"]: row for row in result["items"]}
         self.assertEqual(set(rows), {"P1","P2","P3","P4","HOT"})
         self.assertAlmostEqual(rows["HOT"]["days_left"], 10 / 3)
-        self.assertEqual(rows["HOT"]["reorder"], 21)
-        self.assertEqual((rows["P1"]["days_left"],rows["P1"]["reorder"]),(6,11))
+        self.assertEqual(rows["HOT"]["reorder"], 42)
+        self.assertEqual((rows["P1"]["days_left"],rows["P1"]["reorder"]),(6,18))
         self.assertEqual(rows["P2"]["days_left"],0)
         self.assertEqual(rows["P3"]["days_old"],90)
         self.assertIsNone(rows["P4"]["days_old"])
