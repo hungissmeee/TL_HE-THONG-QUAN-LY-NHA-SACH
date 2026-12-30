@@ -22,7 +22,7 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [focused,setFocused]=useState(false);
-  const [phones,setPhones]=useState<string[]>([]);
+  const [phones,setPhones]=useState<{phone:string;name:string}[]>([]);
   const [active,setActive]=useState(-1);
   const [unavailable,setUnavailable]=useState(false);
   const locked=disabled||busy;
@@ -35,10 +35,10 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
     const {signal}=controller;
     const timer=window.setTimeout(async()=>{
       try {
-        const result=await apiRequest<{phones:string[]}>("/api/v1/invoices/member/suggestions",{
+        const result=await apiRequest<{phones:string[];members?:{phone:string;name:string}[]}>("/api/v1/invoices/member/suggestions",{
           method:"POST",body:JSON.stringify({prefix}),signal,
         });
-        if(!signal.aborted)setPhones(result.phones);
+        if(!signal.aborted)setPhones(result.members ?? result.phones.map(phone=>({phone,name:""})));
       } catch {
         if(!signal.aborted)setUnavailable(true);
       }
@@ -84,7 +84,7 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
   return <div className="counter-member" onKeyDown={e=>{
     if(e.key==="Enter"&&e.target instanceof HTMLInputElement&&!e.nativeEvent.isComposing){
       e.preventDefault();
-      void find(expanded&&active>=0?phones[active]:undefined);
+      void find(expanded&&active>=0?phones[active].phone:undefined);
     }
   }}>
     {member?<div className="counter-member-active">
@@ -114,9 +114,9 @@ export function CounterMemberField({member,disabled,choose,blockCheckout}:Props)
             aria-label="Tra hội viên" title="Tra hội viên" onClick={()=>void find()}><UserRoundSearch size={18}/></button>
         </div>
         {expanded&&<div id="member-suggestions" className="member-suggestions" role="listbox" aria-label="Số điện thoại gợi ý">
-          {phones.map((value,i)=><button type="button" key={value} role="option" tabIndex={-1}
+          {phones.map(({phone:value,name},i)=><button type="button" key={value} role="option" tabIndex={-1}
             id={"member-phone-"+i} aria-selected={active===i} onMouseDown={e=>e.preventDefault()}
-            onClick={()=>void find(value)}>{value}</button>)}
+            onClick={()=>void find(value)}>{value}{name && <span> · {name}</span>}</button>)}
         </div>}
         {suggest&&unavailable&&<small role="status">Chưa tải được gợi ý. Nhập đủ số để tra trực tiếp.</small>}
         {focused&&/^\d{1,4}$/.test(prefix)&&<small>Nhập 5 chữ số đầu để xem gợi ý.</small>}

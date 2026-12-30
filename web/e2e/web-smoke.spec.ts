@@ -5658,24 +5658,24 @@ test("counter suggests phone prefixes and confirms the selected number before as
   await page.route("**/api/v1/invoices/member/suggestions",route=>{
     const {prefix}=route.request().postDataJSON();
     prefixes.push(prefix);
-    return route.fulfill({json:{phones:["0912311111","0912322222"]}});
+    return route.fulfill({json:{phones:["0912311111","0912322222"],members:[{phone:"0912311111",name:"Nguyễn An"},{phone:"0912322222",name:"Mai Bình"}]}});
   });
   const contact=pos.getByLabel("Số điện thoại hoặc email");
   await contact.fill("0912");
   await expect(pos.getByText(/5 chữ số đầu/)).toBeVisible();
   await contact.fill("+84 9123");
-  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  await expect(pos.getByRole("option",{name:"0912311111 · Nguyễn An"})).toBeVisible();
   expect(prefixes).toEqual(["09123"]);
   await contact.press("Escape");
   await expect(pos.getByRole("listbox",{name:"Số điện thoại gợi ý"})).toHaveCount(0);
   await contact.fill("09123");
-  await expect(pos.getByRole("option",{name:"0912311111"})).toBeVisible();
+  await expect(pos.getByRole("option",{name:"0912311111 · Nguyễn An"})).toBeVisible();
   await contact.press("ArrowDown");
   await contact.press("Enter");
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
   await pos.getByRole("button",{name:"Bỏ hội viên"}).click();
   await contact.fill("09123");
-  await pos.getByRole("option",{name:"0912311111"}).click();
+  await pos.getByRole("option",{name:"0912311111 · Nguyễn An"}).click();
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
 });
 

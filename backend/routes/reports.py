@@ -25,6 +25,12 @@ DELIVERY_RULE = (
     "và có thời điểm giao. Không cộng theo số sản phẩm, giao dịch hay lần giao."
 )
 
+BOTH_CHANNELS = (
+    "Quầy theo ngày lập hóa đơn hợp lệ. Shop theo ngày giao thành công (giờ Việt Nam). "
+    + DELIVERY_RULE + " Doanh số bằng tiền hàng sau giảm, không cộng phí giao hoặc COD lần nữa. "
+)
+REFUNDS = "Trừ tiền hàng hoàn theo ngày lập phiếu tại quầy hoặc ngày hoàn tiền Shop, kể cả đơn bán kỳ trước."
+
 REPORTS = {
     "aging": {
         "title": "TUỔI TỒN KHO", "method": "aging_report", "no_date": True, "search": True,
@@ -51,7 +57,7 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
                     "Khả dụng", "SL bán ròng", "Tồn mục tiêu", "Giá nhập hiện tại", "Lý do"],
         "money_cols": [4, 10], "number_cols": [3, 5, 6, 7, 8, 9], "sum_cols": list(range(3, 10)),
-        "note": "Lấy mức bán ròng bình quân ngày cao nhất giữa kỳ đã chọn và 3, 7 ngày gần nhất trong kỳ (thêm kỳ từ lần nhập đầu nếu đủ lịch sử) × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
+        "note": "Bán tại quầy và giao thành công trên Shop trừ hàng hoàn tại quầy và kiểm nhận trả trên Shop. Lấy mức bán ròng bình quân ngày cao nhất giữa kỳ đã chọn và 3, 7 ngày gần nhất trong kỳ (thêm kỳ từ lần nhập đầu nếu đủ lịch sử) × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
     },
     "actual_profit": {
         "title": "LỢI NHUẬN THỰC TẾ THEO KÊNH", "method": "actual_profit_report", "period": True,
@@ -75,7 +81,7 @@ REPORTS = {
     "daily_sales": {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
         "method": "daily_sales_report", "today_only": True,
-        "note": "Tại quầy · Hóa đơn hủy chỉ dùng để tra cứu. Tiền hoàn tính theo ngày lập phiếu đổi trả, kể cả khi hóa đơn gốc thuộc kỳ trước.",
+        "note": BOTH_CHANNELS + REFUNDS + " Hóa đơn hủy chỉ để tra cứu. Mỗi phiếu hoàn là một chứng từ riêng.",
         "headers": ["Mã chứng từ", "Thời gian", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Sau hoàn", "Nhân viên", "Ca", "Trạng thái", "Loại chứng từ",
                     "Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt", "Thu chuyển khoản"],
         "money_cols": [3, 4, 5, 6, 7, 14, 15], "number_cols": [2], "date_cols": [1],
@@ -84,8 +90,8 @@ REPORTS = {
     "sales_time": {
         "title": "BÁO CÁO BÁN HÀNG THEO THỜI GIAN",
         "method": "sales_by_period_report",
-        "note": "Hóa đơn hợp lệ tại quầy theo ngày bán. Phiếu hoàn tính theo ngày xử lý, kể cả hóa đơn gốc thuộc kỳ trước.",
-        "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá HĐ", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ", "Thu tiền mặt", "Thu chuyển khoản"],
+        "note": BOTH_CHANNELS + REFUNDS + " Số đơn = hóa đơn hợp lệ + đơn Shop đã giao. Phiếu hoàn không tăng số đơn.",
+        "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ", "Thu tiền mặt", "Thu chuyển khoản"],
         "money_cols": [2, 3, 4, 5, 6, 7, 8], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6, 7, 8], "period": True,
         "group_headers": [
@@ -97,24 +103,24 @@ REPORTS = {
     "sales_employee": {
         "title": "BÁO CÁO BÁN HÀNG THEO NHÂN VIÊN",
         "method": "sales_by_employee_report",
-        "note": "Tiền hoàn tính theo ngày lập phiếu và quy về nhân viên bán hàng trên hóa đơn gốc.",
-        "headers": ["Mã NV", "Tên nhân viên", "SL hóa đơn", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Thu tiền mặt", "Thu chuyển khoản"],
+        "note": BOTH_CHANNELS + REFUNDS + " Hoàn tại quầy quy về nhân viên bán trên hóa đơn gốc. Đơn trực tuyến gộp vào dòng Shop.",
+        "headers": ["Mã NV", "Tên nhân viên", "SL đơn bán", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Thu tiền mặt", "Thu chuyển khoản"],
         "money_cols": [3, 4, 5, 6, 7, 8], "number_cols": [2],
         "sum_cols": [2, 3, 4, 5, 6, 7, 8], "search": True,
     },
     "sales_product": {
         "title": "BÁO CÁO BÁN HÀNG THEO SẢN PHẨM",
         "method": "sales_by_product_report",
-        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng bán", "Tiền hàng", "Sau giảm giá", "Mã vạch", "ISBN", "SL hóa đơn", "SL hoàn tiền", "SL đổi hàng", "Tồn hiện tại"],
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng bán", "Tiền hàng", "Sau giảm giá", "Mã vạch", "ISBN", "SL đơn bán", "SL hoàn tiền", "SL đổi hàng", "Tồn hiện tại"],
         "money_cols": [4, 5], "number_cols": [3, 8, 9, 10, 11],
         "sum_cols": [3, 4, 5, 9, 10], "search": True,
-        "note": "Doanh số sau giảm chưa trừ hoàn trả. Một hóa đơn có thể chứa nhiều mặt hàng nên không cộng số hóa đơn giữa các dòng.",
+        "note": BOTH_CHANNELS + " Giảm tại quầy phân bổ theo tiền hàng, Shop theo mức giảm đã lưu trên dòng. SL hoàn theo ngày hoàn. Không cộng số đơn giữa các mặt hàng vì một đơn có thể mua nhiều mã.",
     },
     "promotion": {
         "title": "BÁO CÁO HIỆU QUẢ KHUYẾN MÃI",
         "method": "promotion_report",
-        "note": "Hóa đơn tại quầy trong kỳ. Tiền hoàn lũy kế chỉ tính đến hết ngày cuối kỳ. Dòng không áp dụng dùng để so sánh.",
-        "headers": ["Mã khuyến mãi", "Tên chương trình", "Tỷ lệ giảm", "SL hóa đơn", "Tiền hàng", "Tiền giảm", "Doanh số", "Tiền hoàn lũy kế", "Còn lại sau hoàn"],
+        "note": BOTH_CHANNELS + " Nhóm theo mã cấp đơn. Tiền hoàn lũy kế của các đơn này tính đến cuối kỳ. Giảm trực tiếp đã nằm trong đơn giá Shop. Mã giảm phí giao không giảm tiền hàng.",
+        "headers": ["Mã khuyến mãi", "Tên chương trình", "Tỷ lệ giảm", "SL đơn bán", "Tiền hàng", "Tiền giảm", "Doanh số", "Tiền hoàn lũy kế", "Còn lại sau hoàn"],
         "money_cols": [4, 5, 6, 7, 8], "number_cols": [3], "percent_cols": [2],
         "sum_cols": [3, 4, 5, 6, 7, 8], "search": True,
     },
@@ -130,10 +136,10 @@ REPORTS = {
     "cash_flow": {
         "title": "THU CHI THEO CHỨNG TỪ",
         "method": "cash_flow_report",
-        "headers": ["Ngày", "Thu bán tại quầy", "Chi nhập hàng", "Hoàn tại quầy", "Tổng chi", "Thu trừ chi", "Thu tiền mặt", "Thu chuyển khoản"],
+        "headers": ["Ngày", "Thu bán hai kênh", "Chi nhập hàng", "Hoàn hai kênh", "Tổng chi", "Thu trừ chi", "Thu tiền mặt", "Thu chuyển khoản"],
         "money_cols": [1, 2, 3, 4, 5, 6, 7], "sum_cols": [1, 2, 3, 4, 5, 6, 7],
         "period": True, "date_cols": [0],
-        "note": "Theo ngày hóa đơn, phiếu nhập và phiếu trả. Chưa bao gồm giao dịch Shop và các khoản thu chi ngoài chứng từ.",
+        "note": BOTH_CHANNELS + " Chỉ cộng tiền hàng Shop đã thu theo trạng thái hiện tại, loại COD chờ đối soát. Trừ chi nhập theo ngày nhập. " + REFUNDS,
     },
     "channel_sales": {
         "title": "DOANH SỐ THEO KÊNH",
@@ -178,7 +184,7 @@ REPORTS = {
     "revenue": {
         "title": "BÁO CÁO DOANH THU",
         "method": "revenue_report",
-        "note": "Lợi nhuận tại quầy bằng doanh số sau giảm trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng. Chưa trừ chi phí vận hành.",
+        "note": BOTH_CHANNELS + REFUNDS + " Lợi nhuận bằng doanh số trừ hoàn tiền, giá vốn đã điều chỉnh và hàng hỏng. Shop điều chỉnh giá vốn khi kiểm nhận trả. Chưa trừ chi phí vận hành.",
         "headers": ["Ngày", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận", "Thu tiền mặt", "Thu chuyển khoản"],
         "money_cols": [2, 3, 4, 5, 6, 7, 8], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6, 7, 8], "period": True,
@@ -266,13 +272,14 @@ REPORTS = {
     "return_detail": {
         "title": "BÁO CÁO CHI TIẾT ĐỔI TRẢ",
         "method": "return_detail_report",
-        "headers": ["Mã phiếu đổi trả", "Ngày xử lý", "Hóa đơn gốc", "Nhân viên xử lý", "Lý do", "Số dòng", "SL hoàn tiền", "SL đổi hàng", "SL hàng nguyên vẹn", "SL hàng hỏng", "Tổng tiền hoàn"],
+        "note": "Quầy theo ngày lập phiếu đổi trả. Shop theo ngày kiểm nhận hàng trả, gồm cả hàng lỗi. Tiền hàng hoàn cho các phiếu này tính đến cuối kỳ, không gồm phí giao. Yêu cầu chưa kiểm nhận nằm ở báo cáo trả hàng Shop.",
+        "headers": ["Mã phiếu đổi trả", "Ngày xử lý", "Đơn gốc", "Nhân viên xử lý", "Lý do / ghi chú", "Số dòng", "SL trả", "SL đổi hàng", "SL hàng nguyên vẹn", "SL hàng hỏng", "Tổng tiền hoàn"],
         "money_cols": [10], "number_cols": [5, 6, 7, 8, 9],
         "date_cols": [1], "sum_cols": [5, 6, 7, 8, 9, 10], "search": True,
     },
     "shift": {
         "title": "BÁO CÁO CUỐI CA", "today_only": True,
-        "note": "Ca đã chốt tính theo ngày kết thúc. Cột Ngày làm ghi ngày mở ca, kể cả ca qua đêm.",
+        "note": "Chỉ tại quầy. Ca đã chốt tính theo ngày kết thúc. Cột Ngày làm ghi ngày mở ca, kể cả ca qua đêm.",
         "method": "closed_shift_report",
         "headers": ["Mã ca", "Ngày làm", "Ca", "Giờ bắt đầu", "Giờ kết thúc", "Lượt nhân viên đăng ký", "Số hóa đơn", "Số lượng bán", "Doanh số", "Số phiếu đổi trả", "Tiền hoàn", "Tiền đầu ca", "Tiền cuối ca", "Trạng thái", "Thu tiền mặt", "Thu chuyển khoản"],
         "number_cols": [5, 6, 7, 9], "money_cols": [8, 10, 11, 12, 14, 15],
@@ -281,11 +288,11 @@ REPORTS = {
 }
 
 REPORTS["sales_detail"] = {
-    **REPORTS["daily_sales"], "today_only": False, "title": "CHI TIẾT BÁN HÀNG VÀ ĐỔI TRẢ TẠI QUẦY",
+    **REPORTS["daily_sales"], "today_only": False, "title": "CHI TIẾT BÁN HÀNG VÀ ĐỔI TRẢ HAI KÊNH",
 }
 REPORTS["shift_history"] = {
     **REPORTS["shift"], "method": "shift_report", "today_only": False, "title": "LỊCH SỬ CA LÀM VIỆC",
-    "note": "Gồm cả ca chưa chốt. Ca qua đêm được tính theo ngày mở ca.",
+    "note": "Chỉ tại quầy. Gồm cả ca chưa chốt. Ca qua đêm được tính theo ngày mở ca.",
 }
 
 REPORT_GROUPS = [
@@ -433,7 +440,10 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
     note = definition.get("note", "")
     if report_key in ("daily_sales", "sales_detail", "sales_time", "sales_employee", "cash_flow",
                       "revenue", "revenue_by_shift", "shift", "shift_history"):
-        note += " Tiền thu đã trừ giảm giá, chưa trừ tiền hoàn. Chuyển khoản gồm cả VNPAY."
+        note += " Hai cột tiền mặt và chuyển khoản chỉ tính tại quầy sau giảm, trước hoàn. Chuyển khoản gồm cả VNPAY tại quầy."
+    if report_key == "revenue" and any(row[3] is None for row in rows):
+        totals[3] = totals[6] = None
+        note = "Thiếu giá vốn Shop nên để trống giá vốn và lợi nhuận của kỳ liên quan và tổng cộng. " + note
     if report_key in ("actual_profit", "voucher"):
         cost, profit, missing = (6, 8, 10) if report_key == "actual_profit" else (13, 14, 16)
         if totals[missing]:
@@ -545,7 +555,7 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
             worksheet.write(total_row, col, payload["totals"][col], total_format)
     if payload.get("note"):
         worksheet.merge_range(total_row + 2, 0, total_row + 2, last, payload["note"], caption_format)
-        worksheet.set_row(total_row + 2, 36)
+        worksheet.set_row(total_row + 2, 84 if len(payload["note"]) > 300 else 48)
     worksheet.freeze_panes(header_row + 1, 1)
     if report_key != "stock_card":
         worksheet.autofilter(header_row, 0, len(rows) + header_row, last)

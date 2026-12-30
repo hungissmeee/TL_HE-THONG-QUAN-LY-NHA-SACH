@@ -128,7 +128,8 @@ def member_suggestions(payload: PhonePrefix, response: Response,
     _require_create(context)
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return {"phones": HoaDonRepository(context.db).member_phone_suggestions(payload.prefix)}
+        matches = HoaDonRepository(context.db).member_phone_suggestions(payload.prefix)
+        return {"phones": [item["phone"] for item in matches], "members": matches}
     except Exception as exc:
         raise HTTPException(503, "Chưa tải được gợi ý. Hãy nhập đủ số điện thoại để tra.") from exc
 

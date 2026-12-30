@@ -109,7 +109,8 @@ const explanations: Record<string,string> = {
   "Số đơn đã giao":"Đếm một lần mỗi đơn đặt trong kỳ đã giao thành công theo vận đơn mới nhất, kể cả đơn đã hoàn tất.",
   "Số đơn":"Cộng hóa đơn hợp lệ tại quầy và đơn Shop giao thành công trong kỳ. Phiếu hoàn tiền không tạo thêm đơn.",
   "Doanh số":"Tiền hàng sau giảm giá, chưa trừ tiền hoàn.",
-  "Doanh thu":"Tiền bán hàng tại quầy sau giảm giá, chưa trừ tiền hoàn.",
+  "Số đơn bán":"Mỗi hóa đơn hợp lệ hoặc đơn Shop giao thành công tính một lần. Phiếu hoàn không tạo thêm đơn.",
+  "Doanh thu":"Tiền hàng sau giảm giá, chưa trừ tiền hoàn.",
   "Doanh số sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
   "Doanh thu sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
   "Doanh số sau giảm":"Tiền hàng sau khi trừ giảm giá.",
@@ -117,7 +118,7 @@ const explanations: Record<string,string> = {
   "Thu chuyển khoản":"Bao gồm cả VNPAY, chưa trừ tiền hoàn.",
   "Lợi nhuận":"Doanh thu trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng.",
   "Giá trị hàng hỏng":"Giá vốn của hàng trả bị hỏng.",
-  "Chênh lệch thu chi":"Tiền thu tại quầy trừ chi nhập hàng và tiền hoàn tại quầy.",
+  "Chênh lệch thu chi":"Tiền hàng đã thu hai kênh trừ chi nhập hàng và tiền hoàn. Loại COD chờ đối soát.",
   "Số lượng bán hai kênh":"Cộng hàng bán tại quầy và hàng Shop đã giao, chưa trừ hàng trả.",
   "Số hội viên":"Mỗi mã hội viên được tính một lần, kể cả khi mua ở cả hai kênh.",
   "Chi tiêu trong năm":"Cộng tiền mua tại quầy và trên Shop từ đầu năm, trừ tiền hoàn và phí giao hàng.",
@@ -129,13 +130,15 @@ const explanations: Record<string,string> = {
   "Chi phí dự kiến":"Số lượng cần nhập nhân với giá nhập hiện tại của từng mặt hàng.",
   "Giá trị đầu kỳ":"Ước tính theo giá nhập hiện tại.",
   "Giá trị cuối kỳ":"Ước tính theo giá nhập hiện tại.",
-  "Chứng từ hợp lệ":"Gồm hóa đơn hợp lệ và phiếu đổi trả, loại trừ hóa đơn đã hủy.",
+  "Chứng từ hợp lệ":"Gồm hóa đơn hợp lệ, đơn Shop giao thành công và chứng từ hoàn hai kênh.",
   "Tiền cần đối soát":"Tiền VNPAY đã thu nhưng chưa có hóa đơn hợp lệ.",
   "COD chờ đối soát":"Tiền thu hộ gồm cả phí giao hàng, chưa đối soát với đơn vị vận chuyển.",
   "COD đã đối soát":"Tiền thu hộ gồm cả phí giao hàng, đã đối soát với đơn vị vận chuyển.",
 };
 
 export function metricExplanation(report:ReportData, column:number) {
+  if(report.key==="revenue" && column===2)
+    return "Quầy theo ngày bán và Shop theo ngày giao thành công tại Việt Nam. Sau giảm giá, trước hoàn, không gồm phí giao hàng.";
   if(report.key==="actual_profit" && column===8)
     return "Doanh thu sau hoàn trừ giá vốn và giá trị hàng hỏng, chưa trừ chi phí vận hành.";
   if(report.key==="voucher" && column===14)
@@ -167,6 +170,7 @@ export function makeSeries(report:ReportData, rows:unknown[][], group:number, me
     if(interval) key=periodKey(key,interval);
     // Keep the original invoice reference in the table and exported workbook only.
     else if(documentType && key.startsWith("Đổi trả ·")) key="Đổi trả";
+    else if(documentType && key.startsWith("Hoàn Shop ·")) key="Hoàn Shop";
     else if(codeColumn!==undefined) {
       const code=String(row[codeColumn]??"").trim();
       // A product can occur on many documents. Count distinct codes, not rows.
