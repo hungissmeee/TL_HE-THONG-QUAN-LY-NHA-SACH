@@ -18,8 +18,8 @@ class CaLamViecService:
     def get_server_time(self):
         return self.repository.get_server_time()
 
-    def list_employee_shifts(self, username, is_accountant=False):
-        return self.repository.list_employee_shifts(username, is_accountant)
+    def list_employee_shifts(self, username, include_unclosed=False):
+        return self.repository.list_employee_shifts(username, include_unclosed)
 
     def register_current_shift(self, shift_id, username):
         return self.repository.register_current_shift(
@@ -28,6 +28,9 @@ class CaLamViecService:
 
     def record_closing_cash(self, shift_id, username, amount):
         shift_id = self._validate_shift_id(shift_id)
+        username = str(username or "").strip()
+        if not username or len(username) > 20:
+            raise PermissionError("Tài khoản chốt ca không hợp lệ.")
         value = self.parse_cash(amount, "tiền cuối ca")
         return self.repository.record_closing_cash(shift_id, username, value)
 

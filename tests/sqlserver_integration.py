@@ -423,6 +423,89 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 code, {"name": "Mai Anh", "phone": "0901234567"})
             self.assertEqual(row, (code, "Mai Anh", "Thu ngân", "0901234567"))
 
+    def test_closing_cash_roles_boundaries_and_concurrent_writers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from threading import Barrier
+        from core.ca_lam_viec.repository import CaLamViecRepository
+        from core.ca_lam_viec.service import CaLamViecService
+
+        password = temporary_password()
+        users = (
+            ("ci_close_mgr", "rl_QuanLy", "Quản lý"),
+            ("ci_close_acc", "rl_KeToan", "Kế toán"),
+            ("ci_close_cash", "rl_ThuNgan", "Thu ngân"),
+            ("ci_close_stock", "rl_NhanVienKho", "Nhân viên kho"),
+            ("ci_close_wrong", "rl_QuanLy", "Kế toán"),
+        )
+        for login, role, label in users:
+            self.master.execute(f"CREATE LOGIN [{login}] WITH PASSWORD=N'{password}'")
+            execute_batches(self.database, f"""
+                CREATE USER [{login}] FOR LOGIN [{login}];
+                ALTER ROLE [{role}] ADD MEMBER [{login}];
+                INSERT dbo.NHAN_VIEN (MANV,TENNV,VAITRO) VALUES ('{login}',N'Ca thử',N'{label}');
+            """, "Closing cash roles")
+
+        def shift(number, end_minutes):
+            key = self.database.execute("""
+                DECLARE @End DATETIME2 = DATEADD(MINUTE, ?, SYSDATETIME());
+                DECLARE @Start DATETIME2 = DATEADD(HOUR,-2,@End);
+                INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
+                OUTPUT INSERTED.MACA
+                VALUES (?,CAST(@Start AS TIME),CAST(@End AS TIME),CAST(@Start AS DATE),0);
+            """, end_minutes, number).fetchval()
+            self.addCleanup(self.database.execute, "DELETE dbo.CA_LAM_VIEC WHERE MACA=?", key)
+            return key
+
+        ended, active, race = shift(901, 0), shift(902, 60), shift(903, -10)
+
+        def open_db(login):
+            return connect("CSDLQLNHASACH", user=login, autocommit=False,
+                           password=self.admin_password if login == "admin" else password)
+
+        for login, code, actor, key, amount in (
+            ("ci_close_mgr", 52104, "ci_close_mgr", active, 1),
+            ("ci_close_mgr", 52101, "ci_close_mgr", ended, -1),
+            ("ci_close_mgr", 52102, "ci_close_acc", ended, 1),
+            ("ci_close_wrong", 52102, "ci_close_wrong", ended, 1),
+            ("ci_close_acc", 52103, "ci_close_acc", -1, 1),
+            ("ci_close_cash", 229, "ci_close_cash", ended, 1),
+            ("ci_close_stock", 229, "ci_close_stock", ended, 1),
+        ):
+            with self.subTest(login=login, code=code), closing(open_db(login)) as db:
+                with self.assertRaisesRegex(pyodbc.Error, str(code)):
+                    db.execute("EXEC dbo.sp_ChotCa ?,?,?", key, actor, amount)
+                db.rollback()
+
+        for login, key in (("ci_close_mgr", ended), ("ci_close_acc", shift(904, -15)),
+                           ("admin", shift(905, -20))):
+            with closing(open_db(login)) as db:
+                service = CaLamViecService(CaLamViecRepository(db))
+                self.assertTrue(service.record_closing_cash(key, login, 0))
+                with self.assertRaisesRegex(pyodbc.Error, "52105"):
+                    service.record_closing_cash(key, login, 99)
+                self.assertEqual(self.database.execute(
+                    "SELECT TMCUOICA FROM dbo.CA_LAM_VIEC WHERE MACA=?", key).fetchval(), 0)
+
+        start = Barrier(2, timeout=10)
+
+        def attempt(login, amount):
+            with closing(open_db(login)) as db:
+                start.wait()
+                try:
+                    CaLamViecRepository(db).record_closing_cash(race, login, amount)
+                    return amount
+                except pyodbc.Error as exc:
+                    self.assertRegex(str(exc), "52105|52106")
+                    return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, ("ci_close_mgr", "ci_close_acc"), (15, 25)))
+        self.assertEqual(results.count(None), 1)
+        self.assertEqual(self.database.execute(
+            "SELECT TMCUOICA FROM dbo.CA_LAM_VIEC WHERE MACA=?", race).fetchval(),
+            next(value for value in results if value is not None))
+
     def test_shift_manager_can_register_once_and_use_the_shift_for_sales(self):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing

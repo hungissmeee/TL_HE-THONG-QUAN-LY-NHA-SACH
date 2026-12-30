@@ -157,6 +157,7 @@ function ClosingCash({ shift, onClose, onSaved }: {
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const cash = Number(amount);
     if (!amount.trim() || !Number.isFinite(cash) || cash < 0 || !/^\d+(?:\.\d{1,2})?$/.test(amount.trim())) {
       setError("Tiền cuối ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
@@ -228,7 +229,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, busy, error, onClose, onRe
   busy: boolean; onRegister: () => void; onDelete: () => void; onClosingCash: () => void;
 }) {
   const canDelete = shift.trang_thai === "Sắp bắt đầu";
-  const canClose = isAdmin && shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
+  const canClose = shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
   return <Modal title={"Chi tiết ca " + shift.maca} onClose={onClose} wide>
     <div className="detail-content">
       <ErrorText message={error}/>
@@ -264,7 +265,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, busy, error, onClose, onRe
 }
 
 function EmployeeShiftsPage({ user }: { user: User }) {
-  const isAccountant = user.role === "Kế toán";
+  const [canClose, setCanClose] = useState(false);
   const [items, setItems] = useState<EmployeeShift[]>([]);
   const [serverTime, setServerTime] = useState("");
   const [loading, setLoading] = useState(true);
@@ -281,6 +282,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
       const result = await apiRequest<EmployeeShiftsResponse>("/api/v1/shifts/my");
       setItems(result.items);
       setServerTime(result.server_time);
+      setCanClose(result.permissions.can_record_closing_cash);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể tải ca làm việc.");
     } finally { setLoading(false); }
@@ -324,14 +326,14 @@ function EmployeeShiftsPage({ user }: { user: User }) {
       <button className="secondary-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
     </div>
     <div className="inline-notice">
-      {isAccountant
+      {canClose
         ? "Bạn chỉ đăng ký ca đang diễn ra. Kế toán còn có thể xem ca đã kết thúc chưa ghi tiền cuối ca và ghi một lần."
         : "Chỉ hiển thị ca đang diễn ra tại thời điểm hiện tại. Bạn chỉ có thể đăng ký ca đang diễn ra."}
     </div>
     {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
     <div className="table-card">
-      <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
+      <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : canClose ? "Ca đang diễn ra và ca chờ chốt tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
       {pages.controls}
       <div className="table-scroll"><table className="data-table shift-overview-table">
         <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th></tr></thead>
@@ -348,7 +350,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
       </table></div>
     </div>
     {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} error={error}
-      canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null}
+      canClose={canClose && selected.is_ended && selected.tien_cuoi_ca == null}
       onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={message => {
       setClosing(null); setNotice(message); void load();

@@ -219,6 +219,17 @@ class ShiftServiceTests(unittest.TestCase):
             self.repository.closed, (12, "NV002", Decimal("1234.50"))
         )
 
+    def test_closing_cash_checks_actor_amount_and_id_before_writing(self):
+        for actor in (" ", None, "a" * 21):
+            with self.assertRaises(PermissionError):
+                self.service.record_closing_cash(12, actor, "0")
+        for shift, amount in ((0, "0"), (12, "-0.01"), (12, "NaN"), (12, "10000000000000")):
+            with self.assertRaises(ValueError):
+                self.service.record_closing_cash(shift, "QL01", amount)
+        self.assertIsNone(self.repository.closed)
+        self.service.record_closing_cash(12, " QL01 ", "0")
+        self.assertEqual(self.repository.closed, (12, "QL01", Decimal("0.00")))
+
     def test_history_rejects_unknown_period(self):
         with self.assertRaisesRegex(ValueError, "khoảng thời gian"):
             self.service.list_shift_history("forever")

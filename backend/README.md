@@ -87,7 +87,7 @@ Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu t�
 | PATCH | `/api/v1/employees/{employee_code}/status` | Kích hoạt/ngưng SQL Login (chỉ Admin) |
 | GET | `/api/v1/shifts/my` | Ca đang diễn ra của nhân viên; Kế toán thấy thêm ca đã kết thúc chưa chốt |
 | POST | `/api/v1/shifts/{shift_id}/register` | Đăng ký ca đang diễn ra; SQL kiểm tra trùng ca và trạng thái |
-| POST | `/api/v1/shifts/{shift_id}/closing-cash` | Ghi tiền cuối ca một lần (Kế toán/Admin) |
+| POST | `/api/v1/shifts/{shift_id}/closing-cash` | Ghi tiền một lần sau khi ca kết thúc (Quản lý, Kế toán hoặc Admin). Trả 409 nếu ca chưa kết thúc hoặc đã chốt. |
 | GET | `/api/v1/shifts/manager/summary` | Tổng quan ca đang diễn ra và số nhân viên (Quản lý/Admin) |
 | GET | `/api/v1/shifts/manager/current` | Danh sách ca đang diễn ra |
 | GET | `/api/v1/shifts/manager/history` | Lọc lịch sử ca theo thời gian/từ khóa |

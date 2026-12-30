@@ -6,7 +6,8 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.app import create_app
@@ -35,8 +36,8 @@ class FakeShiftService:
     def get_server_time(self):
         return datetime(2026, 12, 1, 9, 30)
 
-    def list_employee_shifts(self, username, is_accountant=False):
-        self.my_args = (username, is_accountant)
+    def list_employee_shifts(self, username, include_unclosed=False):
+        self.my_args = (username, include_unclosed)
         return [(
             10, 1, date(2026, 12, 1), time(7, 0), time(12, 0),
             3, 1, None, 0,
@@ -171,20 +172,48 @@ class ShiftRouteTests(unittest.TestCase):
                 self.assertEqual(raised.exception.status_code, 409)
                 self.assertNotIn("ODBC", raised.exception.detail)
 
-    def test_only_accountant_or_admin_can_record_closing_cash(self):
-        service = FakeShiftService()
-        payload = shifts.ClosingCashWrite(closing_cash=Decimal("10"))
-        with patch.object(shifts, "_service", return_value=service):
-            with self.assertRaises(HTTPException) as raised:
-                shifts.record_closing_cash(10, payload, make_context("NV003", "Quản lý"))
-        self.assertEqual(raised.exception.status_code, 403)
-        self.assertIsNone(service.closing)
+    def test_closing_cash_http_roles_and_authenticated_actor(self):
+        app = FastAPI()
+        app.include_router(shifts.router)
+        path = "/api/v1/shifts/10/closing-cash"
+        with TestClient(app) as client:
+            for user, role, allowed in (
+                ("NV003", "Quản lý", True), ("NV002", "Kế toán", True),
+                ("admin", "Quản trị hệ thống", True), ("NV001", "Thu ngân", False),
+                ("NV004", "Nhân viên kho", False), ("NV005", "Quản trị hệ thống", False),
+                ("", "Quản lý", False), ("admin", "Thu ngân", False),
+            ):
+                service = FakeShiftService()
+                context = make_context(user, role)
+                app.dependency_overrides[shifts.get_authenticated_context] = lambda: context
+                with self.subTest(user=user, role=role), patch.object(shifts, "_service", return_value=service):
+                    response = client.post(path, json={"closing_cash": "0.00"})
+                    self.assertEqual(response.status_code, 200 if allowed else 403)
+                    self.assertEqual(service.closing, (10, user, Decimal("0.00")) if allowed else None)
+                    if user in {"NV001", "NV002", "NV003", "NV004"}:
+                        data = client.get("/api/v1/shifts/my").json()
+                        self.assertEqual(data["permissions"]["can_record_closing_cash"], allowed)
+                        self.assertEqual(service.my_args, (user, allowed))
 
-        admin = make_context("admin", "Quản trị hệ thống")
-        with patch.object(shifts, "_service", return_value=service):
-            result = shifts.record_closing_cash(10, payload, admin)
-        self.assertTrue(result["recorded"])
-        self.assertEqual(service.closing[1], "admin")
+            context = make_context("NV003", "Quản lý", ["home"])
+            self.assertEqual(client.post(path, json={"closing_cash": 1}).status_code, 403)
+            context = make_context("NV003", "Quản lý")
+            with patch.object(shifts, "_service") as factory:
+                for body in ({"closing_cash": -1}, {"closing_cash": "0.001"},
+                             {"closing_cash": 2, "username": "admin"}, {}, {"closing_cash": None}):
+                    self.assertEqual(client.post(path, json=body).status_code, 422)
+                factory.assert_not_called()
+
+    def test_closing_cash_conflicts_and_sql_errors_are_safe(self):
+        payload = shifts.ClosingCashWrite(closing_cash=Decimal("0"))
+        for code, status in ((52101, 422), (52102, 403), (52103, 404),
+                             (52104, 409), (52105, 409), (52106, 409), (99999, 500)):
+            with self.subTest(code=code), patch.object(shifts, "_service") as factory, patch.object(shifts, "logger"):
+                factory.return_value.record_closing_cash.side_effect = RuntimeError(f"ODBC ({code})")
+                with self.assertRaises(HTTPException) as raised:
+                    shifts.record_closing_cash(10, payload, make_context("NV003", "Quản lý"))
+                self.assertEqual(raised.exception.status_code, status)
+                self.assertNotIn("ODBC", raised.exception.detail)
 
     def test_manager_current_history_detail_and_roster(self):
         service = FakeShiftService()

@@ -4403,16 +4403,16 @@ BEGIN
         IF @TMCUOICA IS NULL OR @TMCUOICA < 0
             THROW 52101, N'Tiền cuối ca phải là số không âm.', 1;
 
-        IF @IsAdmin = 0
-        BEGIN
-            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
-               OR IS_ROLEMEMBER(N'rl_KeToan') <> 1
-               OR NOT EXISTS (
-                    SELECT 1 FROM dbo.NHAN_VIEN
-                    WHERE MANV = @MANV AND VAITRO = N'Kế toán'
-               )
-                THROW 52102, N'Chỉ Kế toán hoặc Admin được chốt tiền cuối ca.', 1;
-        END;
+        IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+           OR NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = @MANV AND (
+                    (@IsAdmin = 1 AND IS_ROLEMEMBER(N'db_owner') = 1 AND VAITRO = N'Quản trị hệ thống')
+                    OR (@IsAdmin = 0 AND IS_ROLEMEMBER(N'rl_QuanLy') = 1 AND VAITRO = N'Quản lý')
+                    OR (@IsAdmin = 0 AND IS_ROLEMEMBER(N'rl_KeToan') = 1 AND VAITRO = N'Kế toán')
+                )
+           )
+            THROW 52102, N'Chỉ Quản lý, Kế toán hoặc Admin đúng tài khoản được chốt tiền cuối ca.', 1;
 
         SELECT @EndAt = EndAt, @ExistingCash = TMCUOICA
         FROM dbo.vw_ThongTinCaLamViec WITH (UPDLOCK, HOLDLOCK)
@@ -7481,7 +7481,7 @@ GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan, rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
