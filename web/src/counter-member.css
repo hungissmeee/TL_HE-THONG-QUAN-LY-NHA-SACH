@@ -18,3 +18,33 @@
 }
 .counter-member-active div {flex:1;min-width:0;overflow-wrap:anywhere}
 .counter-member-active small {margin-top:3px}
+
+.member-suggestions {
+  display:grid;border:1px solid var(--control-border);border-radius:7px;overflow:hidden
+}
+.member-suggestions button {
+  font:inherit;font-weight:550;color:var(--text);background:var(--surface);
+  text-align:left;padding:9px 12px;border:0;min-height:38px
+}
+.member-suggestions button+button {border-top:1px solid var(--border)}
+.member-suggestions button:hover,.member-suggestions [aria-selected=true] {background:var(--active);color:var(--primary)}
+.counter-promotion {min-width:0;display:grid;gap:6px;color:var(--text-secondary);font-size:13px;font-weight:650}
+.counter-offers {
+  width:min(430px,94vw);max-height:85dvh;overflow:auto;margin:auto;border:0;
+  border-radius:12px;padding:18px;background:var(--surface);color:var(--text)
+}
+.counter-offers::backdrop {background:#13233566}
+.counter-offers header {display:flex;justify-content:space-between;align-items:center;gap:10px}
+.counter-offers h3 {margin:0;font-size:18px}
+.counter-offers p {font-size:14px;color:var(--text-secondary)}
+.counter-offer-list {display:grid;gap:9px}
+.counter-offer-list button {
+  padding:12px;border-radius:8px;background:var(--surface);font:inherit;color:var(--text);
+  border:1px solid var(--control-border);text-align:left;display:grid;gap:5px;overflow-wrap:anywhere
+}
+.counter-offer-list button:enabled:hover,.counter-offer-list button[aria-pressed=true] {
+  background:var(--active);border-color:var(--primary);color:var(--primary)
+}
+.counter-offer-list button:disabled {opacity:1;background:var(--surface-raised);color:var(--muted);cursor:not-allowed}
+.counter-offer-list small {font-size:13px}
+.counter-offer-list .offer-shortfall {color:#954100;font-weight:600}

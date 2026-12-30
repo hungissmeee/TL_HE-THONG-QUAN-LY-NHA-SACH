@@ -101,6 +101,16 @@ Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"
 3. Giữ `@GhnEnv = 'staging'` trên máy thử. Không chọn riêng đoạn lệnh nào. Nhấn **F5** để chạy toàn bộ tệp, kiểm tra **Messages** và đóng cửa sổ mà không lưu mật khẩu vào mã nguồn.
 4. Làm mới **Databases**, chọn `CSDLQLNHASACH` rồi chạy [truy vấn kiểm tra](scripts/audit_schema.sql). Bản cài hiện tại có 62 bảng có khóa chính. Đối chiếu [kết quả mong đợi](docs/ONLINE_DATABASE_SETUP.md#kiểm-tra-sau-khi-cài). Tài khoản Shop chỉ thuộc `rl_OnlineStoreApi`, không cấp `db_owner`.
 
+### Cập nhật báo cáo và quầy cho CSDL đang dùng
+
+Nếu CSDL đã có báo cáo tuổi tồn, đề xuất nhập và hội viên tại quầy, hãy sao lưu CSDL, sau đó chạy lệnh sau từ thư mục dự án.
+
+```powershell
+python -m scripts.export_report_update
+```
+
+Lệnh chỉ tạo tệp `CapNhatBaoCaoVaQuay.sql` từ các định nghĩa trong bộ cài. Trong SSMS, mở cửa sổ mới, **chọn đúng CSDL nhà sách đang dùng** và chạy toàn bộ tệp vừa tạo bằng tài khoản quản trị. Tệp cập nhật hàm và thủ tục trong cùng một giao dịch, giữ nguyên dữ liệu và tài khoản. Khởi động lại API và cập nhật giao diện quản trị cùng phiên bản. Xem [cách đọc cảnh báo trên Tổng quan](docs/REPORTS.md#cảnh-báo-trên-tổng-quan).
+
 ## 6. Cấu hình môi trường
 
 ### 6.1. Cài thư viện và tạo tệp cấu hình

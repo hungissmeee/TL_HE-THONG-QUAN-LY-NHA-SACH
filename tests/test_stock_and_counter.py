@@ -135,6 +135,23 @@ class CounterAndStockTests(unittest.TestCase):
         self.db.get_connection.return_value.rollback.assert_called_once()
         self.db.get_connection.return_value.commit.assert_not_called()
 
+    def test_phone_suggestions_restrict_prefix_permission_and_return_phones_only(self):
+        url = "/api/v1/invoices/member/suggestions"
+        self.as_role("Kế toán")
+        self.assertEqual(self.client.post(url, json={"prefix": "09123"}).status_code, 403)
+        self.as_role("Thu ngân")
+        for value in ("0912", "0912%", "0912_", "an@example.test", "1"*15):
+            self.assertEqual(self.client.post(url, json={"prefix": value}).status_code, 422)
+        self.c.execute.assert_not_called()
+        self.c.fetchall.return_value = [("0912300000",), ("0912312345",)]
+        response = self.client.post(url, json={"prefix": "09123"})
+        self.assertEqual(response.json(), {"phones": ["0912300000", "0912312345"]})
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.c.execute.assert_called_once_with("EXEC dbo.sp_GoiYSoDienThoaiTaiQuay ?", "09123")
+        self.c.close.assert_called_once()
+        self.c.execute.side_effect = RuntimeError("database error")
+        self.assertEqual(self.client.post(url, json={"prefix": "09123"}).status_code, 503)
+
     def test_exact_member_lookup_and_explicit_creation(self):
         url = "/api/v1/invoices/member"
         self.as_role("Kế toán")

@@ -116,6 +116,40 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(revenue["headers"][0], "Tháng")
         self.assertEqual(revenue["group_headers"][0]["label"], "BÁN HÀNG")
 
+    def test_quarters_are_available_for_every_period_report_and_excel(self):
+        with patch("backend.routes.reports.BaoCaoRepository", autospec=True) as repository:
+            for key, spec in REPORTS.items():
+                if not spec.get("period"):
+                    continue
+                query = "?start_date=2025-12-15&end_date=2026-01-07&period=quarter"
+                path = "/api/v1/reports/" + key
+                method = getattr(repository.return_value, spec["method"])
+                method.return_value = [[day] + [0]*(len(spec["headers"])-1)
+                                       for day in (date(2025,10,1), date(2026,1,1))]
+                result = self._get_as(self.manager, path + query)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["headers"][0], "Quý")
+                method.assert_called_once_with("2025-12-15", "2026-01-07", "quarter")
+                book = self._get_as(self.manager, path + "/export.xlsx" + query)
+                with ZipFile(BytesIO(book.content)) as archive:
+                    styles = archive.read("xl/styles.xml").decode()
+                    self.assertIn("Quý 4/", styles)
+                    self.assertIn("Quý 1/", styles)
+
+    def test_best_sellers_stock_and_delivered_order_count(self):
+        query = "?start_date=2026-01-01&end_date=2026-03-31"
+        with patch("backend.routes.reports.BaoCaoRepository", autospec=True) as repository:
+            repo = repository.return_value
+            repo.best_sellers_report.return_value = [("SP1","Sách","Cuốn",1,4,5,10,40,50,2,"Sắp hết")]
+            response = self._get_as(self.manager, "/api/v1/reports/best_sellers" + query + "&threshold=2&status=low")
+            repo.best_sellers_report.assert_called_once_with("2026-01-01", "2026-03-31", "", 2, "low")
+            self.assertEqual(response.json()["headers"][-2:], ["Khả dụng", "Cảnh báo tồn kho"])
+            self.assertEqual(response.json()["totals"]["5"], 5)
+            repo.online_sales_report.return_value = [("DH1", date(2026,1,1), 4, 40, 0, 40, 0, 0, 0, None)]
+            result = self._get_as(self.manager, "/api/v1/reports/online_sales" + query).json()
+            self.assertIn("1 đơn giao thành công", result["caption"])
+            self.assertIn("vận đơn mới nhất", result["note"])
+
     def test_daily_sales_report_maps_rows_and_preserves_cancelled_records(self):
         self._authenticate(self.manager)
         with patch("backend.app.connect_as_sql_login", return_value=self.db), patch(

@@ -165,10 +165,10 @@ class BaoCaoRepository:
             (start_date, end_date, keyword or None),
         )
 
-    def best_sellers_report(self, start_date, end_date, keyword=""):
+    def best_sellers_report(self, start_date, end_date, keyword="", threshold=5, status="all"):
         return self._fetch_all(
-            "EXEC dbo.sp_BaoCaoHangBanChay ?, ?, ?",
-            (start_date, end_date, keyword or None),
+            "EXEC dbo.sp_BaoCaoHangBanChay ?, ?, ?, ?, ?",
+            (start_date, end_date, keyword or None, threshold, status),
         )
 
     def overview_best_sellers(self, start_date, end_date, *, include_groups):
@@ -177,7 +177,7 @@ class BaoCaoRepository:
         groups = """
             UNION ALL
             SELECT 'group', CONVERT(VARCHAR(20), G.MANHOM), G.TENNHOM,
-                   SUM(B.QUAY), SUM(B.SHOP), SUM(B.SL)
+                   SUM(B.QUAY), SUM(B.SHOP), SUM(B.SL), MIN(B.KHA_DUNG)
             FROM @Ban B
             JOIN dbo.THANH_VIEN_NHOM M ON M.MASP = B.MASP
             JOIN dbo.NHOM_SAN_PHAM G ON G.MANHOM = M.MANHOM
@@ -188,17 +188,18 @@ class BaoCaoRepository:
             DECLARE @Ban TABLE (
                 MASP VARCHAR(20) PRIMARY KEY, TENSP NVARCHAR(150), DVT NVARCHAR(30),
                 QUAY BIGINT, SHOP BIGINT, SL BIGINT,
-                TIEN_QUAY DECIMAL(38,2), TIEN_SHOP DECIMAL(38,2), TONG DECIMAL(38,2)
+                TIEN_QUAY DECIMAL(38,2), TIEN_SHOP DECIMAL(38,2), TONG DECIMAL(38,2),
+                KHA_DUNG BIGINT, TINH_TRANG NVARCHAR(30)
             );
             INSERT INTO @Ban EXEC dbo.sp_BaoCaoHangBanChay ?, ?;
             WITH Tong AS (
-                SELECT 'product' AS LOAI, MASP AS MA, TENSP AS TEN, QUAY, SHOP, SL FROM @Ban
+                SELECT 'product' AS LOAI, MASP AS MA, TENSP AS TEN, QUAY, SHOP, SL, KHA_DUNG FROM @Ban
                 {groups}
             ), XepHang AS (
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY LOAI ORDER BY SL DESC, TEN, MA) AS STT
                 FROM Tong
             )
-            SELECT LOAI, MA, TEN, QUAY, SHOP, SL FROM XepHang
+            SELECT LOAI, MA, TEN, QUAY, SHOP, SL, KHA_DUNG FROM XepHang
             WHERE STT <= 6 ORDER BY LOAI, STT;
         """, (start_date, end_date))
 
@@ -218,6 +219,12 @@ class BaoCaoRepository:
         return self._fetch_all(
             "EXEC dbo.sp_DeXuatNhapHang ?, ?, ?, ?, ?",
             (through, history, coverage, reserve, keyword or None),
+        )
+
+    def stock_alerts(self, through, history, coverage, reserve, age):
+        return self._fetch_all(
+            "EXEC dbo.sp_CanhBaoTonKho ?, ?, ?, ?, ?",
+            (through, history, coverage, reserve, age),
         )
 
     def actual_profit_report(self, start_date, end_date, period="day"):

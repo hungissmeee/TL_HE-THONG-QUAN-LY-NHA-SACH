@@ -192,7 +192,7 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
         <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
-    {canSeeSales && <SalesOverview refresh={refresh} {...sales}/>}
+    {canSeeSales && <SalesOverview openProduct={openProduct} refresh={refresh} threshold={stock.threshold} {...sales}/>}
     {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
       <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
         {stages.map(({ status, name, icon: Icon }) => (

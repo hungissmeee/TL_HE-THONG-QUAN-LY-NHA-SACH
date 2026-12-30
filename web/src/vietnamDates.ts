@@ -37,6 +37,13 @@ export function dateRange(preset: string, today: string): readonly [string, stri
     end.setUTCDate(0);
     start.setTime(end.getTime());
     start.setUTCDate(1);
+  } else if (preset === "this_quarter" || preset === "last_quarter") {
+    start.setUTCMonth(Math.floor(start.getUTCMonth() / 3) * 3, 1);
+    if (preset === "last_quarter") {
+      end.setTime(start.getTime());
+      end.setUTCDate(0);
+      start.setUTCMonth(start.getUTCMonth() - 3);
+    }
   } else if (preset === "this_year") start.setUTCMonth(0, 1);
   else if (preset === "all") start.setUTCFullYear(1753, 0, 1);
   return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];

@@ -45,6 +45,16 @@ class SqlServerObjectTests(unittest.TestCase):
             raise AssertionError(f"Missing stored procedure: {name}")
         return match.group(1)
 
+    def test_existing_store_update_only_exports_required_objects(self):
+        from scripts.export_report_update import build_update, OBJECTS
+
+        update = build_update()
+        self.assertEqual(update.count("EXEC sys.sp_executesql"), len(OBJECTS))
+        for name in OBJECTS:
+            self.assertIn("dbo." + name, update)
+        self.assertEqual(update.count("GRANT EXECUTE ON"), 2)
+        self.assertNotRegex(update, r"(?i)\b(?:DROP|TRUNCATE|CREATE DATABASE|CREATE LOGIN|DELETE FROM|INSERT INTO)\b")
+
     def test_installation_uses_only_one_consolidated_sql_file(self):
         database_dir = SCRIPT_FILE.parent
         scripts = {p.relative_to(database_dir).as_posix() for p in database_dir.rglob("*.sql")}

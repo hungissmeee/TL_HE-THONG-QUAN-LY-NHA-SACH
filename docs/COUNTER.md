@@ -24,7 +24,7 @@ Phiếu xuất ngoài bán hàng không làm tăng doanh thu, số bán hoặc h
 
 ## Hội viên tại quầy
 
-Trong **Hóa đơn → Tạo hóa đơn**, nhập đủ số điện thoại hoặc email ở **Tích điểm hội viên**, nhấn Enter hoặc nút tra cứu. Đối chiếu tên và hạng trước khi thu tiền. Dùng nút × để bỏ chọn. Để trống nếu bán khách lẻ.
+Trong **Hóa đơn → Tạo hóa đơn**, nhập từ 5 chữ số đầu ở **Tích điểm hội viên** để xem tối đa 5 số của hồ sơ đang hoạt động. Có thể nhập đầu số +84. Bấm vào số phù hợp hoặc dùng phím lên, xuống rồi Enter để tra chính xác. Escape đóng gợi ý. Vẫn có thể nhập đủ số điện thoại hoặc email rồi nhấn Enter hoặc nút tra cứu. Đối chiếu tên và hạng trước khi thu tiền. Dùng nút × để bỏ chọn. Để trống nếu bán khách lẻ.
 
 - Nếu chưa có hồ sơ, nhập **họ tên và email** rồi bấm **Tạo hồ sơ và chọn**. Số điện thoại là tùy chọn. Hệ thống điền sẵn thông tin vừa tra, bạn có thể sửa hoặc xóa số điện thoại trước khi lưu. Khách được ghi nhận ngay trên hóa đơn đầu tiên sau khi thanh toán thành công.
 - Nếu nhiều người dùng chung số điện thoại, tra riêng bằng email. Khi ghép hai máy, cả hai cùng thấy hội viên trên hóa đơn. Bản nháp dùng chung không lưu số điện thoại hoặc email đã nhập.
@@ -54,3 +54,8 @@ Chọn một khách để xem tiến độ lên hạng và lịch sử mua hàng
 - Bấm mã giao dịch để xem các mặt hàng, số lượng, đơn giá, giảm giá, phí giao, tiền hoàn và số tiền được tính hạng. Đơn hủy và đơn hoàn toàn bộ vẫn có trong lịch sử đầy đủ.
 
 Mỗi khách có một mã dùng cho cả hai kênh. Hóa đơn khách lẻ chưa gắn mã không xuất hiện trong lịch sử cá nhân.
+
+
+## Chọn mã tại quầy
+
+Bấm **Chọn mã** bên cạnh ô **Khuyến mãi** để xem mã còn hiệu lực, mức giảm, giá trị tối thiểu và số tiền cần thêm nếu chưa đủ điều kiện. Chọn một mã để áp dụng hoặc **Không dùng mã** để bỏ. Có thể nhập mã trực tiếp. Khi số lượng trong giỏ thay đổi, quầy kiểm tra lại điều kiện trước khi thanh toán.

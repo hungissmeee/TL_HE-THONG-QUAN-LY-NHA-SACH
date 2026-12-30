@@ -2,7 +2,7 @@ import { dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart, type ChartSelection } from "./ReportChart";
-import { periodNames, suggestedPeriod, type Period } from "./reportPeriods";
+import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
@@ -41,6 +41,7 @@ function formatReportDate(value: unknown, period = "day"): string {
   const parts = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(text);
   if (!parts) return text;
   const [, year, month, day, time] = parts;
+  if (period === "quarter") return periodLabel(text, "quarter");
   if (period === "year") return year;
   if (period === "month") return month + "/" + year;
   return day + "/" + month + "/" + year + (time ? " " + time : "");
@@ -347,7 +348,8 @@ export function ReportsPage() {
             <option value="this_month">Tháng này</option><option value="today">Hôm nay</option>
             <option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option>
             <option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option>
-            <option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option>
+            <option value="last_month">Tháng trước</option><option value="this_quarter">Quý này</option>
+            <option value="last_quarter">Quý trước</option><option value="this_year">Năm nay</option>
             <option value="all">Toàn bộ</option><option value="custom">Tùy chọn</option>
           </select>
         </label>
@@ -357,7 +359,8 @@ export function ReportsPage() {
       {activeItem?.period && <label>Tổng hợp
         <select value={resolution} onChange={event => {setResolution(event.target.value);setQuickChange(n=>n+1);}}>
           <option value="auto">Tự động · {periodNames[automatic]}</option>
-          <option value="day">Theo ngày</option><option value="month">Theo tháng</option><option value="year">Theo năm</option>
+          <option value="day">Theo ngày</option><option value="month">Theo tháng</option>
+          <option value="quarter">Theo quý</option><option value="year">Theo năm</option>
         </select>
       </label>}
       {reportKey === "restock" && <>
@@ -456,7 +459,12 @@ export function ReportsPage() {
                   </tr>;
                 }
                 return <tr key={rowIndex}>
-                  {report && columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
+                  {report && columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>
+                    {report.stock_filter && column===report.headers.length-1 ?
+                      <span className="stock-warning" data-level={row[column]==="Hết hàng"?"out":row[column]==="Sắp hết"?"low":"ok"}>
+                        {displayValue(row[column], column, report)}
+                      </span> : displayValue(row[column], column, report)}
+                  </td>)}
                 </tr>;
               })}
           </tbody>

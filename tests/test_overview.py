@@ -43,10 +43,11 @@ class SalesOverviewTests(unittest.TestCase):
         self.repo.channel_sales_report.assert_called_once_with(date(2026, 4, 1), date(2026, 5, 2))
         result = response.json()
         self.assertEqual(result["totals"]["day"],
-                         {"start": "2026-05-02", "orders": 1, "counter": -100, "shop": 40, "amount": -60})
+                         {"start": "2026-05-02", "orders": 1, "delivered": 1, "counter": -100, "shop": 40, "amount": -60})
         self.assertEqual(result["totals"]["month"]["amount"], 130.25)
         self.assertEqual(result["totals"]["quarter"]["amount"], 430.25)
         self.assertEqual(result["totals"]["quarter"]["orders"], 4)
+        self.assertEqual(result["totals"]["quarter"]["delivered"], 2)
         self.assertEqual(result["monthly"], [{"date": "2026-04", "amount": 300},
                                              {"date": "2026-05", "amount": 130.25}])
         self.assertEqual([point["amount"] for point in result["daily"]], [0, 0, 0, 0, 300, 190.25, -60])
@@ -66,12 +67,14 @@ class SalesOverviewTests(unittest.TestCase):
     def test_ranking_uses_the_selected_period_and_respects_group_permissions(self):
         path = "/api/v1/overview/best-sellers"
         self.repo.overview_best_sellers.return_value = [
-            ("group", "7", "Bút", 5, 2, 7), ("product", "SP1", "Bút bi", 3, 1, 4)]
+            ("group", "7", "Bút", 5, 2, 7, 0), ("product", "SP1", "Bút bi", 3, 1, 4, 3)]
         for period, first in [("day", date(2026, 5, 2)), ("month", date(2026, 5, 1)), ("quarter", date(2026, 4, 1))]:
             data = self.client.get(path, params={"period": period}).json()
             self.repo.overview_best_sellers.assert_called_with(first, date(2026, 5, 2), include_groups=True)
             self.assertEqual(data["groups"][0]["total"], 7)
             self.assertEqual(data["products"][0]["code"], "SP1")
+            self.assertEqual(data["products"][0]["available"], 3)
+            self.assertEqual(data["groups"][0]["min_available"], 0)
         self.login("Kế toán")
         self.assertIsNone(self.client.get(path).json()["groups"])
         self.repo.overview_best_sellers.assert_called_with(date(2026, 5, 1), date(2026, 5, 2), include_groups=False)
@@ -93,3 +96,31 @@ class SalesOverviewTests(unittest.TestCase):
                 result = self.client.get("/api/v1/overview/" + path)
                 self.assertEqual(result.status_code, 503)
                 self.assertNotIn("sql", result.text)
+
+    def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):
+        self.repo.stock_alerts.return_value = [
+            ("P1","Sách","Cuốn",8,2,6,30,10,date(2026,4,30),0),
+            ("P2","Bút","Cây",0,0,0,7,6,None,0),
+            ("P3","Lô cũ","Cây",5,0,5,0,-3,date(2026,2,1),1),
+            ("P4","Chưa rõ","Cây",1,0,1,-3,1,None,1),
+            ("P5","Dự phòng","Cây",14,0,14,30,2,date(2026,4,30),0),
+            ("P6","Không bán","Cây",0,0,0,0,2,None,0),
+        ]
+        path = "/api/v1/overview/stock-alerts"
+        result = self.client.get(path).json()
+        self.repo.stock_alerts.assert_called_once_with(date(2026,5,1),30,14,2,90)
+        self.assertEqual((result["start"],result["end"]),("2026-04-02","2026-05-01"))
+        rows = {row["code"]: row for row in result["items"]}
+        self.assertEqual(set(rows), {"P1","P2","P3","P4"})
+        self.assertEqual((rows["P1"]["days_left"],rows["P1"]["reorder"]),(6,10))
+        self.assertEqual(rows["P2"]["days_left"],0)
+        self.assertEqual(rows["P3"]["days_old"],90)
+        self.assertIsNone(rows["P4"]["days_old"])
+        self.assertIsNone(rows["P4"]["days_left"])
+        self.assertEqual(rows["P4"]["reorder"],0)
+        self.client.get(path, params={"history":7,"coverage":21,"reserve":0,"age":180})
+        self.repo.stock_alerts.assert_called_with(date(2026,5,1),7,21,0,180)
+        for params in [{"history":0},{"coverage":-1},{"reserve":-1},{"age":0}]:
+            self.assertEqual(self.client.get(path,params=params).status_code,422)
+        self.login("Thu ngân")
+        self.assertEqual(self.client.get(path).status_code,403)
