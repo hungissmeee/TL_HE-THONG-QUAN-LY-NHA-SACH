@@ -4,9 +4,9 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
-Admin, Quản lý và Kế toán có thể chọn số ngày tính sức bán, số ngày dự trữ, số đơn vị dự phòng và tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
+Chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ, dự phòng và thời gian chờ hàng về. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. **Chưa rõ tuổi** chỉ liệt kê số lượng cần đối chiếu, không có bộ lọc. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
-- **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Quy tắc này phát hiện cả mặt hàng còn nhiều nhưng bán nhanh. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
+- **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Khi hàng khả dụng bằng 0, nhãn **Hết hàng** xuất hiện. Nếu số ngày đủ bán không vượt thời gian chờ hàng về (mặc định 3 ngày), nhãn **Đặt ngay** xuất hiện. Các dòng còn lại ghi **Sắp thiếu**. Thời gian chờ chỉ phân loại mức ưu tiên, không thay đổi số lượng nhập. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
 - **Tồn lâu** mặc định từ 90 ngày. Tuổi tính từ ngày nhập của lô cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước. Một mã có thể còn hàng từ nhiều lô. Đối chiếu lượng bán và hàng đang giữ trước khi quyết định trưng bày lại, bán theo bộ hoặc giảm giá.
 - **Chưa rõ tuổi** hiển thị riêng số đơn vị thiếu lịch sử nhập. Đối chiếu phiếu nhập và kiểm kê. Một mã có thể thuộc nhiều nhóm.
 - **Sản phẩm bán chạy** đánh dấu hàng hết hoặc sắp hết theo ngưỡng ở mục Tồn kho cần bổ sung. Khi xem nhóm, cảnh báo dựa trên mã có lượng khả dụng thấp nhất trong các mã đã bán. Trong Trung tâm báo cáo, cột **Cảnh báo tồn kho** ở bảng bán chạy và bảng tồn hiện tại dùng ngưỡng trong Bộ lọc.
