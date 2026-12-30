@@ -5389,6 +5389,14 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   await page.getByLabel("Tổng hợp").selectOption("year");
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toHaveAccessibleName("2026 · 20.000 đ");
+  for (const [key, start, end] of [
+    ["q1","01-01","03-31"], ["q2","04-01","06-30"], ["q3","07-01","09-30"], ["q4","10-01","12-31"],
+  ]) {
+    await preset.selectOption(key);
+    await expect.poll(() => queries.at(-1)?.get("start_date")).toBe("2026-" + start);
+    expect(queries.at(-1)?.get("end_date")).toBe("2026-" + end);
+    expect(queries.at(-1)?.get("period")).toBe("month");
+  }
   await preset.selectOption("last_quarter");
   await expect(hits).toHaveCount(3);
   expect(queries.at(-1)?.get("start_date")).toBe("2026-04-01");

@@ -295,7 +295,10 @@
   border-radius: 8px;
   font-size: 13px;
 }
-.overview .stock-alerts button { padding: 7px; }
+.overview .stock-alerts { flex-wrap:wrap; border:2px solid #da8b29; }
+.overview .stock-alerts button { padding: 9px; font-size:16px; font-weight:700; }
+.overview .stock-alerts button.out { color:#a52323; }
+.overview .stock-alerts b { font-size:20px; }
 .overview .stock-alerts button + button { position: relative; margin-left: 3px; }
 .stock-alerts button + button::before {
   content: ""; position: absolute; left: -4px; top: 25%; height: 50%; border-left: 1px solid #e1cb9e;

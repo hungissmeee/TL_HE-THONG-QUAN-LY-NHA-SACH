@@ -1962,6 +1962,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(order[3:5], (10, 600))
         alerts = {r[0]: r for r in repo.stock_alerts(day, 2, 7, 2, 90)}
         self.assertEqual(alerts["RP1"][3:8], (8, 2, 6, 4, 10))
+        recent = {r[0]: r for r in repo.stock_alerts(day, 30, 14, 2, 90)}["RP1"]
+        self.assertGreaterEqual(recent[10] / recent[11], 4 / 3)
+        self.assertEqual(recent[7], (recent[10] * 14 + recent[11] - 1) // recent[11] + 2 - 6)
         self.assertFalse(repo.restock_report(day, 2, 1, 0, "RP1"))
         performance = repo.voucher_report(day, day, "VOUCHER-RP")[0]
         self.assertEqual(performance[3:13], (3, 1, 1, Decimal("33.33"), 200, 10, 190, 190, 0, 5))

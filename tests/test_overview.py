@@ -40,7 +40,7 @@ class SalesOverviewTests(unittest.TestCase):
         ]
         response = self.client.get("/api/v1/overview/sales")
         self.assertEqual(response.status_code, 200, response.text)
-        self.repo.channel_sales_report.assert_called_once_with(date(2026, 4, 1), date(2026, 5, 2))
+        self.repo.channel_sales_report.assert_called_once_with(date(2026, 1, 1), date(2026, 5, 2))
         result = response.json()
         self.assertEqual(result["totals"]["day"],
                          {"start": "2026-05-02", "orders": 1, "delivered": 1, "counter": -100, "shop": 40, "amount": -60})
@@ -63,6 +63,13 @@ class SalesOverviewTests(unittest.TestCase):
         for summary in result["totals"].values():
             self.assertEqual(summary["amount"], 0)
             self.assertEqual(summary["start"], "2027-01-01")
+
+    def test_calendar_quarters(self):
+        self.repo.overview_best_sellers.return_value = []
+        for year, quarter, first, last in [(2026, "q4", "10-01", "12-31"), (2027, "q1", "01-01", "03-31")]:
+            self.clock.now.return_value = datetime(year, 1, 1)
+            data = self.client.get("/api/v1/overview/best-sellers?period=" + quarter).json()
+            self.assertEqual((data["start"], data["end"]), (f"{year}-{first}", f"{year}-{last}"))
 
     def test_ranking_uses_the_selected_period_and_respects_group_permissions(self):
         path = "/api/v1/overview/best-sellers"
@@ -98,7 +105,7 @@ class SalesOverviewTests(unittest.TestCase):
                 self.assertNotIn("sql", result.text)
 
     def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):
-        self.repo.stock_alerts.return_value = [
+        rows = [
             ("P1","Sách","Cuốn",8,2,6,30,10,date(2026,4,30),0),
             ("P2","Bút","Cây",0,0,0,7,6,None,0),
             ("P3","Lô cũ","Cây",5,0,5,0,-3,date(2026,2,1),1),
@@ -106,12 +113,17 @@ class SalesOverviewTests(unittest.TestCase):
             ("P5","Dự phòng","Cây",14,0,14,30,2,date(2026,4,30),0),
             ("P6","Không bán","Cây",0,0,0,0,2,None,0),
         ]
+        self.repo.stock_alerts.return_value = [(*row, row[6], 30) for row in rows] + [
+            ("HOT","Mới","Cuốn",12,2,10,9,34,None,0,9,3),
+        ]
         path = "/api/v1/overview/stock-alerts"
         result = self.client.get(path).json()
         self.repo.stock_alerts.assert_called_once_with(date(2026,5,1),30,14,2,90)
         self.assertEqual((result["start"],result["end"]),("2026-04-02","2026-05-01"))
         rows = {row["code"]: row for row in result["items"]}
-        self.assertEqual(set(rows), {"P1","P2","P3","P4"})
+        self.assertEqual(set(rows), {"P1","P2","P3","P4","HOT"})
+        self.assertAlmostEqual(rows["HOT"]["days_left"], 10 / 3)
+        self.assertEqual(rows["HOT"]["reorder"], 34)
         self.assertEqual((rows["P1"]["days_left"],rows["P1"]["reorder"]),(6,10))
         self.assertEqual(rows["P2"]["days_left"],0)
         self.assertEqual(rows["P3"]["days_old"],90)

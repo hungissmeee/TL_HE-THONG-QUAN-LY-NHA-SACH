@@ -180,11 +180,11 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
       </div>
       {stock.data && stock.data.low + stock.data.out > 0 &&
         <div className="stock-alerts" role="group" aria-label="Cảnh báo tồn kho">
-          <TriangleAlert size={16}/>
+          <TriangleAlert size={22}/>
           {stock.data.low > 0 && <button onClick={() => stock.jumpTo("low")}>
             <b>{formatCount(stock.data.low)}</b> sắp hết
           </button>}
-          {stock.data.out > 0 && <button onClick={() => stock.jumpTo("out")}>
+          {stock.data.out > 0 && <button className="out" onClick={() => stock.jumpTo("out")}>
             <b>{formatCount(stock.data.out)}</b> hết hàng
           </button>}
         </div>}

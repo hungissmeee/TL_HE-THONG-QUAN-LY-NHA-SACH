@@ -8,7 +8,7 @@ export const periodNames = {hour:"Giờ", day:"Ngày", month:"Tháng", quarter:"
 // keeps month and day boundaries independent of the browser's time zone.
 export function suggestedPeriod(start:string, end:string, preset?:string): Period {
   if (preset === "all" || start === "1753-01-01") return "year";
-  if (preset === "this_quarter" || preset === "last_quarter") return "month";
+  if (/^q[1-4]$/.test(preset ?? "") || preset === "this_quarter" || preset === "last_quarter") return "month";
   if (preset === "this_year") return "month";
   const days = (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
   if (days > 3 * 366) return "year";

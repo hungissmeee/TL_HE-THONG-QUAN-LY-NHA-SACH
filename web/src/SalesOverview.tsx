@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CalendarDays, CalendarRange, CalendarCheck2, ChartNoAxesCombined, ChartBar } from "lucide-react";
 import { AxisChart, AxisLabels } from "./ReportChart";
+import { quarters } from "./vietnamDates";
 import { periodLabel } from "./reportPeriods";
 import { StockAlerts } from "./StockAlerts";
 import { useOverview } from "./useOverview";
@@ -15,7 +16,7 @@ type Amount = { date: string; amount: number };
 type Summary = { start: string; amount: number; counter: number; shop: number; orders: number; delivered: number };
 export type Sales = {
   updated_at: string; today: string; totals: Record<Period, Summary>;
-  daily: Amount[]; monthly: Amount[];
+  daily: Amount[]; monthly: Amount[]; year_months?: Amount[];
 };
 type Seller = { code: string; name: string; total: number; counter: number; shop: number; available?: number; min_available?: number };
 type Leaders = { start: string; end: string; products: Seller[]; groups: Seller[] | null };
@@ -46,8 +47,10 @@ function RevenueCards({ sales }: { sales: Sales }) {
 
 function RevenueTrend({ sales }: { sales: Sales }) {
   const [period, setPeriod] = useState("week");
-  const monthly = period === "quarter";
-  const values = monthly ? sales.monthly : period === "week" ? sales.daily.slice(-7)
+  const index = quarters.findIndex(q => q.value === period);
+  const monthly = period === "quarter" || index >= 0;
+  const values = index >= 0 ? (sales.year_months ?? []).slice(index * 3, index * 3 + 3)
+    : monthly ? sales.monthly : period === "week" ? sales.daily.slice(-7)
     : sales.daily.filter(item => item.date >= sales.totals.month.start);
   const points = values.map(item => ({
     label: periodLabel(item.date, monthly ? "month" : "day"), value: item.amount,
@@ -59,11 +62,12 @@ function RevenueTrend({ sales }: { sales: Sales }) {
         <option value="week">7 ngày qua</option>
         <option value="month">Tháng này</option>
         <option value="quarter">Quý này</option>
+        {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
       </select>
     </div>
     <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
     <AxisLabels x={monthly ? "Tháng" : "Ngày"} y="Doanh thu (đồng)"/>
-    <AxisChart key={sales.today + period} points={points} pretty={money} line={!monthly && points.length > 1} byTime/>
+    {!points.length ? <p>Quý này chưa bắt đầu.</p> : <AxisChart key={sales.today + period} points={points} pretty={money} line={!monthly && points.length > 1} byTime/>}
   </section>;
 }
 
@@ -77,7 +81,7 @@ function SellerStock({ item, grouped, threshold }: { item: Seller; grouped: bool
 }
 
 function BestSellers({ refresh, threshold }: { refresh: string; threshold: number }) {
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = useState<Period | typeof quarters[number]["value"]>("month");
   const [view, setView] = useState<"groups" | "products">("groups");
   const { data, error, loading } = useOverview<Leaders>("best-sellers?period=" + period, refresh);
   const groups = data?.groups ?? [];
@@ -89,6 +93,7 @@ function BestSellers({ refresh, threshold }: { refresh: string; threshold: numbe
       <h2><ChartBar size={19}/>{grouped ? "Nhóm hàng bán chạy" : "Sản phẩm bán chạy"}</h2>
       <select aria-label="Kỳ bán chạy" value={period} onChange={e => setPeriod(e.target.value as Period)}>
         {periods.map(({key, label}) => <option key={key} value={key}>{label}</option>)}
+        {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
       </select>
     </div>
     {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tải xếp hạng…</p> :

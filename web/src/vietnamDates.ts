@@ -22,11 +22,20 @@ function todayIso(): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 }
 
+export const quarters = [
+  {value:"q1", label:"Quý 1"}, {value:"q2", label:"Quý 2"},
+  {value:"q3", label:"Quý 3"}, {value:"q4", label:"Quý 4"},
+] as const;
+
 export function dateRange(preset: string, today: string): readonly [string, string] {
   // Use calendar arithmetic on the Vietnamese date even on a device in another zone.
   const start = new Date(today + "T00:00:00Z");
   const end = new Date(start);
-  if (preset === "yesterday") {
+  const quarter = quarters.findIndex(q => q.value === preset);
+  if (quarter >= 0) {
+    start.setUTCMonth(quarter * 3, 1);
+    end.setUTCMonth(quarter * 3 + 3, 0);
+  } else if (preset === "yesterday") {
     start.setUTCDate(start.getUTCDate() - 1);
     end.setTime(start.getTime());
   } else if (preset === "last_7_days") start.setUTCDate(start.getUTCDate() - 6);

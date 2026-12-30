@@ -51,7 +51,7 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
                     "Khả dụng", "SL bán ròng", "Tồn mục tiêu", "Giá nhập hiện tại", "Lý do"],
         "money_cols": [4, 10], "number_cols": [3, 5, 6, 7, 8, 9], "sum_cols": list(range(3, 10)),
-        "note": "Lấy lượng bán bình quân hai kênh sau hoàn tại quầy × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
+        "note": "Lấy mức bán ròng bình quân ngày cao nhất giữa kỳ đã chọn và 3, 7 ngày gần nhất trong kỳ (thêm kỳ từ lần nhập đầu nếu đủ lịch sử) × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
     },
     "actual_profit": {
         "title": "LỢI NHUẬN THỰC TẾ THEO KÊNH", "method": "actual_profit_report", "period": True,

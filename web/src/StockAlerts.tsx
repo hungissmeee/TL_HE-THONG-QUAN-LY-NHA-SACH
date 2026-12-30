@@ -6,7 +6,7 @@ import { periodLabel } from "./reportPeriods";
 
 type Item = {
   code: string; name: string; unit: string; on_hand: number; held: number; available: number;
-  sold: number; days_left: number | null; reorder: number; oldest: string | null;
+  sold: number; forecast_sold: number; forecast_days: number; days_left: number | null; reorder: number; oldest: string | null;
   days_old: number | null; unknown: number;
 };
 type Alerts = { start: string; end: string; items: Item[] };
@@ -92,7 +92,9 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
         </div>
         {items.slice(start,start+pageSize).map(item=><button type="button" key={item.code} onClick={()=>openProduct(item.code)}>
           <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
-          <span data-label="Bán ròng">{number.format(item.sold)}</span>
+          <span data-label="Bán ròng">{number.format(item.sold)}
+            {item.forecast_days < history && item.reorder > 0 &&
+              <small>Bán ròng {number.format(item.forecast_sold)} trong {item.forecast_days} ngày gần nhất</small>}</span>
           <span data-label="Khả dụng">{number.format(item.available)}
             {item.held>0&&<small>Giữ {number.format(item.held)} / {number.format(item.on_hand)}</small>}</span>
           <span>{category==="risk" ? <b className="stock-warning" data-level={(item.days_left??0)<1?"out":"low"}>{remaining(item)}</b>
@@ -109,7 +111,7 @@ export function StockAlerts({refresh, openProduct}: {refresh: string; openProduc
       <details className="overview-formula">
         <summary>Cách tính dự báo và tuổi tồn</summary>
         <p>Bán ròng gồm lượng bán tại quầy và lượng Shop giao thành công, trừ hàng hoàn tiền tại quầy và hàng Shop đã kiểm nhận trả.
-          Chia cho {history} ngày trọn vẹn để tính bình quân ngày. Lượng khả dụng đã trừ hàng đang giữ.</p>
+          So sánh bình quân ngày trong 3, 7 và {history} ngày trọn vẹn gần nhất. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
         <p>Cảnh báo khi lượng khả dụng chia cho sức bán bình quân còn dưới {coverage} ngày.
           Mức cần nhập bằng lượng dự kiến bán trong {coverage} ngày làm tròn lên, cộng {reserve} đơn vị dự phòng rồi trừ lượng khả dụng.
           Chỉ dự báo khi bán ròng dương. Kiểm tra hàng đang về trước khi đặt.</p>

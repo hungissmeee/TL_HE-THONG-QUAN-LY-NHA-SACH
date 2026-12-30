@@ -1,4 +1,4 @@
-import { dateRange, useVietnamToday } from "./vietnamDates";
+import { quarters, dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart, type ChartSelection } from "./ReportChart";
@@ -349,7 +349,9 @@ export function ReportsPage() {
             <option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option>
             <option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option>
             <option value="last_month">Tháng trước</option><option value="this_quarter">Quý này</option>
-            <option value="last_quarter">Quý trước</option><option value="this_year">Năm nay</option>
+            <option value="last_quarter">Quý trước</option>
+            {quarters.map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
+            <option value="this_year">Năm nay</option>
             <option value="all">Toàn bộ</option><option value="custom">Tùy chọn</option>
           </select>
         </label>

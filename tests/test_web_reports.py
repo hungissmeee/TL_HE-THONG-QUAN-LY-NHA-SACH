@@ -116,6 +116,21 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(revenue["headers"][0], "Tháng")
         self.assertEqual(revenue["group_headers"][0]["label"], "BÁN HÀNG")
 
+    def test_calendar_quarter_table_and_export_match(self):
+        with patch("backend.routes.reports.BaoCaoRepository", autospec=True) as repository:
+            for key, spec in REPORTS.items():
+                if not spec.get("period"):
+                    continue
+                method = getattr(repository.return_value, spec["method"])
+                method.return_value = []
+                for start, end in [("2026-10-01", "2026-12-31"), ("2027-01-01", "2027-03-31")]:
+                    for suffix in ("", "/export.xlsx"):
+                        method.reset_mock()
+                        path = f"/api/v1/reports/{key}{suffix}?start_date={start}&end_date={end}&period=month"
+                        response = self._get_as(self.manager, path)
+                        self.assertEqual(response.status_code, 200)
+                        method.assert_called_once_with(start, end, "month")
+
     def test_quarters_are_available_for_every_period_report_and_excel(self):
         with patch("backend.routes.reports.BaoCaoRepository", autospec=True) as repository:
             for key, spec in REPORTS.items():
