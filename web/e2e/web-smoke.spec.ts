@@ -5868,7 +5868,7 @@ test("dashboard separates report access from warehouse and order access", async 
   await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:{...bestOverview,groups:null}}));
   await page.reload();
   await expect(page.getByText("Doanh thu hôm nay")).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Sản phẩm bán chạy"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Sản phẩm bán chạy",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Tổng quan"})).toHaveCount(1);
   expect(paths).not.toContain("orders");
   expect(paths).not.toContain("stock");
@@ -5986,7 +5986,7 @@ test("delivered metric counts orders separately from units and switches axis lab
   await expect(page.locator(".chart-axis-y")).toHaveText("Số đơn giao thành công (đơn)");
 });
 
-test("dashboard keeps all alerts when switching chart scope and grouping sales by time", async ({page}) => {
+async function openStockChart(page: import("@playwright/test").Page) {
   await mockManagerSession(page);
   const names = ["Dế Mèn phiêu lưu ký", "Bút bi Thiên Long", "Nhà giả kim", "Vở ô ly 96 trang", "Đất rừng phương Nam"];
   const daily = [[8,4,9,6,10,7,11], [4,6,4,8,6,9,6], [2,5,3,5,8,4,7], [4,2,6,2,4,5,3], [1,3,2,4,2,3,5]];
@@ -6000,7 +6000,7 @@ test("dashboard keeps all alerts when switching chart scope and grouping sales b
       name, code: "SP00" + (i+1), unit: i === 1 ? "Cây" : "Cuốn",
       sold: daily[i].reduce((a,b) => a+b),
       hours: daily[i].flatMap((quantity,day) => day === 0 && i === 0
-        ? [[offset+8,9],[offset+17,-1]] : [[offset+day*24+8,quantity]]),
+        ? [[offset+1,-1],[offset+8,9]] : [[offset+day*24+8,quantity]]),
     }));
     const items = leaders.map(({hours,...item},i) => ({ ...item, on_hand:i+1, available:i+1, held:0,
       reorder:2*item.sold+10-i-1, forecast_days:7, forecast_sold:item.sold, days_left:(i+1)*7/item.sold }));
@@ -6020,6 +6020,11 @@ test("dashboard keeps all alerts when switching chart scope and grouping sales b
   const values = chart.locator(".stock-sales-row b");
   const totals = chart.locator(".stock-sales-row strong");
   await expect(chart.locator("polyline")).toHaveCount(5);
+  return {panel,chart,plot,interval,values,totals,requests};
+}
+
+test("dashboard keeps every alert and the selected page when switching the chart scope", async ({page}) => {
+  const {panel,chart,totals,values,requests} = await openStockChart(page);
   const initialRequests = requests.length;
   await expect(totals).toHaveText(["55","43","34","26","20"]);
   await expect(values).toHaveText(["11","6","7","3","5"]);
@@ -6035,15 +6040,6 @@ test("dashboard keeps all alerts when switching chart scope and grouping sales b
   await scope.selectOption("risk");
   await expect(chart).not.toContainText("Sổ tay bìa da");
   await panel.getByRole("button", {name:"Trang cảnh báo trước"}).click();
-  await plot.press("Home");
-  await expect(values.first()).toHaveText("8");
-  await interval.selectOption("hour");
-  await expect(plot).toHaveAttribute("aria-valuemax","168");
-  await plot.press("Home");
-  await expect(values.first()).toHaveText("0");
-  for (let i=0; i<17; i++) await plot.press("ArrowRight");
-  await expect(chart).toContainText("17:00 · 30/12/2026");
-  await expect(values.first()).toHaveText("-1");
   for (const width of [320,390,768,1024,1280,1440]) {
     await page.setViewportSize({width,height:800});
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -6052,6 +6048,21 @@ test("dashboard keeps all alerts when switching chart scope and grouping sales b
     if (width >= 1024) expect(left.x + left.width).toBeLessThan(right.x);
     else expect(left.y + left.height).toBeLessThan(right.y);
   }
+  expect(requests).toHaveLength(initialRequests);
+});
+
+test("dashboard groups net units by hour and calendar periods across the year boundary", async ({page}) => {
+  const {panel,chart,plot,interval,values,totals,requests} = await openStockChart(page);
+  const initialRequests = requests.length;
+  await plot.press("Home");
+  await expect(values.first()).toHaveText("8");
+  await interval.selectOption("hour");
+  await expect(plot).toHaveAttribute("aria-valuemax","168");
+  await plot.press("Home");
+  await expect(values.first()).toHaveText("0");
+  await plot.press("ArrowRight");
+  await expect(chart).toContainText("01:00 · 30/12/2026");
+  await expect(values.first()).toHaveText("-1");
   await interval.selectOption("week");
   await expect(chart).toContainText("04/01 – 05/01/2027");
   await expect(values.first()).toHaveText("18");
