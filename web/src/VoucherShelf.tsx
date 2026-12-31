@@ -1,4 +1,4 @@
-import { vietnamDate, vietnamHourMinute } from "./vietnamDates";
+import { parseVietnamDate, vietnamDate, vietnamHourMinute } from "./vietnamDates";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Check, ChevronRight, CircleAlert, CircleHelp, LockKeyhole, TicketPercent, Truck } from "lucide-react";
 import { ModalDialog } from "./ModalDialog";
@@ -43,8 +43,7 @@ function estimate(offer:Offer,fee?:number){
 }
 
 function expiry(value:string) {
-  // SQL stores the promotion's wall-clock time in Vietnam, without an offset.
-  const date = new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value+"+07:00");
+  const date = parseVietnamDate(value);
   return {
     date: vietnamDate.format(date).split("/").join("."),
     time: vietnamHourMinute.format(date),

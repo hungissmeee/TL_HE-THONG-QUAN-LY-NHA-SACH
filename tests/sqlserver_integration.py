@@ -163,7 +163,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             CREATE USER ci_payment_cashier FOR LOGIN ci_payment_cashier;
             ALTER ROLE rl_ThuNgan ADD MEMBER ci_payment_cashier;
             INSERT dbo.NHAN_VIEN(MANV,TENNV,VAITRO) VALUES ('ci_payment_cashier',N'An',N'Thu ngân');
-            DECLARE @Start DATETIME2=DATEADD(HOUR,-1,SYSDATETIME());
+            DECLARE @Start DATETIME2=DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME()));
             INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
             VALUES (1,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,2,@Start)),CONVERT(DATE,@Start),0);
             INSERT dbo.LAMCA(MANV,MACA) SELECT 'ci_payment_cashier', MACA FROM dbo.CA_LAM_VIEC;
@@ -259,7 +259,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(repo.payments(ref)[0]["status"], "THAT_BAI")
             else:
                 # DATETIME2(3) can round the current timestamp up. Use an unambiguously expired hold.
-                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=DATEADD(SECOND,-1,SYSUTCDATETIME()) WHERE THAM_CHIEU=?", ref)
+                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=DATEADD(SECOND,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE THAM_CHIEU=?", ref)
                 self.assertEqual(repo.payments(ref)[0]["status"], "HET_HAN")
             self.assertEqual(inventory(), (1, 1, 2))
             self.assertEqual(notify(ref, vnp_TransactionNo=str(i+100)), "00")
@@ -270,7 +270,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         cash = create_invoice(InvoiceCreate(items=[{"product_code": "CI-PAY", "quantity": 1}],
                                             cash=100000), staff)["mahd"]
         reports = BaoCaoRepository(admin)
-        day = admin.execute("SELECT CAST(GETDATE() AS DATE)").fetchone()[0]
+        day = admin.execute("SELECT CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE)").fetchone()[0]
         self.assertEqual(reports.daily_sales_report(day, day, keyword="987654")[0][12:],
                          ("Chuyển khoản · VNPAY", "987654", 0, 50000))
         self.assertEqual(reports.daily_sales_report(day, day, keyword="Tiền mặt")[0][0], cash)
@@ -285,7 +285,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0][-2:], (50000, 100000))
 
-        day_vn = admin.execute("SELECT CAST(DATEADD(HOUR,7,SYSUTCDATETIME()) AS DATE)").fetchone()[0]
+        day_vn = admin.execute("SELECT CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE)").fetchone()[0]
         with self.assertRaises(pyodbc.Error):
             BaoCaoRepository(db).counter_vnpay_report(day_vn, day_vn)
         db.rollback()
@@ -325,7 +325,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     payment_id = db.execute("""
                         INSERT dbo.vw_VnpayQuay(THAM_CHIEU,PHUONG_THUC,TAI_KHOAN,TYLEGIAM,SOTIEN,HAN_GIU)
                         OUTPUT INSERTED.MATT
-                        VALUES (?,'VNPAY','admin',0,12345,DATEADD(MINUTE,15,SYSUTCDATETIME()))
+                        VALUES (?,'VNPAY','admin',0,12345,DATEADD(MINUTE,15,DATEADD(HOUR, 7, SYSUTCDATETIME())))
                     """, ref).fetchval()
                     if price is not None:
                         db.execute("""
@@ -448,7 +448,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         def shift(number, end_minutes):
             key = self.database.execute("""
-                DECLARE @End DATETIME2 = DATEADD(MINUTE, ?, SYSDATETIME());
+                DECLARE @End DATETIME2 = DATEADD(MINUTE, ?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
                 DECLARE @Start DATETIME2 = DATEADD(HOUR,-2,@End);
                 INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
                 OUTPUT INSERTED.MACA
@@ -522,7 +522,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
             VALUES ('CI-SHIFT',N'Sách',N'Cuốn',100,60,10,0);
             -- Simulate two overlapping shifts left by an older version.
-            DECLARE @Start DATETIME2 = DATEADD(HOUR,-1,SYSDATETIME());
+            DECLARE @Start DATETIME2 = DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME()));
             INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
             VALUES (81,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,2,@Start)),CONVERT(DATE,@Start),0),
                    (82,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,3,@Start)),CONVERT(DATE,@Start),0);
@@ -564,6 +564,44 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             })
             row = self.database.cursor().execute("SELECT MANV,MACA FROM dbo.HOA_DON WHERE MAHD=?", code).fetchone()
             self.assertEqual(tuple(row), (login, shift_id))
+
+    def test_vietnam_time_upgrade_shifts_only_utc_fields_once(self):
+        from backend.online_database import require_vietnam_clock
+        from scripts.export_timezone_update import build_update
+
+        # Keep this fixture isolated from all live checkout/session tests.
+        db = connect()
+        self.addCleanup(db.close)
+        source = (ROOT / "database/script.sql").read_text(encoding="utf-8-sig")
+        source = source.replace("CSDLQLNHASACH", "BookHub_Time_CI")
+        source = source.replace("NGAYXUAT DATETIME NOT NULL DEFAULT (DATEADD(HOUR, 7, SYSUTCDATETIME()))",
+                                "NGAYXUAT DATETIME NOT NULL DEFAULT GETDATE()")
+        source = source.replace("DEFAULT (DATEADD(HOUR, 7, SYSUTCDATETIME()))", "DEFAULT (SYSUTCDATETIME())")
+        execute_batches(db, source, "isolated legacy clocks")
+        execute_batches(db, """
+            EXEC sys.sp_dropextendedproperty @name=N'BookHub.TimeZone';
+            INSERT dbo.BOOKHUB_WEB_SESSION(SESSION_HASH,USERNAME,SQL_PASSWORD_CIPHER,PRINCIPAL_JSON,
+                                          CSRF_TOKEN,CREATED_AT,LAST_SEEN_AT,EXPIRES_AT)
+            VALUES (REPLICATE('A',64),'admin','test',N'{}','test',
+                    '2026-12-31T16:59:59.999','2026-12-31T17:00:00','2026-12-31T17:15:00');
+            INSERT dbo.PHIEU_XUAT(MAPXK,KHOA_GUI,NGAYXUAT,MANV,LOAI)
+                VALUES ('TZ-1',NEWID(),'2027-01-01T00:00:00','admin','HUY');
+        """, "legacy rows")
+        with self.assertRaisesRegex(RuntimeError, "GMT"):
+            require_vietnam_clock(db)
+        upgrade = build_update()
+        for _ in range(2):
+            execute_batches(db, upgrade, "upgrade to GMT+7")
+            require_vietnam_clock(db)
+            times = db.execute("SELECT CREATED_AT,LAST_SEEN_AT,EXPIRES_AT FROM dbo.BOOKHUB_WEB_SESSION").fetchone()
+            self.assertEqual(tuple(times), (datetime(2026, 12, 31, 23, 59, 59, 999000),
+                                            datetime(2027, 1, 1), datetime(2027, 1, 1, 0, 15)))
+            self.assertEqual(db.execute("SELECT NGAYXUAT FROM dbo.PHIEU_XUAT").fetchval(), datetime(2027, 1, 1))
+        db.execute("INSERT dbo.PHIEU_XUAT(MAPXK,KHOA_GUI,MANV,LOAI) VALUES ('TZ-2',NEWID(),'admin','HUY');")
+        delta = db.execute("""
+            SELECT DATEDIFF(second, SYSUTCDATETIME(), NGAYXUAT) FROM dbo.PHIEU_XUAT WHERE MAPXK='TZ-2'
+        """).fetchval()
+        self.assertAlmostEqual(delta, 7 * 3600, delta=10)
 
     def test_verified_backup_restores_data_and_service_role_in_isolation(self):
         """Run the PowerShell scripts' SQL batches in the disposable SQL Server container."""
@@ -987,11 +1025,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Six digits are minimum padding, not a limit. Do not wrap to 000000.
         cursor.execute("""
             INSERT dbo.PHIEU_NHAP(MAPN, NGAYNHAP, LOAIPHIEUNHAP, MANCC)
-                VALUES ('PN999999', SYSDATETIME(), N'Nhập hàng', 'NCC001');
+                VALUES ('PN999999', DATEADD(HOUR, 7, SYSUTCDATETIME()), N'Nhập hàng', 'NCC001');
             INSERT dbo.HOA_DON(MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI)
-                VALUES ('HD999999', SYSDATETIME(), 0, 1);
+                VALUES ('HD999999', DATEADD(HOUR, 7, SYSUTCDATETIME()), 0, 1);
             INSERT dbo.PHIEU_DOI_TRA(MAPDT, NGAY_DOI_TRA, LY_DO, TONG_TIEN_HOAN, MAHD, MANV)
-                VALUES ('PDT999999', SYSDATETIME(), N'Kiểm tra mã', 0, 'HD999999', 'admin');
+                VALUES ('PDT999999', DATEADD(HOUR, 7, SYSUTCDATETIME()), N'Kiểm tra mã', 0, 'HD999999', 'admin');
         """)
         issue_documents("PN1000000", "HD1000000", "PDT1000000")
         issue_documents("PN1000001", "HD1000001", "PDT1000001")
@@ -1126,7 +1164,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             execute_batches(db, """
-                DECLARE @Now datetime2=SYSUTCDATETIME(), @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                DECLARE @Now datetime2=DATEADD(HOUR, 7, SYSUTCDATETIME()), @VN datetime=DATEADD(HOUR, 7, SYSUTCDATETIME());
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
                     VALUES ('TAG-F','Tag',20,DATEADD(HOUR,-1,@VN),DATEADD(HOUR,1,@VN),'flash');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB,MAKM)
@@ -1145,11 +1183,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
                     VALUES ('TAG-NCC','123456','Tag','A','TAG-NCC');
                 INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
-                    ('TAG-P0',DATEADD(DAY,-31,GETDATE()),N'Nhập mua','TAG-NCC',1),
-                    ('TAG-P1',DATEADD(DAY,-29,GETDATE()),N'Nhập bổ sung','TAG-NCC',1),
-                    ('TAG-P2',DATEADD(DAY,-1,GETDATE()),N'Nhập bổ sung','TAG-NCC',1),
-                    ('TAG-P3',DATEADD(DAY,-1,GETDATE()),N'Nhập mua','TAG-NCC',0),
-                    ('TAG-P4',DATEADD(DAY,1,GETDATE()),N'Nhập mua','TAG-NCC',1);
+                    ('TAG-P0',DATEADD(DAY,-31,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập mua','TAG-NCC',1),
+                    ('TAG-P1',DATEADD(DAY,-29,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập bổ sung','TAG-NCC',1),
+                    ('TAG-P2',DATEADD(DAY,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập bổ sung','TAG-NCC',1),
+                    ('TAG-P3',DATEADD(DAY,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập mua','TAG-NCC',0),
+                    ('TAG-P4',DATEADD(DAY,1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập mua','TAG-NCC',1);
                 INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
                     ('TAG-P0','TAG-A',1000,10,0),('TAG-P0','TAG-C',1000,10,0),
                     ('TAG-P1','TAG-C',1000,2,0),('TAG-P2','TAG-C',1000,8,0),
@@ -1233,7 +1271,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
                 SELECT MADH,'TAG-A',N'Bút A',5000,0,5 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
-                SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(DAY,IIF(MADH='TAG-OLD',-31,-2),SYSUTCDATETIME())
+                SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(DAY,IIF(MADH='TAG-OLD',-31,-2),DATEADD(HOUR, 7, SYSUTCDATETIME()))
                 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
             """, "Tạo đơn giao và thanh toán thử nhãn")
             c = db.cursor()
@@ -1260,7 +1298,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             c = db.cursor()
             # Hàng thường mới cập nhật và rẻ nhất, còn Flash Sale cũ nhất và đắt nhất.
             c.execute("""
-                DECLARE @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                DECLARE @VN datetime=DATEADD(HOUR, 7, SYSUTCDATETIME());
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
                 VALUES ('PRI-F',N'Flash Sale',10,DATEADD(HOUR,-1,@VN),DATEADD(HOUR,1,@VN),'flash');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB,MAKM)
@@ -1291,7 +1329,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             execute_batches(db, """
-                DECLARE @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                DECLARE @VN datetime=DATEADD(HOUR, 7, SYSUTCDATETIME());
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
                 VALUES ('ORD-A',N'Nhập bổ sung',N'Cây',10000,0,10,1,'20260101'),
                        ('ORD-B',N'Cả hai nhãn',N'Cây',20000,0,10,1,'20260102'),
@@ -1305,9 +1343,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
                     VALUES ('ORD-NCC','123456','Ord','A','ORD-NCC');
                 INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
-                    ('ORD-P1',DATEADD(DAY,-20,GETDATE()),N'Nhập mua','ORD-NCC',1),
-                    ('ORD-P2',DATEADD(DAY,-5,GETDATE()),N'Nhập mua','ORD-NCC',1),
-                    ('ORD-P3',DATEADD(DAY,-1,GETDATE()),N'Nhập bổ sung','ORD-NCC',1);
+                    ('ORD-P1',DATEADD(DAY,-20,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P2',DATEADD(DAY,-5,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P3',DATEADD(DAY,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập bổ sung','ORD-NCC',1);
                 INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
                     ('ORD-P1','ORD-A',1000,10,0),('ORD-P2','ORD-B',1000,10,0),('ORD-P3','ORD-A',1000,3,0);
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI)
@@ -1653,7 +1691,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                          [["BC1","BC2"],["BC4","BC7"]])
         with self.assertRaises(HTTPException):
             choose(1,"BC1")
-        db.execute("UPDATE dbo.BINH_CHON_SACH SET HAN_VONG=DATEADD(SECOND,-1,SYSUTCDATETIME())")
+        db.execute("UPDATE dbo.BINH_CHON_SACH SET HAN_VONG=DATEADD(SECOND,-1,DATEADD(HOUR, 7, SYSUTCDATETIME()))")
         with self.assertRaises(HTTPException):
             vote(Ballot(game_id=g["id"],round=2,slot=1,book="BC1"), session, shop)
         self.assertEqual(advance_due(shop), "ok")
@@ -1798,7 +1836,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_GIAO' WHERE MADH='D1';
             UPDATE dbo.YEU_CAU_TRA_HANG_ONLINE SET TRANGTHAI='CHO_NHAN_HANG',
-                MANV_DUYET='admin', NGAY_DUYET=SYSUTCDATETIME() WHERE MADH='D1';
+                MANV_DUYET='admin', NGAY_DUYET=DATEADD(HOUR, 7, SYSUTCDATETIME()) WHERE MADH='D1';
         """)
         request_id = cursor.execute("SELECT MAYC FROM dbo.YEU_CAU_TRA_HANG_ONLINE WHERE MADH='D1'").fetchval()
         cursor.execute("EXECUTE AS USER='bookhub_online_api';")
@@ -2009,19 +2047,19 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             INSERT dbo.GIU_HANG_DON_HANG (MADH,MASP) VALUES ('RP-D','RP1');
             INSERT dbo.VAN_DON (MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
             VALUES ('RP-A','Test','GIAO_THAT_BAI','20261128',NULL),
-                   ('RP-A','Test','GIAO_THANH_CONG','20261129','2026-12-01T17:00:00'),
-                   ('RP-B','Test','GIAO_THANH_CONG','20261129','2026-12-02T17:00:00'),
+                   ('RP-A','Test','GIAO_THANH_CONG','20261129','2026-12-02T00:00:00'),
+                   ('RP-B','Test','GIAO_THANH_CONG','20261129','2026-12-03T00:00:00'),
                    ('RP-C','Test','DA_HOAN_VE','20261129',NULL);
             INSERT dbo.LICH_SU_DON_HANG (MADH,TRANGTHAI_MOI,NGUON_CAP_NHAT,NGAYCAPNHAT)
-            VALUES ('RP-C','DA_HUY','HE_THONG','2026-12-01T17:00:00');
+            VALUES ('RP-C','DA_HUY','HE_THONG','2026-12-02T00:00:00');
             INSERT dbo.YEU_CAU_TRA_HANG_ONLINE (MADH,MANV_LAP,KENH,LY_DO,KHOA_GUI,DAU_VAN_TAY,NGAY_YEU_CAU)
-            VALUES ('RP-A','admin','CHAT',N'Lỗi','test','test','2026-12-02T16:59:59');
+            VALUES ('RP-A','admin','CHAT',N'Lỗi','test','test','2026-12-02T23:59:59');
             INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MAYC,MASP,SOLUONG) VALUES (SCOPE_IDENTITY(),'RP1',1);
             INSERT dbo.GIU_HANG_DON_HANG(MADH,MASP,GIAVON_XUAT,TRANGTHAI,NGAYCAPNHAT)
             VALUES ('RP-A','RP1',42,'DA_XUAT','20261130');
             INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
             VALUES ('VOUCHER-RP',N'Voucher báo cáo',5,'20261101','20261231','shop');
-            UPDATE dbo.DON_HANG_ONLINE SET NGAYDAT='2026-12-01T17:00:00',
+            UPDATE dbo.DON_HANG_ONLINE SET NGAYDAT='2026-12-02T00:00:00',
                MAKM=CASE WHEN MADH='RP-B' THEN NULL ELSE 'VOUCHER-RP' END WHERE MADH LIKE 'RP-%';
             EXECUTE AS USER = 'ci_reports';
         """)
@@ -2399,7 +2437,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             db.execute("""
-                DECLARE @Now DATETIME = DATEADD(HOUR,7,SYSUTCDATETIME());
+                DECLARE @Now DATETIME = DATEADD(HOUR, 7, SYSUTCDATETIME());
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,PHAM_VI,NGAYBD,NGAYKT)
                 VALUES ('FSCW',N'Giảm giá',20,'flash',DATEADD(HOUR,-2,@Now),DATEADD(HOUR,2,@Now));
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE,MAKM)
@@ -2418,12 +2456,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                  "FSCW")
 
             check(True)
-            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYKT=DATEADD(HOUR,6,SYSUTCDATETIME()) WHERE MAKM='FSCW'")
+            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYKT=DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MAKM='FSCW'")
             check(False)
-            db.execute("""UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,8,SYSUTCDATETIME()),
-                          NGAYKT=DATEADD(HOUR,9,SYSUTCDATETIME()) WHERE MAKM='FSCW'""")
+            db.execute("""UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,1,DATEADD(HOUR, 7, SYSUTCDATETIME())),
+                          NGAYKT=DATEADD(HOUR,2,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MAKM='FSCW'""")
             check(False)
-            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,6,SYSUTCDATETIME()) WHERE MAKM='FSCW'")
+            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MAKM='FSCW'")
             check(True)
             db.execute("EXEC dbo.sp_XoaMemKhuyenMai 'FSCW'").fetchval()
             check(False)
@@ -2491,7 +2529,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.LICH_SU_GOP_KHACH (MA_CU,MAKH) VALUES ('CM-SHOP','CM-OLD');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
                     VALUES ('CM-SP',N'Bút máy',N'Cây',100000,0,100,10000);
-                DECLARE @Jan datetime=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1);
+                DECLARE @Jan datetime=DATEFROMPARTS(YEAR(DATEADD(HOUR, 7, SYSUTCDATETIME())),1,1);
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MAKH) VALUES
                     ('CM-H1',@Jan,300000,1,'CM-OLD'),('CM-H2',@Jan,300000,0,'CM-OLD'),
                     ('CM-H3',DATEADD(DAY,-1,@Jan),300000,1,'CM-OLD'),
@@ -2503,12 +2541,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.DON_HANG_ONLINE
                     (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,NGAYDAT,PHI_VAN_CHUYEN,
                      TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
-                    SELECT ID,'CM-OLD','DA_GIAO',PAY,DATEADD(DAY,-1,@Jan),25000,N'An','0',9462,N'Test'
+                    SELECT ID,'CM-OLD','DA_GIAO',PAY,DATEADD(HOUR,-17,@Jan),25000,N'An','0',9462,N'Test'
                     FROM (VALUES ('CM-A','COD_DA_THU'),('CM-B','COD_CHO_THU'),('CM-C','THANH_CONG')) O(ID,PAY);
                 INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
                     SELECT MADH,'CM-SP',N'Bút ban đầu',100000,0,2,10000 FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-OLD';
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
-                    SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(HOUR,-7,@Jan)
+                    SELECT MADH,'Test','GIAO_THANH_CONG',@Jan
                     FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-OLD';
                 INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('CM-C','admin');
             """, "Tra cứu lịch sử mua hàng")
@@ -2842,9 +2880,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # DATETIME rounds to .010s, while a detour through DATETIME2(3) gives .007s.
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             definition = db.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.vw_HoiVien'))").fetchval()
-            moment = "CONVERT(datetime2(7),'2026-12-31T17:00:00.0084000')"
+            moment = "CONVERT(datetime2(7),'2027-01-01T00:00:00.0084000')"
             db.execute(definition.replace("dbo.vw_HoiVien", "dbo.ci_HoiVien")
-                       .replace("SYSUTCDATETIME()", moment))
+                       .replace("DATEADD(HOUR, 7, SYSUTCDATETIME())", moment))
             db.execute("""
                 INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
                     VALUES ('CI-TIME',N'An','clock@example.test',1);
@@ -2872,10 +2910,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH)
                     VALUES ('LV-Y',N'An','annual@example.test','fixture');
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,CONG_KHAI,HANG_AP_DUNG)
-                    VALUES ('LV13',N'Đồng và Vàng',10,DATEADD(HOUR,6,SYSUTCDATETIME()),DATEADD(HOUR,8,SYSUTCDATETIME()),'shop',1,5);
+                    VALUES ('LV13',N'Đồng và Vàng',10,DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),DATEADD(HOUR,1,DATEADD(HOUR, 7, SYSUTCDATETIME())),'shop',1,5);
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,HIEN_THI_ONLINE)
                     VALUES ('LV-SP',N'Sách',N'Cuốn',200000,100,0,100000,1);
-                DECLARE @Start datetime2=DATEADD(HOUR,-7,CONVERT(datetime2,DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1)));
+                DECLARE @Start datetime2=CONVERT(datetime2,DATEFROMPARTS(YEAR(DATEADD(HOUR, 7, SYSUTCDATETIME())),1,1));
                 INSERT dbo.DON_HANG_ONLINE
                     (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
                 SELECT CONCAT('LV-Y',N),'LV-Y','DA_GIAO',IIF(N<=5,'COD_DA_THU','COD_CHO_THU'),N'An','0',9392,N'Test'
@@ -2914,15 +2952,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
                 SELECT MADH,'LV-SP',N'Sách',200000,0,1 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
-                SELECT MADH,'Test','GIAO_THANH_CONG',SYSUTCDATETIME() FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
+                SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(HOUR, 7, SYSUTCDATETIME()) FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
             """)
             self.assertEqual(progress(), (4,75,15000000,None,None))
             # Sufficient spend alone cannot compensate for a delivery still in the future.
-            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR,1,SYSUTCDATETIME()) WHERE MADH='LV-D10'")
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR,1,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MADH='LV-D10'")
             c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=2 WHERE MADH='LV-D11'")
             self.assertEqual(progress(), (3,74,15000000,75,15000000))
             c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=1 WHERE MADH='LV-D11'")
-            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=SYSUTCDATETIME() WHERE MADH='LV-D10'")
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR, 7, SYSUTCDATETIME()) WHERE MADH='LV-D10'")
             self.assertEqual(progress(), (4,75,15000000,None,None))
             self.assertNotIn("LV13", codes("LV-Y"))
             c.execute("UPDATE dbo.CHUONG_TRINH_KM SET HANG_AP_DUNG=8 WHERE MAKM='LV13'")
@@ -2945,7 +2983,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH)
                     VALUES ('MEM01',N'An','member@example.test','fixture');
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
-                    VALUES ('MEM20','Flash',20,DATEADD(HOUR,6,SYSUTCDATETIME()),DATEADD(HOUR,8,SYSUTCDATETIME()),'flash');
+                    VALUES ('MEM20','Flash',20,DATEADD(HOUR,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),DATEADD(HOUR,1,DATEADD(HOUR, 7, SYSUTCDATETIME())),'flash');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,MAKM,HIEN_THI_ONLINE)
                     VALUES ('MEM-SP',N'Sách',N'Cuốn',750000,10,0,300000,'MEM20',1);
                 INSERT dbo.DON_HANG_ONLINE
@@ -2958,11 +2996,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 SELECT MADH,'MEM-SP',N'Sách',600000,0,2,200000,'MEM20',750000
                     FROM dbo.DON_HANG_ONLINE WHERE MAKH='MEM01';
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
-                    VALUES ('MEM-A','Test','GIAO_THANH_CONG','20261129','2026-12-01T17:00:00');
+                    VALUES ('MEM-A','Test','GIAO_THANH_CONG','20261129','2026-12-02T00:00:00');
             """)
             sales = "EXEC dbo.sp_BaoCaoFlashSale '20261202','20261202','MEM20'"
             self.assertEqual(c.execute(sales).fetchone()[3:], (2,1500000,300000,200000,1000000,"Flash Sale"))
-            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=SYSUTCDATETIME() WHERE MADH='MEM-A'")
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR, 7, SYSUTCDATETIME()) WHERE MADH='MEM-A'")
             row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
             self.assertEqual(row[2:7], ("Đồng",1,1000000,4,0))
             self.assertEqual(sold(c), 2)  # MEM-B chưa thu tiền
@@ -2983,10 +3021,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     VALUES ('FIFO',N'Sách',N'Cuốn',100000,20,5,30000);
                 INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST) VALUES ('FIFO','12345','A','B','FIFO');
                 INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
-                    ('FIFO1',DATEADD(YEAR,-3,GETDATE()),N'Nhập','FIFO',1),
-                    ('FIFO2',DATEADD(MONTH,-15,GETDATE()),N'Nhập','FIFO',1),
-                    ('FIFO3',DATEADD(DAY,-1,GETDATE()),N'Nhập','FIFO',1),
-                    ('FIFO4',DATEADD(DAY,-1,GETDATE()),N'Nhập','FIFO',0);
+                    ('FIFO1',DATEADD(YEAR,-3,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập','FIFO',1),
+                    ('FIFO2',DATEADD(MONTH,-15,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập','FIFO',1),
+                    ('FIFO3',DATEADD(DAY,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập','FIFO',1),
+                    ('FIFO4',DATEADD(DAY,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())),N'Nhập','FIFO',0);
                 INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
                     ('FIFO1','FIFO',30000,14,5),('FIFO2','FIFO',30000,6,5),
                     ('FIFO3','FIFO',30000,5,5),('FIFO4','FIFO',30000,8,5);
@@ -3290,8 +3328,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
             N'Guest Buyer', '0900000000', 'guest@example.test',
             10101, N'123 Test Street',
-            NULL, 30000, DATEADD(hour,1,SYSUTCDATETIME()),
-            REPLICATE('C',64), NULL, REPLICATE('B',64), SYSUTCDATETIME()
+            NULL, 30000, DATEADD(hour,1,DATEADD(HOUR, 7, SYSUTCDATETIME())),
+            REPLICATE('C',64), NULL, REPLICATE('B',64), DATEADD(HOUR, 7, SYSUTCDATETIME())
         );
 
         INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE (
@@ -3311,7 +3349,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         VALUES ('CI-ORDER', 'COD', 130000, 'CHO_THANH_TOAN');
 
         UPDATE dbo.GIO_HANG
-        SET TRANGTHAI='DA_CHUYEN_DON', NGAYCAPNHAT=SYSUTCDATETIME()
+        SET TRANGTHAI='DA_CHUYEN_DON', NGAYCAPNHAT=DATEADD(HOUR, 7, SYSUTCDATETIME())
         WHERE MAGH=@CartId;
 
         SELECT MASP, GIABAN FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';
@@ -3386,8 +3424,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.BOOKHUB_STOREFRONT_SESSION
             (SESSION_HASH, MAKH, CSRF_TOKEN, EXPIRES_AT)
         VALUES
-            (REPLICATE('A', 64), 'CI-ACCOUNT', 'ci-current-csrf', DATEADD(hour, 1, SYSUTCDATETIME())),
-            (REPLICATE('B', 64), 'CI-ACCOUNT', 'ci-other-csrf', DATEADD(hour, 1, SYSUTCDATETIME()));
+            (REPLICATE('A', 64), 'CI-ACCOUNT', 'ci-current-csrf', DATEADD(hour, 1, DATEADD(HOUR, 7, SYSUTCDATETIME()))),
+            (REPLICATE('B', 64), 'CI-ACCOUNT', 'ci-other-csrf', DATEADD(hour, 1, DATEADD(HOUR, 7, SYSUTCDATETIME())));
 
         DECLARE @CurrentSessionHash CHAR(64) = REPLICATE('A', 64);
         EXEC dbo.sp_DoiMatKhauKhachHang
@@ -3447,7 +3485,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # The storefront role must not see the wholesale price or write inventory.
         for sql, label in (
             ("SELECT GIANHAP FROM dbo.SAN_PHAM;", "API wholesale-price denial"),
-            ("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI=SYSUTCDATETIME() WHERE MADH='CI-ORDER';",
+            ("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI=DATEADD(HOUR, 7, SYSUTCDATETIME()) WHERE MADH='CI-ORDER';",
              "API restock denial"),
             ("UPDATE dbo.DON_HANG_ONLINE SET MAPX=20202;", "API order ward write denial"),
             ("UPDATE dbo.TINH_THANH SET TENTT=N'Invalid';", "API province write denial"),
@@ -3470,7 +3508,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.execute_as("ci_warehouse", """
         UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_CHUAN_BI' WHERE MADH='CI-ORDER';
         UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';
-        UPDATE G SET TRANGTHAI='DA_XUAT', NGAYCAPNHAT=SYSUTCDATETIME(), GIAVON_XUAT=SP.GIANHAP
+        UPDATE G SET TRANGTHAI='DA_XUAT', NGAYCAPNHAT=DATEADD(HOUR, 7, SYSUTCDATETIME()), GIAVON_XUAT=SP.GIANHAP
         FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP=G.MASP WHERE G.MADH='CI-ORDER';
         """)
         connection = connect("CSDLQLNHASACH")
@@ -3712,8 +3750,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail_response.status_code, 200, detail_response.text)
             self.assertEqual(detail_response.json()["order_code"], order_code)
 
-            self.assertTrue(detail_response.json()["created_at"].endswith(("Z", "+00:00")))
-            self.assertTrue(detail_response.json()["status_history"][0]["created_at"].endswith(("Z", "+00:00")))
+            self.assertTrue(detail_response.json()["created_at"].endswith("+07:00"))
+            self.assertTrue(detail_response.json()["status_history"][0]["created_at"].endswith("+07:00"))
 
             # Repeating a lookup never changes the required order and phone match.
             lookup_payload = {"order_code": order_code, "receiver_phone": "0900000000"}
@@ -3775,7 +3813,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Reading the header clock must not keep an idle staff session alive.
         def session_snapshot():
             return self.database.cursor().execute("""
-                SELECT LAST_SEEN_AT, SYSUTCDATETIME() FROM dbo.BOOKHUB_WEB_SESSION
+                SELECT LAST_SEEN_AT, DATEADD(HOUR, 7, SYSUTCDATETIME()) FROM dbo.BOOKHUB_WEB_SESSION
                 WHERE SESSION_HASH = ?;
             """, hashlib.sha256(previous_token.encode("utf-8")).hexdigest()).fetchone()
 
@@ -3841,7 +3879,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(hold)
             self.assertEqual(int(hold[0]), 2)
             self.assertEqual(hold[1], "DANG_GIU")
-            self.assertGreater(hold[2], datetime.now(timezone.utc).replace(tzinfo=None))
+            self.assertGreater(hold[2], datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None))
 
             order_count = cursor.execute("""
                 SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
@@ -4565,18 +4603,18 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI = 'DA_HUY',
                     TRANGTHAI_THANH_TOAN = 'THAT_BAI',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND MAKH = ?;
             """, prepared_order, customer_code)
             cursor.execute("""
                 UPDATE dbo.GIAO_DICH_THANH_TOAN
-                SET TRANGTHAI = 'THAT_BAI', NGAYCAPNHAT = SYSUTCDATETIME()
+                SET TRANGTHAI = 'THAT_BAI', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND PHUONG_THUC = 'COD'
                   AND TRANGTHAI = 'CHO_THANH_TOAN';
             """, prepared_order)
             cursor.execute("""
                 UPDATE dbo.GIU_HANG_DON_HANG
-                SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = SYSUTCDATETIME()
+                SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
             """, prepared_order)
             self.database.commit()
@@ -4659,7 +4697,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             refunds = manager.get("/api/v1/online-orders", params=refund_filter).json()
             self.assertEqual(refunds["total"], 1)
             self.assertEqual(refunds["items"][0]["order_code"], order_code)
-            self.assertTrue(refunds["items"][0]["waiting_since"].endswith(("Z", "+00:00")))
+            self.assertTrue(refunds["items"][0]["waiting_since"].endswith("+07:00"))
             self.assertIsNone(refunds["items"][0]["ghn_synced_at"])
             detail = manager.get(base).json()
             self.assertEqual(detail["header"]["status"], "DA_HUY")
@@ -5006,7 +5044,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 safe_order_code = order["order_code"].replace("'", "''")
                 execute_batches(self.database, f"""
                 UPDATE dbo.DON_HANG_ONLINE
-                SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+                SET HAN_GIU = DATEADD(minute, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()))
                 WHERE MADH = '{safe_order_code}';
                 """, "expire VNPay reservation before idempotent replay")
 
@@ -5152,7 +5190,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
                 JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MASP = 'CI-RACE' AND G.TRANGTHAI = 'DANG_GIU'
-                  AND D.HAN_GIU > SYSUTCDATETIME();
+                  AND D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME());
             """).fetchone()[0]
             self.assertEqual(int(active_reserved), 2)
 
@@ -5258,7 +5296,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # mark it HET_HAN before calculating the available quantity.
         execute_batches(self.database, """
         UPDATE dbo.DON_HANG_ONLINE
-        SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+        SET HAN_GIU = DATEADD(minute, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()))
         WHERE MADH = '""" + first_order.replace("'", "''") + """';
         """, "expire first reservation")
 
@@ -5285,7 +5323,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(second_hold)
             self.assertEqual(int(second_hold[0]), 2)
             self.assertEqual(second_hold[1], "DANG_GIU")
-            self.assertGreater(second_hold[2], datetime.now(timezone.utc).replace(tzinfo=None))
+            self.assertGreater(second_hold[2], datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None))
 
             physical_stock = int(cursor.execute(
                 "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-EXP';"
@@ -5297,7 +5335,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
                 JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MASP = 'CI-EXP' AND G.TRANGTHAI = 'DANG_GIU'
-                  AND D.HAN_GIU > SYSUTCDATETIME();
+                  AND D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME());
             """).fetchone()[0])
             self.assertEqual(active_holds, 2)
         finally:
@@ -5370,7 +5408,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 safe_order_code = order["order_code"].replace("'", "''")
                 execute_batches(self.database, f"""
                 UPDATE dbo.DON_HANG_ONLINE
-                SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+                SET HAN_GIU = DATEADD(minute, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()))
                 WHERE MADH = '{safe_order_code}';
                 """, "expire VNPay reservation for scheduled worker")
 
@@ -5457,7 +5495,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail.status_code, 200, detail.text)
             self.assertEqual(detail.json()["header"]["status"], "CHO_XAC_NHAN")
             created = datetime.fromisoformat(detail.json()["header"]["created_at"].replace("Z", "+00:00"))
-            self.assertEqual(created.utcoffset(), timedelta(0))
+            self.assertEqual(created.utcoffset(), timedelta(hours=7))
             local_date = created.astimezone(timezone(timedelta(hours=7))).date()
             for day, expected in ((local_date, 1), (local_date - timedelta(days=1), 0)):
                 filtered = warehouse.get("/api/v1/online-orders", params={
@@ -5538,7 +5576,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute("""
                 UPDATE dbo.VAN_DON
-                SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -25, SYSUTCDATETIME())
+                SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -25, DATEADD(HOUR, 7, SYSUTCDATETIME()))
                 WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
             """, order_code)
             self.database.commit()
@@ -5676,7 +5714,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor = self.database.cursor()
             try:
                 cursor.execute("""
-                    UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(minute,-1,SYSUTCDATETIME())
+                    UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(minute,-1,DATEADD(HOUR, 7, SYSUTCDATETIME()))
                     WHERE MADH=?;
                 """, expired_order)
                 self.assertEqual(post_cod().status_code, 409)
@@ -5901,7 +5939,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
-                SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+                SET HAN_GIU = DATEADD(minute, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()))
                 WHERE MADH = ?;
             """, expired_hold_order)
         finally:

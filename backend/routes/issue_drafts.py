@@ -1,7 +1,6 @@
 """Bản nháp phiếu xuất dùng chung giữa hai thiết bị. Chỉ /save ghi sổ kho."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -10,6 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_now
 from backend.paired_drafts import Join, PairedDrafts, SharedDraft, event_stream, owner
 from backend.routes import stock_issues
 
@@ -100,7 +100,7 @@ class Draft(SharedDraft[Contents]):
                 line.quantity = quantity
             else:
                 lines.remove(line)
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = vietnam_now()
         self.notify()
 
 

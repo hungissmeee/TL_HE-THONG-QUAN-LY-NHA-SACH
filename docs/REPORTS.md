@@ -67,7 +67,7 @@ Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tha
 | Xem lượng có thể bán | Tồn kho hiện tại | Ảnh chụp tại thời điểm truy vấn. Lượng khả dụng bằng tồn thực tế trừ lượng giữ còn hiệu lực cho đơn Shop và giao dịch VNPAY tại quầy. Hết hàng nếu khả dụng không dương. Sắp hết nếu khả dụng dương và không vượt ngưỡng. |
 | Xem thu chi | Thu chi theo chứng từ | Thu bán tại quầy và tiền hàng Shop đã thu theo ngày giao, trừ trị giá nhập và tiền hoàn hai kênh. Loại COD chờ đối soát. Đây là số liệu theo chứng từ, chưa bao gồm thu chi ngoài hệ thống. |
 
-Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày và cuối ca, máy chủ xác định ngày hiện tại theo UTC+7. API xem và xuất từ chối kỳ khác. Các bộ lọc nhanh như **Tháng này** tính lại theo ngày Việt Nam khi mở lại trang. Dữ liệu thời gian tại quầy sử dụng giờ địa phương của SQL Server. Máy chủ ghi nhận giao dịch tại quầy cần chạy theo giờ Việt Nam. Các mốc trực tuyến được lưu UTC và chuyển sang giờ Việt Nam khi lập báo cáo.
+Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày và cuối ca, máy chủ xác định ngày hiện tại theo UTC+7. API xem và xuất từ chối kỳ khác. Các bộ lọc nhanh như **Tháng này** tính lại theo ngày Việt Nam khi mở lại trang. Quầy và Shop đều lưu giờ Việt Nam. Truy vấn lấy dữ liệu từ 00:00 ngày đầu đến trước 00:00 ngày kế tiếp sau ngày cuối. Excel giữ nguyên giờ Việt Nam. Xem [hướng dẫn chuyển dữ liệu cũ](GIO_VIET_NAM.md).
 
 ## Đối soát VNPAY tại quầy
 

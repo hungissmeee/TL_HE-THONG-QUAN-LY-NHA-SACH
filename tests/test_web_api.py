@@ -1,6 +1,6 @@
 """HTTP-level tests for the authentication/session API using mocked SQL."""
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
@@ -134,7 +134,7 @@ class WebApiTests(unittest.TestCase):
         connect.assert_called_once_with("NV001", "correct-password")
         self.db.close.assert_called()
 
-    def test_system_clock_requires_staff_session_and_returns_uncached_sql_utc(self):
+    def test_system_clock_requires_staff_session_and_returns_uncached_vietnam_time(self):
         path = "/api/v1/system/time"
         self.assertEqual(self.client.get(path).status_code, 401)
         self._successful_login()
@@ -144,7 +144,8 @@ class WebApiTests(unittest.TestCase):
             clock.assert_called_once_with(self.client.cookies["bookstore_session"])
             self.assertEqual(response.headers["cache-control"], "no-store")
             stamp = datetime.fromisoformat(response.json()["server_time"])
-            self.assertEqual(stamp, now.replace(tzinfo=timezone.utc))
+            self.assertEqual(stamp.utcoffset(), timedelta(hours=7))
+            self.assertEqual(stamp.replace(tzinfo=None), now)
             clock.return_value = None
             self.assertEqual(self.client.get(path).status_code, 401)
             clock.side_effect = RuntimeError("database offline")

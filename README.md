@@ -92,6 +92,8 @@ Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"
 
 ## 5. Cài mới cơ sở dữ liệu
 
+**Đã có dữ liệu?** [Chuyển CSDL đang dùng sang GMT+7](docs/GIO_VIET_NAM.md) trước khi chạy API mới. Bản cài mới đã lưu giờ Việt Nam cho cả quầy và Shop, không cần chuyển thêm.
+
 **Chỉ chạy [database/script.sql](database/script.sql) một lần trên máy chủ chưa có `CSDLQLNHASACH`.** Tệp tạo CSDL, bảng, chỉ mục, tài khoản, vai trò, view, hàm, thủ tục, trigger và quyền. Nếu tên CSDL đã tồn tại, bộ cài sẽ dừng. Hãy dùng một SQL Server instance riêng để thử nghiệm và giữ nguyên dữ liệu đang có.
 
 1. Trong SSMS, kết nối đúng máy chủ bằng tài khoản quản trị. Ghi lại tên máy chủ để điền vào `.env`. Mở tệp bằng **File → Open → File**.
@@ -100,6 +102,8 @@ Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"
 4. Làm mới **Databases**, chọn `CSDLQLNHASACH` rồi chạy [truy vấn kiểm tra](scripts/audit_schema.sql). Bản cài hiện tại có 62 bảng có khóa chính. Đối chiếu [kết quả mong đợi](docs/ONLINE_DATABASE_SETUP.md#kiểm-tra-sau-khi-cài). Tài khoản Shop chỉ thuộc `rl_OnlineStoreApi`, không cấp `db_owner`.
 
 ### Cập nhật báo cáo và quầy cho CSDL đang dùng
+
+Chỉ dùng bản cập nhật báo cáo sau khi CSDL đã chuyển sang GMT+7. Tệp này không chuyển dữ liệu thời gian cũ.
 
 Bản cập nhật này gồm báo cáo hai kênh, biểu đồ sức bán của nhóm nguy cơ hết hàng, tên khách trong gợi ý số điện thoại và quyền chốt ca của Quản lý. Biểu đồ cần hàm `fn_BanRongSanPham` và thủ tục `sp_BanRongTheoGio`. Cần cập nhật cả thủ tục sp_ChotCa và quyền thực thi của vai trò rl_QuanLy trước khi dùng giao diện mới. Nếu đã chạy bản cập nhật cũ, hãy tạo lại tệp từ mã nguồn hiện tại. Nếu CSDL đã có báo cáo tuổi tồn, đề xuất nhập và hội viên tại quầy, hãy sao lưu CSDL, sau đó chạy lệnh sau từ thư mục dự án.
 

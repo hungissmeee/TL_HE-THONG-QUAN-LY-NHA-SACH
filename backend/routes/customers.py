@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_fields
 from backend.routes.common import require_page
 from core.sql_support import resolve_connection
 
@@ -55,7 +56,7 @@ def search(payload: CustomerSearch, response: Response,
         cursor.execute("EXEC dbo.sp_DanhSachKhachHang ?,?,?,?,?", payload.keyword, payload.tier,
                        payload.sort, payload.offset, payload.limit)
         rows = cursor.fetchall()
-        return {"items": [dict(zip(PROFILE, row)) for row in rows], "total": rows[0][-1] if rows else 0}
+        return {"items": [vietnam_fields(dict(zip(PROFILE, row)), "last_purchase") for row in rows], "total": rows[0][-1] if rows else 0}
 
 
 @router.get("/{code}/purchases")
@@ -73,11 +74,12 @@ def purchases(
         row = cursor.fetchone()
         if not row:
             raise HTTPException(404, "Không tìm thấy khách hàng.")
-        profile = dict(zip(PROFILE, row))
+        profile = vietnam_fields(dict(zip(PROFILE, row)), "last_purchase")
         if not cursor.nextset():
             raise RuntimeError("Thiếu tập kết quả lịch sử mua hàng")
         rows = cursor.fetchall()
         return {
             "customer": profile, "total": rows[0][-2] if rows else 0,
-            "items": [{**dict(zip(PURCHASE, item)), "lines": json.loads(item[-1])} for item in rows],
+            "items": [{**vietnam_fields(dict(zip(PURCHASE, item)), "created_at", "delivered_at"),
+                       "lines": json.loads(item[-1])} for item in rows],
         }

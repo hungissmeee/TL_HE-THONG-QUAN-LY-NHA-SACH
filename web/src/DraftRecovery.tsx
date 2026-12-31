@@ -1,4 +1,4 @@
-import { vietnamTimeOptions } from "./vietnamDates";
+import { vietnamIso, vietnamTimeOptions } from "./vietnamDates";
 import { useEffect, useState } from "react";
 import { LoaderCircle, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -29,7 +29,7 @@ export function draftStore<T>(name:string, validContents:(data:T)=>boolean) {
   function park(username:string,contents:T,product:string,quantity:number) {
     if(!quantity) return false;
     if(!validContents(contents)) throw new Error("Dữ liệu bản nháp không hợp lệ.");
-    const draft = {id:crypto.getRandomValues(new Uint32Array(4)).join("-"),updated_at:new Date().toISOString(),product,quantity,contents};
+    const draft = {id:crypto.getRandomValues(new Uint32Array(4)).join("-"),updated_at:vietnamIso(),product,quantity,contents};
     localStorage.setItem(storageKey(username),JSON.stringify([draft,...readLocal(username)].slice(0,20)));
     return true;
   }

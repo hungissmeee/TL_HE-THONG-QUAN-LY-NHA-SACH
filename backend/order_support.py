@@ -3,14 +3,14 @@
 import hashlib
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend import ghn, internal_shipping
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time, vietnam_now
 from backend.ghn_orders import MESSAGES, transaction
 
 
@@ -170,8 +170,8 @@ def return_info(cursor, code, status, shipment, items, *, staff, can_manage=Fals
     remaining = {item["product_code"]: item["quantity"] for item in items}
     for row in cursor.fetchall():
         if row.MAYC not in requests:
-            entry = {"id": row.MAYC, "created_at": as_utc(row.NGAY_YEU_CAU), "reason": row.LY_DO,
-                     "status": row.TRANGTHAI, "reviewed_at": as_utc(row.NGAY_DUYET),
+            entry = {"id": row.MAYC, "created_at": as_vietnam_time(row.NGAY_YEU_CAU), "reason": row.LY_DO,
+                     "status": row.TRANGTHAI, "reviewed_at": as_vietnam_time(row.NGAY_DUYET),
                      "response": row.PHAN_HOI, "items": []}
             if staff:
                 entry.update(created_by=row.MANV_LAP, reviewed_by=row.MANV_DUYET, channel=row.KENH)
@@ -180,14 +180,14 @@ def return_info(cursor, code, status, shipment, items, *, staff, can_manage=Fals
             if internal:
                 entry["internal_shipping"] = True
             if row.MA_YEU_CAU:
-                entry["pickup_requested_at"] = as_utc(row.NGAY_GUI)
+                entry["pickup_requested_at"] = as_vietnam_time(row.NGAY_GUI)
                 entry["fee_payer"] = row.BEN_TRA_PHI
             if row.MA_VAN_DON:
                 messages = INTERNAL_PICKUP_MESSAGES if internal else PICKUP_MESSAGES
                 entry["pickup"] = {
                     "tracking_code": row.MA_VAN_DON, "ghn_status": row.TRANGTHAI_GHN,
                     "description": messages.get(row.TRANGTHAI_GHN, "Chờ cập nhật hành trình"),
-                    "synced_at": as_utc(row.DONG_BO_LAN_CUOI),
+                    "synced_at": as_vietnam_time(row.DONG_BO_LAN_CUOI),
                     "manual": bool(row.MO_PHONG),
                 }
                 if staff or row.BEN_TRA_PHI == "buyer":
@@ -203,7 +203,7 @@ def return_info(cursor, code, status, shipment, items, *, staff, can_manage=Fals
                 entry["pickup_pending"] = True
             if row.NGAY_BAO:
                 entry["handoff"] = {"carrier": row.DON_VI_GUI, "tracking_code": row.MA_GUI,
-                                    "reported_at": as_utc(row.NGAY_BAO), "received_at": as_utc(row.NGAY_NHAN)}
+                                    "reported_at": as_vietnam_time(row.NGAY_BAO), "received_at": as_vietnam_time(row.NGAY_NHAN)}
                 if staff:
                     entry["handoff"].update(reported_by=row.MANV_BAO, received_by=row.MANV_NHAN)
             requests[row.MAYC] = entry
@@ -212,8 +212,8 @@ def return_info(cursor, code, status, shipment, items, *, staff, can_manage=Fals
             remaining[row.MASP] -= row.SOLUONG
 
     days = window_days()
-    now = datetime.now(timezone.utc)
-    delivered = as_utc(shipment["delivered_at"]) if shipment else None
+    now = vietnam_now()
+    delivered = as_vietnam_time(shipment["delivered_at"]) if shipment else None
     deadline = None
     blocked = None
     if not days:

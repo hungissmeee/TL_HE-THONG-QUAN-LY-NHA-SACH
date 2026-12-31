@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable
 from decimal import Decimal
 
+from backend.online_time import as_vietnam_time
 from backend.product_groups import SHOP_GROUPS
 from backend.product_urls import build_product_url
 
@@ -40,7 +41,7 @@ def _offer_fields(row, index):
     if len(row) <= index or not row[index]:
         return {}
     return {"makm": row[index], "original_price": row[index+1],
-            "flash_rate": row[index+2], "flash_end": row[index+3],
+            "flash_rate": row[index+2], "flash_end": as_vietnam_time(row[index+3]),
             "offer_scope": row[index+4] if len(row) > index+4 else "flash"}
 
 

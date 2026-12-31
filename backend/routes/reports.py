@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from backend.app import AuthenticatedContext, get_authenticated_context
-from backend.online_time import VIETNAM_TIMEZONE
+from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.routes.common import require_page
 from core.bao_cao.repository import BaoCaoRepository
 from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT_SALES_DAYS, BaoCaoService
@@ -350,7 +350,9 @@ def _json_value(value):
         return value
     if isinstance(value, Decimal):
         return float(value)
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime):
+        return as_vietnam_time(value).isoformat()
+    if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
@@ -533,7 +535,8 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
             elif col in payload["date_cols"] and isinstance(value, str):
                 # Date cells are stored as Excel dates, not formula-capable text.
                 try:
-                    parsed_date = datetime.fromisoformat(value)
+                    # Excel dates have no timezone. Keep the Vietnam wall clock.
+                    parsed_date = as_vietnam_time(value).replace(tzinfo=None)
                 except ValueError:
                     worksheet.write_string(row_index, col, value, fmt)
                 else:

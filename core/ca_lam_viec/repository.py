@@ -39,14 +39,14 @@ class CaLamViecRepository:
         return str(row[0] or "").strip()
 
     def get_server_time(self):
-        row = self._fetch_one("SELECT SYSDATETIME()")
+        row = self._fetch_one("SELECT DATEADD(HOUR, 7, SYSUTCDATETIME())")
         if row is None:
             raise RuntimeError("SQL Server không trả về thời gian máy chủ.")
         return row[0]
 
     def list_employee_shifts(self, username, include_unclosed=False):
         return self._fetch_all("""
-            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
             DECLARE @EmployeeCode VARCHAR(20) = ?;
             DECLARE @IncludeUnclosed BIT = ?;
 
@@ -165,7 +165,7 @@ class CaLamViecRepository:
 
     def get_manager_summary(self):
         row = self._fetch_one("""
-            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
             DECLARE @Today DATE = CONVERT(DATE, @Now);
 
             SELECT
@@ -193,7 +193,7 @@ class CaLamViecRepository:
 
     def list_current_shifts(self):
         return self._fetch_all("""
-            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
 
             SELECT
                 C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
@@ -231,15 +231,15 @@ class CaLamViecRepository:
                 raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
             start_date, end_date = start.isoformat(), end.isoformat()
         else:
-            from datetime import date
-            start_date = end_date = date.today().isoformat()
+            # Relative periods use @Today from SQL Server.
+            start_date = end_date = None
 
         return self._fetch_all("""
             IF USER_NAME() <> N'admin'
                AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
                 THROW 52301, N'Chỉ quản lý được phép xem lịch sử ca.', 1;
 
-            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
             DECLARE @Today DATE = CONVERT(DATE, @Now);
             DECLARE @Period VARCHAR(10) = ?;
             DECLARE @StartDate DATE = ?;
@@ -303,7 +303,7 @@ class CaLamViecRepository:
     def get_shift_detail(self, shift_id):
         """Lấy thông tin gốc của một ca để mở từ các mã ca liên kết."""
         row = self._fetch_one("""
-            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
 
             SELECT
                 C.MACA, C.SOCA, C.NGAYLAM,

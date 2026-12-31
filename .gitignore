@@ -234,5 +234,6 @@ backups/
 # Cấu hình và số liệu Shop do backend lưu cục bộ
 /runtime/shop/
 
-# SQL xuất từ scripts/export_report_update.py
+# Tệp SQL nâng cấp được tạo từ mã nguồn
 /CapNhatBaoCaoVaQuay.sql
+/ChuyenGioVietNam.sql

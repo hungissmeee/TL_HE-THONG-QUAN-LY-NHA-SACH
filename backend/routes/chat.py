@@ -10,7 +10,7 @@ from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.ghn_orders import transaction
 from backend.order_support import Message
@@ -109,7 +109,7 @@ def inbox(pending: bool = False, keyword: str = Query("", max_length=150),
         rows = cursor.fetchall()
     return {"total": total, "pending": waiting, "items": [
         {"customer_code": r.MAKH, "name": r.HOTEN, "preview": r.TRICH_DOAN,
-         "sent_at": as_utc(r.NGAY_GUI), "pending": bool(r.CHO_TRA_LOI), **_employee(r)} for r in rows
+         "sent_at": as_vietnam_time(r.NGAY_GUI), "pending": bool(r.CHO_TRA_LOI), **_employee(r)} for r in rows
     ]}
 
 
@@ -139,7 +139,7 @@ def _messages(db, customer, before, after, *, staff=False):
     items = []
     for row in batch:
         from_staff = row.MANV is not None if staff else row.NHAN_VIEN
-        item = {"id": row.MATIN, "text": row.NOI_DUNG, "sent_at": as_utc(row.NGAY_GUI),
+        item = {"id": row.MATIN, "text": row.NOI_DUNG, "sent_at": as_vietnam_time(row.NGAY_GUI),
                 "sender": "staff" if from_staff else "customer"}
         if staff:
             item.update(_employee(row))

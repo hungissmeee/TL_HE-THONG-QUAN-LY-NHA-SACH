@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import os
 import threading
 from pathlib import Path
@@ -12,6 +13,7 @@ from uvicorn.config import LOGGING_CONFIG
 
 from backend.book_vote import run_vote_worker
 from backend.ghn_tracking import run_tracking_worker
+from backend.online_database import connect_online_database, require_vietnam_clock
 from backend.online_order_expiry import run_online_order_expiry_worker
 from backend.operational_logging import configure_file_log
 
@@ -29,6 +31,9 @@ def _as_bool(name: str, default: bool = False) -> bool:
 def main() -> None:
     workers = max(1, int(os.getenv("BOOKSTORE_API_WORKERS", "1")))
     configure_file_log()
+
+    with closing(connect_online_database()) as connection:
+        require_vietnam_clock(connection)
 
     stop_event = threading.Event()
     expiry_worker = threading.Thread(

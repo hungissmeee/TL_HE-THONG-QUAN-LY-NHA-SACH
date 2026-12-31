@@ -1,4 +1,4 @@
-import { vietnamTimeOptions } from "./vietnamDates";
+import { parseVietnamDate, vietnamIso, vietnamTimeOptions } from "./vietnamDates";
 import { MemberCard, type Membership } from "./MemberCard";
 import { productDiscount } from "./productDiscount";
 import { Description, descriptionExcerpt } from "./Description";
@@ -91,7 +91,7 @@ function FlashLabel({item,full=false}:{item:Flash & {price?:number|string;unit_p
   return <span className={flash?"shop-flash-price":"shop-flash-price product-discount"}>
     {Number(item.original_price)>0&&<del>{money(item.original_price)}</del>}
     {flash?<span>Flash Sale{percent&&" −"+percent}</span>:percent&&<span>Giảm {percent}</span>}
-    {full&&<small>{item.makm}{item.flash_end&&" · Đến "+dateTime(item.flash_end+"+07:00")+" (giờ Việt Nam)"}</small>}
+    {full&&<small>{item.makm}{item.flash_end&&" · Đến "+dateTime(item.flash_end)+" (giờ Việt Nam)"}</small>}
   </span>;
 }
 
@@ -230,7 +230,7 @@ const money=(v:number|string|null|undefined)=>new Intl.NumberFormat("vi-VN",{sty
 const productionDate=(v:string)=>v.slice(0,10).split("-").reverse().join("/");
 const dateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
-  const d=new Date(v);
+  const d=parseVietnamDate(v);
   return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat("vi-VN",{...vietnamTimeOptions,dateStyle:"medium",timeStyle:"short"}).format(d);
 };
 const labels:Record<string,string>={
@@ -257,7 +257,7 @@ function customerOrderStatus(order:OrderSummary|OrderDetail){
 }
 const timelineDateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
-  const d=new Date(v);
+  const d=parseVietnamDate(v);
   return Number.isNaN(d.getTime())?String(v):
     new Intl.DateTimeFormat("vi-VN",{...vietnamTimeOptions,hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}).format(d).replace(/\//g,"-");
 };
@@ -749,7 +749,7 @@ function CatalogFilterMenu({filters,productTypes,genres,choices,onApply}:{
 }
 
 function offerEnd(item:Flash){
-  return item.flash_end ? Date.parse(item.flash_end+"+07:00") : NaN;
+  return item.flash_end ? parseVietnamDate(item.flash_end).getTime() : NaN;
 }
 
 function FlashShelf({version}:{version:string}){
@@ -825,7 +825,7 @@ function FlashShelf({version}:{version:string}){
           const sold=item.flash_sold??0;
           const fill=100*sold/(sold+item.stock_quantity);
           const progress="Đã bán "+sold.toLocaleString("vi-VN");
-          const end=dateTime(item.flash_end+"+07:00");
+          const end=dateTime(item.flash_end);
           const percent=productDiscount(item);
           return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}
             aria-description={money(item.price)+(percent?", giảm "+percent:"")+", đến "+end+". "+progress}
@@ -2643,7 +2643,7 @@ function StorefrontApp(){
       <div className="shop-footer-col"><b>Hỗ trợ khách hàng</b><a href="/orders/lookup">Tra cứu đơn hàng</a><a href="/cart">Giỏ hàng</a><a href="/account">Tài khoản</a></div>
       <div className="shop-footer-col"><b>Dịch vụ</b><span>Thanh toán COD và VNPay</span><span>Giao hàng theo cấu hình cửa hàng</span><span>Bảo mật thông tin khách hàng</span></div>
     </footer>
-    <div className="shop-footer-bottom">© {new Date().getFullYear()} Nhà sách Lạc Việt · Tri thức, sáng tạo và tiện ích</div>
+    <div className="shop-footer-bottom">© {vietnamIso().slice(0,4)} Nhà sách Lạc Việt · Tri thức, sáng tạo và tiện ích</div>
   </div>;
 }
 export default StorefrontApp;

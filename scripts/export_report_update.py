@@ -20,6 +20,9 @@ def build_update():
     batches = ["""-- Chọn đúng CSDL nhà sách đang dùng trong SSMS trước khi chạy.
 SET XACT_ABORT ON;
 IF @@TRANCOUNT <> 0 THROW 54032, N'Hãy mở cửa sổ truy vấn mới.', 1;
+IF NOT EXISTS (SELECT 1 FROM sys.extended_properties WHERE class=0 AND name=N'BookHub.TimeZone'
+               AND CONVERT(nvarchar(32), value)=N'+07:00')
+    THROW 54035, N'Hãy chuyển CSDL sang GMT+7 bằng ChuyenGioVietNam.sql trước.', 1;
 IF OBJECT_ID(N'dbo.sp_HoiVienTaiQuay', N'P') IS NULL
     OR OBJECT_ID(N'dbo.vw_TuoiTonKho', N'V') IS NULL
     OR OBJECT_ID(N'dbo.sp_DeXuatNhapHang', N'P') IS NULL

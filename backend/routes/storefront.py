@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Requ
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from backend.shop_vouchers import apply_voucher, public_vouchers
 from backend.online_security import (
     hash_password,
@@ -422,7 +422,7 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
     if account_cart is None:
         cursor.execute("""
             UPDATE dbo.GIO_HANG
-            SET MAKH = ?, SESSION_KEY = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+            SET MAKH = ?, SESSION_KEY = NULL, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MAGH = ?;
         """, customer_code, guest_carts[0])
         account_cart = guest_carts[0]
@@ -442,7 +442,7 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
                 merged_quantity = min(SQL_INT_MAX, int(quantity) + int(current[0]))
                 cursor.execute("""
                     UPDATE dbo.CHI_TIET_GIO_HANG
-                    SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+                    SET SOLUONG = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     WHERE MAGH = ? AND MASP = ?;
                 """, merged_quantity, account_cart, product_code)
             else:
@@ -452,7 +452,7 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
                 """, account_cart, product_code, quantity)
         cursor.execute("""
             UPDATE dbo.GIO_HANG
-            SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
+            SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MAGH = ?;
         """, guest_cart)
 
@@ -1273,7 +1273,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
 
 def _commit_cart(connection, cursor, cart_id: int, *, changed: bool) -> dict:
     if changed:
-        cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = SYSUTCDATETIME() WHERE MAGH = ?;", cart_id)
+        cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME()) WHERE MAGH = ?;", cart_id)
     # Read the new totals while holding the cart lock. A failed read must roll
     # back the edit too, otherwise retrying an add would increase the quantity twice.
     cart = storefront_catalog.cart_payload(cursor, cart_id)
@@ -1328,7 +1328,7 @@ def add_cart_item(
         if current:
             cursor.execute("""
                 UPDATE dbo.CHI_TIET_GIO_HANG
-                SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+                SET SOLUONG = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MAGH = ? AND MASP = ?;
             """, new_quantity, cart_id, code)
         else:
@@ -1367,7 +1367,7 @@ def update_cart_item(
             raise HTTPException(status_code=409, detail="Số lượng vượt quá tồn khả dụng.")
         cursor.execute("""
             UPDATE dbo.CHI_TIET_GIO_HANG
-            SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+            SET SOLUONG = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MAGH = ? AND MASP = ?;
         """, payload.quantity, cart_id, product_code)
         if cursor.rowcount == 0:
@@ -1574,7 +1574,7 @@ def create_store_order(
                     result["payment_url"] = build_payment_url(
                         int(payment[0]), Decimal(str(payment[1])),
                         str(existing[0]), request.client.host if request.client else "127.0.0.1",
-                        hold_until_utc=deadline,
+                        hold_until=deadline,
                     )
                 elif payment and payment[2] == "THANH_CONG":
                     result["payment_status"] = "THANH_CONG"
@@ -1652,7 +1652,7 @@ def create_store_order(
         # Both methods use the signed location. No carrier calls under stock locks.
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
-        cursor.execute("SELECT DATEADD(minute, ?, CAST(SYSUTCDATETIME() AS DATETIME2(3)));", hold_minutes)
+        cursor.execute("SELECT DATEADD(minute, ?, CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATETIME2(3)));", hold_minutes)
         hold_until = cursor.fetchone()[0]
         _store_region(cursor, config.environment, location)
         cursor.execute("""
@@ -1667,7 +1667,7 @@ def create_store_order(
                     ?, ?, ?,
                     ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?, ?, SYSUTCDATETIME());
+                    ?, ?, ?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
         """, order_code, customer_code, discount.promotion, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
@@ -1720,12 +1720,12 @@ def create_store_order(
             payment_url = build_payment_url(
                 payment_id, total, order_code,
                 request.client.host if request.client else "127.0.0.1",
-                hold_until_utc=hold_until,
+                hold_until=hold_until,
             )
 
         cursor.execute("""
             UPDATE dbo.GIO_HANG
-            SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
+            SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MAGH = ?;
         """, cart_id)
         connection.commit()
@@ -1787,7 +1787,7 @@ def list_customer_orders(
             if previous != (row.KENH, row.MADH):
                 previous = (row.KENH, row.MADH)
                 orders.append({
-                    "channel": row.KENH, "order_code": row.MADH, "created_at": as_utc(row.NGAYDAT),
+                    "channel": row.KENH, "order_code": row.MADH, "created_at": as_vietnam_time(row.NGAYDAT),
                     "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                     "total": row.TONG_THANH_TOAN, "payment_method": row.PHUONG_THUC,
                     "carrier": row.DON_VI_VAN_CHUYEN, "tracking_code": row.MA_VAN_DON,
@@ -1859,7 +1859,7 @@ def reorder_to_cart(
             """, inserts)
         if updates:
             cursor.executemany("""
-                UPDATE dbo.CHI_TIET_GIO_HANG SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+                UPDATE dbo.CHI_TIET_GIO_HANG SET SOLUONG = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MAGH = ? AND MASP = ?;
             """, updates)
         return _commit_cart(connection, cursor, cart_id, changed=True)
@@ -1969,7 +1969,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     """, order_code)
     status_history = [{
         "previous_status": x[0], "status": x[1], "source": x[2],
-        "updated_by": None, "note": x[4], "created_at": as_utc(x[3]),
+        "updated_by": None, "note": x[4], "created_at": as_vietnam_time(x[3]),
     } for x in cursor.fetchall()]
 
     cursor.execute("""
@@ -1991,19 +1991,19 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         """, int(delivery[0]))
         tracking_history = [{
             "status": x[0], "description": x[1],
-            "location": x[2], "created_at": as_utc(x[3]),
+            "location": x[2], "created_at": as_vietnam_time(x[3]),
         } for x in cursor.fetchall()]
         tracking = {
             "carrier": delivery[1],
             "tracking_code": delivery[2],
             "tracking_url": _safe_tracking_url(delivery[3]),
             "status": delivery[4],
-            "delivered_at": as_utc(delivery[5]), "ghn_status": delivery[6],
+            "delivered_at": as_vietnam_time(delivery[5]), "ghn_status": delivery[6],
             "history": tracking_history,
         }
 
     return {
-        "order_code": row.MADH, "created_at": as_utc(row.NGAYDAT),
+        "order_code": row.MADH, "created_at": as_vietnam_time(row.NGAYDAT),
         "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
         "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM, "voucher_code": row.MAKM,
         "shipping_fee": row.PHI_VAN_CHUYEN, "shipping_discount": row.GIAM_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
@@ -2152,7 +2152,7 @@ def complete_customer_order(
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
             SET TRANGTHAI = 'DA_HOAN_TAT',
-                NGAYCAPNHAT = SYSUTCDATETIME()
+                NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MADH = ? AND MAKH = ? AND TRANGTHAI = 'DA_GIAO';
         """, order_code, customer_code)
         if cursor.rowcount != 1:
@@ -2307,13 +2307,13 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                     UPDATE dbo.vw_GiaoDichShop
                     SET TRANGTHAI = 'CHO_HOAN_TIEN',
                         MA_GIAO_DICH_NCC = ?,
-                        NGAYCAPNHAT = SYSUTCDATETIME()
+                        NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     WHERE MATT = ? AND TRANGTHAI IN ('CHO_THANH_TOAN', 'HET_HAN', 'THAT_BAI');
                 """, gateway_transaction, payment_id)
                 cursor.execute("""
                     UPDATE dbo.GIU_HANG_DON_HANG
                     SET TRANGTHAI = 'DA_GIAI_PHONG',
-                        NGAYCAPNHAT = SYSUTCDATETIME()
+                        NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
                 """, payment[1])
                 if order[0] in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI"):
@@ -2321,7 +2321,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                         UPDATE dbo.DON_HANG_ONLINE
                         SET TRANGTHAI = 'DA_HUY',
                             TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN',
-                            NGAYCAPNHAT = SYSUTCDATETIME()
+                            NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                         WHERE MADH = ?;
                     """, payment[1])
                     cursor.execute("""
@@ -2335,7 +2335,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                     cursor.execute("""
                         UPDATE dbo.DON_HANG_ONLINE
                         SET TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN',
-                            NGAYCAPNHAT = SYSUTCDATETIME()
+                            NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                         WHERE MADH = ?;
                     """, payment[1])
                     cursor.execute("""
@@ -2354,13 +2354,13 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                 UPDATE dbo.vw_GiaoDichShop
                 SET TRANGTHAI = 'THANH_CONG',
                     MA_GIAO_DICH_NCC = ?,
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MATT = ? AND TRANGTHAI IN ('CHO_THANH_TOAN', 'HET_HAN');
             """, gateway_transaction, payment_id)
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET HAN_GIU = NULL, TRANGTHAI_THANH_TOAN = 'THANH_CONG',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ?;
             """, payment[1])
         else:
@@ -2368,20 +2368,20 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                 UPDATE dbo.vw_GiaoDichShop
                 SET TRANGTHAI = 'THAT_BAI',
                     MA_GIAO_DICH_NCC = ?,
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MATT = ? AND TRANGTHAI IN ('CHO_THANH_TOAN', 'HET_HAN');
             """, gateway_transaction, payment_id)
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI_THANH_TOAN = 'THAT_BAI',
                     TRANGTHAI = 'DA_HUY',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND TRANGTHAI_THANH_TOAN <> 'THANH_CONG';
             """, payment[1])
             cursor.execute("""
                 UPDATE dbo.GIU_HANG_DON_HANG
                 SET TRANGTHAI = 'DA_GIAI_PHONG',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
             """, payment[1])
             if order[0] != "DA_HUY":

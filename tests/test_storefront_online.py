@@ -973,13 +973,13 @@ class VnpaySignatureTests(unittest.TestCase):
                 "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
             )
 
-    def test_vnpay_retry_cannot_outlive_original_utc_reservation(self):
+    def test_vnpay_retry_cannot_outlive_original_vietnam_reservation(self):
         now = datetime(2026, 1, 1, 8, 14, tzinfo=timezone.utc)
         url = build_payment_url(123, Decimal("125000"), "DH123", "127.0.0.1",
-                                now=now, hold_until_utc=datetime(2026, 1, 1, 8, 15))
+                                now=now, hold_until=datetime(2026, 1, 1, 15, 15))
         self.assertEqual(parse_qs(urlparse(url).query)["vnp_ExpireDate"], ["20260101151500"])
         with self.assertRaises(ValueError):
-            build_payment_url(123, Decimal("125000"), "DH123", "127.0.0.1", now=now, hold_until_utc=now)
+            build_payment_url(123, Decimal("125000"), "DH123", "127.0.0.1", now=now, hold_until=now)
 
     def test_payment_url_uses_vnpay_amount_minor_units_and_signature(self):
         url = build_payment_url(
@@ -1003,7 +1003,7 @@ class VnpaySignatureTests(unittest.TestCase):
         ref = "POS" + "1A" * 10
         amount = Decimal("72000")
         shop = build_payment_url(123, amount, "DH0001", "127.0.0.1",
-                                 now=created, hold_until_utc=expires)
+                                 now=created, hold_until=expires)
         payment = {"reference": ref, "amount": amount, "status": "CHO_THANH_TOAN",
                    "created_at": created, "expires_at": expires}
         with patch.object(pos_payments, "mode", return_value="sandbox"):

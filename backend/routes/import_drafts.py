@@ -1,7 +1,6 @@
 """Two-device purchase receipts. Only /save records a stock movement."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -9,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_now
 from backend.paired_drafts import Join, PairedDrafts, SharedDraft, event_stream, owner
 from backend.routes import imports
 
@@ -107,7 +107,7 @@ class Receipt(SharedDraft[Contents]):
         if edit.version > self.version:
             self.version = edit.version
             self.data = edit.contents
-            self.updated_at = datetime.now(timezone.utc)
+            self.updated_at = vietnam_now()
 
     def change(self, edit):
         self.editable()
@@ -152,7 +152,7 @@ class Receipt(SharedDraft[Contents]):
             if isinstance(edit, (Add, Quantity)):
                 first = data.items[0].product_code if data.items else ""
                 data.product = next((p["tensp"] for p in self.lookups["products"] if p["masp"] == first), first)
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = vietnam_now()
         self.notify()
 
 

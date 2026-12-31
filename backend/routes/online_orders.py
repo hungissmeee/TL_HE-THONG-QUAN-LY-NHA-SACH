@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from backend.online_time import as_utc, order_date_bounds
+from backend.online_time import as_vietnam_time, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
@@ -32,7 +32,7 @@ OVERVIEW_ORDERS = """
         Z.TRANGTHAI IS NOT NULL
         OR (D.TRANGTHAI = 'CHO_XAC_NHAN'
          AND D.TRANGTHAI_THANH_TOAN IN ('COD_CHO_THU', 'THANH_CONG', 'CHO_THANH_TOAN')
-         AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME()))
+         AND (D.HAN_GIU IS NULL OR D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME())))
         OR D.TRANGTHAI = 'DA_XAC_NHAN'
         OR (D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO', 'DA_GIAO')
             AND NULLIF((
@@ -153,7 +153,7 @@ def _can_manage_all(context: AuthenticatedContext) -> bool:
 def _order_summary(row) -> dict:
     return {
         "order_code": row[0],
-        "created_at": as_utc(row[1]),
+        "created_at": as_vietnam_time(row[1]),
         "receiver_name": row[2],
         "receiver_phone": row[3],
         "total": row[4],
@@ -165,8 +165,8 @@ def _order_summary(row) -> dict:
         "carrier_name": row[10],
         "tracking_code": row[11],
         "shipment_status": row[12],
-        "waiting_since": as_utc(row[13]),
-        "ghn_synced_at": as_utc(row[14]),
+        "waiting_since": as_vietnam_time(row[13]),
+        "ghn_synced_at": as_vietnam_time(row[14]),
     }
 
 
@@ -387,7 +387,7 @@ def get_online_order(
         """, order_code)
         payments = [{
             "id": x[0], "method": x[1], "gateway": None if x[1] in ("COD", "BANK_TRANSFER") else x[1],
-            "gateway_transaction": x[2], "amount": x[3], "status": x[4], "created_at": as_utc(x[5]), "updated_at": as_utc(x[6]),
+            "gateway_transaction": x[2], "amount": x[3], "status": x[4], "created_at": as_vietnam_time(x[5]), "updated_at": as_vietnam_time(x[6]),
         } for x in cursor.fetchall()]
         cursor.execute("""
             SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
@@ -397,7 +397,7 @@ def get_online_order(
         """, order_code)
         history = [{
             "from_status": x[0], "to_status": x[1], "source": x[2],
-            "updated_by": x[3], "note": x[4], "updated_at": as_utc(x[5]),
+            "updated_by": x[3], "note": x[4], "updated_at": as_vietnam_time(x[5]),
         } for x in cursor.fetchall()]
 
         cursor.execute("""
@@ -428,7 +428,7 @@ def get_online_order(
             """, shipment_id)
             tracking_history = [{
                 "status": x[0], "description": x[1],
-                "location": x[2], "updated_at": as_utc(x[3]),
+                "location": x[2], "updated_at": as_vietnam_time(x[3]),
             } for x in cursor.fetchall()]
             carrier = ghn_states.get(shipment_id)
             carrier_status = carrier.TRANGTHAI_GHN if carrier else None
@@ -444,15 +444,15 @@ def get_online_order(
             shipments.append({
                 "id": shipment_id, "ghn_status": carrier_status,
                 "manual": manual, "manual_steps": steps,
-                "ghn_synced_at": as_utc(carrier.DONG_BO_LAN_CUOI) if carrier else None,
+                "ghn_synced_at": as_vietnam_time(carrier.DONG_BO_LAN_CUOI) if carrier else None,
                 "ghn_actions": ghn.allowed_actions(carrier_status) if can_request and not manual else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
                 "shipping_fee": shipment_row[4],
                 "status": shipment_row[5],
-                "created_at": as_utc(shipment_row[6]),
-                "delivered_at": as_utc(shipment_row[7]),
+                "created_at": as_vietnam_time(shipment_row[6]),
+                "delivered_at": as_vietnam_time(shipment_row[7]),
                 "history": tracking_history,
             })
         latest = shipments[0] if shipments else None
@@ -461,7 +461,7 @@ def get_online_order(
         pending = bool(row.LY_DO and before_pickup)
         refused_at = None
         if can_manage and before_pickup and not pending:
-            refused_at = as_utc(ghn_states[latest["id"]].TU_CHOI_HUY_LAN_CUOI)
+            refused_at = as_vietnam_time(ghn_states[latest["id"]].TU_CHOI_HUY_LAN_CUOI)
         can_cancel = bool(can_manage and (
             (not latest and row.TRANGTHAI in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")
              and not (selection and selection["dispatched"]))
@@ -473,7 +473,7 @@ def get_online_order(
         return_settlement.add_to_order(cursor, row.MADH, info, history, staff=True, manager=can_manage)
         return {
             "header": {
-                "order_code": row.MADH, "customer_code": row.MAKH, "created_at": as_utc(row.NGAYDAT),
+                "order_code": row.MADH, "customer_code": row.MAKH, "created_at": as_vietnam_time(row.NGAYDAT),
                 "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                 "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
                 "receiver_email": row.EMAIL_NGUOI_NHAN,
@@ -483,12 +483,12 @@ def get_online_order(
                 "voucher_code": row.MAKM,
                 "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,
-                "cancellation_requested_at": as_utc(row.CANCEL_REQUESTED_AT) if pending else None,
+                "cancellation_requested_at": as_vietnam_time(row.CANCEL_REQUESTED_AT) if pending else None,
                 "cancellation_refused_at": refused_at,
                 "awaiting_restock": bool(row.TRANGTHAI == "DA_HUY" and latest and
                                          latest["status"] == "DA_HOAN_VE" and row.NGAY_NHAP_LAI is None),
                 "shipping_fee": row.PHI_VAN_CHUYEN, "shipping_discount": row.GIAM_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
-                "employee_code": row.MANV_XULY, "updated_at": as_utc(row.NGAYCAPNHAT),
+                "employee_code": row.MANV_XULY, "updated_at": as_vietnam_time(row.NGAYCAPNHAT),
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,
@@ -683,14 +683,14 @@ def _confirm_holds(cursor, order_code: str) -> None:
         JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = C.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK)
           ON G.MADH = C.MADH AND G.MASP = C.MASP
-         AND G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
+         AND G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME()))
         WHERE C.MADH = ?;
     """, order_code)
     expected, covered = cursor.fetchone()
     if not expected or expected != covered:
         raise HTTPException(status_code=409, detail="Giữ hàng thiếu hoặc hết hạn. Cần kiểm tra và xử lý hủy đơn.")
     cursor.execute("""
-        UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+        UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU = NULL, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         WHERE MADH = ?;
     """, order_code)
 
@@ -703,7 +703,7 @@ def _dispatch_order(cursor, order_code: str) -> None:
             CASE
                 WHEN GH.MASP IS NOT NULL
                  AND GH.TRANGTHAI = 'DANG_GIU'
-                 AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
+                 AND (D.HAN_GIU IS NULL OR D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME()))
                  AND SP.MASP IS NOT NULL
                 THEN 1 ELSE 0
             END AS GIU_HANG_HOP_LE,
@@ -749,13 +749,13 @@ def _dispatch_order(cursor, order_code: str) -> None:
         raise HTTPException(status_code=409, detail="Tồn kho vừa thay đổi. Không thể xuất hàng.")
 
     cursor.execute("""
-        UPDATE G SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = SYSUTCDATETIME(),
+        UPDATE G SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME()),
                      GIAVON_XUAT = SP.GIANHAP
         FROM dbo.GIU_HANG_DON_HANG G
         JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
         JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
         WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU'
-          AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME());
+          AND (D.HAN_GIU IS NULL OR D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME()));
     """, order_code)
     if cursor.rowcount != len(order_lines):
         raise HTTPException(status_code=409, detail="Giữ hàng đã thay đổi. Đã hoàn tác xuất kho.")
@@ -857,7 +857,7 @@ def _record_shipment_change(cursor, order_code, shipment_id, status, description
         UPDATE dbo.VAN_DON
         SET TRANGTHAI = ?,
             NGAY_GIAO_THANH_CONG = CASE
-                WHEN ? = 'GIAO_THANH_CONG' THEN SYSUTCDATETIME()
+                WHEN ? = 'GIAO_THANH_CONG' THEN DATEADD(HOUR, 7, SYSUTCDATETIME())
                 ELSE NGAY_GIAO_THANH_CONG
             END
         WHERE MAVD = ? AND MADH = ?;
@@ -965,7 +965,7 @@ def mark_cod_collected(
             raise HTTPException(409, "Cần đúng một giao dịch COD chờ thu khớp tổng tiền đơn hàng. Vui lòng đối soát lại.")
         cursor.execute("""
             UPDATE dbo.vw_GiaoDichShop
-            SET TRANGTHAI = 'THANH_CONG', NGAYCAPNHAT = SYSUTCDATETIME()
+            SET TRANGTHAI = 'THANH_CONG', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
         """, payments[0][0])
         if cursor.rowcount != 1:
@@ -973,7 +973,7 @@ def mark_cod_collected(
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
             SET TRANGTHAI_THANH_TOAN = 'COD_DA_THU', MANV_XULY = ?,
-                NGAYCAPNHAT = SYSUTCDATETIME()
+                NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE MADH = ? AND TRANGTHAI_THANH_TOAN = 'COD_CHO_THU';
         """, username, order_code)
         if cursor.rowcount != 1:
@@ -998,7 +998,7 @@ class ReconciliationWrite(BaseModel):
 
 def _record_order_change(cursor, code, username, previous, status, note):
     cursor.execute("""
-        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI = ?, MANV_XULY = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI = ?, MANV_XULY = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         WHERE MADH = ? AND TRANGTHAI = ?;
     """, status, username, code, previous)
     if cursor.rowcount != 1:
@@ -1035,7 +1035,7 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
                 raise HTTPException(status_code=409, detail="Đơn không chờ hoàn tiền.")
             cursor.execute("""
                 UPDATE dbo.vw_GiaoDichShop
-                SET TRANGTHAI = 'DA_HOAN_TIEN', NGAYCAPNHAT = SYSUTCDATETIME()
+                SET TRANGTHAI = 'DA_HOAN_TIEN', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ? AND TRANGTHAI = 'CHO_HOAN_TIEN' AND PHUONG_THUC = 'VNPAY';
             """, order_code)
             if cursor.rowcount != 1:

@@ -1,6 +1,6 @@
 import { Pagination, usePagedRows } from "./Pagination";
 import { InvoiceCamera } from "./InvoiceCamera";
-import { formatVietnamDateTime as dateText } from "./vietnamDates";
+import { formatVietnamDateTime as dateText, parseVietnamDate, vietnamDate, vietnamTime } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { CounterMemberField, type CounterMember, type MemberDetails } from "./CounterMember";
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
@@ -382,7 +382,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
 }
 
 function ReceiptHeader({header}:{header:Detail["header"]}) {
- const issued = new Date(header.ngaylap);
+ const issued = parseVietnamDate(header.ngaylap);
  const valid = !Number.isNaN(issued.getTime());
  return <>
   <header className="receipt-header">
@@ -397,8 +397,8 @@ function ReceiptHeader({header}:{header:Detail["header"]}) {
   <div className="receipt-meta">
    <div>Nhân viên: {header.tennv || header.manv || "Admin"}</div>
    <div className="receipt-meta-line">
-    <span>Ngày: {valid ? issued.toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"}) : header.ngaylap}</span>
-    {valid && <span>Giờ: {issued.toLocaleTimeString("vi-VN",{hourCycle:"h23",hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>}
+    <span>Ngày: {valid ? vietnamDate.format(issued) : header.ngaylap}</span>
+    {valid && <span>Giờ: {vietnamTime.format(issued)}</span>}
    </div>
    <div className="receipt-meta-line">
     <span>Số HĐ: {header.mahd}</span>

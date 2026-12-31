@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from backend.online_time import VIETNAM_TIMEZONE, as_utc
+from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
@@ -254,7 +254,7 @@ def order_overview(
         """, offset, limit)
         result["work"] = {
             "group": selected, "confirm": confirm, "ongoing": ongoing,
-            "items": [{"order_code": code, "created_at": as_utc(created),
+            "items": [{"order_code": code, "created_at": as_vietnam_time(created),
                        "status": status} for code, created, status in cursor.fetchall()],
         }
         return result

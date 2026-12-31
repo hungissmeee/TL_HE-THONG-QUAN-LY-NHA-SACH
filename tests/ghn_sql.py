@@ -107,7 +107,7 @@ def _work(case, client, group="ongoing"):
     case.assertEqual(len(work["items"]), min(work[group], 50))
     for item in work["items"]:
         case.assertEqual(set(item), {"order_code", "status", "created_at"})
-        case.assertTrue(item["created_at"].endswith(("Z", "+00:00")))
+        case.assertTrue(item["created_at"].endswith("+07:00"))
     return {item["order_code"]: item["status"] for item in work["items"]}
 
 
@@ -122,7 +122,7 @@ def _queue(case, client, kind, code, *, expected=1, **filters):
         case.assertEqual(rows, [])
         return None
     case.assertEqual([row["order_code"] for row in rows], [code])
-    case.assertTrue(rows[0]["waiting_since"].endswith(("Z", "+00:00")))
+    case.assertTrue(rows[0]["waiting_since"].endswith("+07:00"))
     case.assertNotIn("cancellation_reason", rows[0])
     return rows[0]
 
@@ -186,7 +186,7 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
     headers = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
     case.assertEqual(complete_delivered_online_orders(factory), 0)
     db.cursor().execute("""
-        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -24, SYSUTCDATETIME())
+        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -24, DATEADD(HOUR, 7, SYSUTCDATETIME()))
         WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
     """, code)
     ready = Barrier(2, timeout=15)
@@ -433,9 +433,9 @@ def check_ghn(case, app):
         filtered = warehouse.get("/api/v1/online-orders?from_overview=true&status=CHO_XAC_NHAN").json()
         case.assertEqual(overview["counts"]["CHO_XAC_NHAN"], filtered["total"])
         case.assertEqual(manager.get("/api/v1/overview/orders?offset=99999").json()["work"]["items"], [])
-        db.cursor().execute("UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE MADH=?;", code)
+        db.cursor().execute("UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(minute,-1,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MADH=?;", code)
         case.assertNotIn(code, _work(case, manager, "confirm"))
-        db.cursor().execute("UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(hour,48,SYSUTCDATETIME()) WHERE MADH=?;", code)
+        db.cursor().execute("UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU=DATEADD(hour,48,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MADH=?;", code)
         stock = warehouse.get("/api/v1/overview/stock?group=low&limit=50")
         case.assertEqual(stock.status_code, 200, stock.text)
         book = next(row for row in stock.json()["items"] if row["code"] == "CI-GHN")
@@ -531,7 +531,7 @@ def check_ghn(case, app):
             case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
         refused = manager.get(base).json()
         case.assertTrue(refused["permissions"]["can_cancel"])
-        case.assertTrue(refused["header"]["cancellation_refused_at"].endswith(("Z", "+00:00")))
+        case.assertTrue(refused["header"]["cancellation_refused_at"].endswith("+07:00"))
         case.assertIsNone(warehouse.get(base).json()["header"]["cancellation_refused_at"])
         case.assertIsNone(refused["header"]["cancellation_reason"])
         _queue(case, manager, "cancel", code, expected=0)
@@ -550,7 +550,7 @@ def check_ghn(case, app):
         case.assertIsNotNone(pending["header"]["cancellation_requested_at"])
         case.assertIsNone(pending["header"]["cancellation_refused_at"])
         synced = pending["shipments"][0]["ghn_synced_at"]
-        case.assertTrue(synced.endswith(("Z", "+00:00")))
+        case.assertTrue(synced.endswith("+07:00"))
         recent = _queue(case, manager, "cancel", code, status="DANG_CHUAN_BI", limit=1)
         case.assertEqual(recent["waiting_since"], pending["header"]["cancellation_requested_at"])
         case.assertEqual(recent["ghn_synced_at"], synced)
@@ -561,7 +561,7 @@ def check_ghn(case, app):
         case.assertEqual(warehouse.get("/api/v1/online-orders?queue=cancel").status_code, 403)
         case.assertEqual(_work(case, manager)[code], "DANG_CHUAN_BI")
         db.cursor().execute("""
-            UPDATE dbo.YEU_CAU_HUY_DON SET NGAY_YEU_CAU=DATEADD(minute,-16,SYSUTCDATETIME()) WHERE MADH=?;
+            UPDATE dbo.YEU_CAU_HUY_DON SET NGAY_YEU_CAU=DATEADD(minute,-16,DATEADD(HOUR, 7, SYSUTCDATETIME())) WHERE MADH=?;
         """, code)
         case.assertEqual(_work(case, manager)[code], "DANG_CHUAN_BI")
         case.assertLess(_queue(case, manager, "cancel", code)["waiting_since"], recent["waiting_since"])

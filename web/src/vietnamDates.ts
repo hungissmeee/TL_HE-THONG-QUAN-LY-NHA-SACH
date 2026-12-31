@@ -11,15 +11,28 @@ export const vietnamHourMinute = new Intl.DateTimeFormat("vi-VN", {
   ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit",
 });
 
-// SQL returns local business timestamps without an offset, online events include one.
+const vietnamOffset = "+07:00";
+
+// Form and SQL wall times omit their offset. Respect explicit offsets from APIs.
+export function parseVietnamDate(value: string | number): Date {
+  if (typeof value === "number" || /(Z|[+-]\d\d:\d\d)$/i.test(value)) return new Date(value);
+  const local = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00" : value;
+  return new Date(local + vietnamOffset);
+}
+
+export function vietnamIso(timestamp = Date.now()): string {
+  const local = new Date(timestamp + 7 * 3600000);
+  return local.toISOString().slice(0, -1) + vietnamOffset;
+}
+
 export function formatVietnamDateTime(value: string | number, seconds = true) {
-  const date = new Date(typeof value === "string" && !/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value + "+07:00" : value);
+  const date = parseVietnamDate(value);
   if (Number.isNaN(date.getTime())) return String(value || "—");
   return vietnamDate.format(date) + " " + (seconds ? vietnamTime : vietnamHourMinute).format(date);
 }
 
 function todayIso(): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  return vietnamIso().slice(0, 10);
 }
 
 export const quarters = [
@@ -80,7 +93,7 @@ export function useVietnamToday() {
   const [today, setToday] = useState(todayIso);
   useEffect(() => {
     const refresh = () => setToday(todayIso());
-    const midnight = Date.parse(today + "T00:00:00+07:00") + 86400000;
+    const midnight = parseVietnamDate(today).getTime() + 86400000;
     const timer = window.setTimeout(refresh, Math.max(0, midnight - Date.now()));
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);

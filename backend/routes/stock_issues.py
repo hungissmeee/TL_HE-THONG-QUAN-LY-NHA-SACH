@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_fields
 from backend.routes.common import require_page
 from core.phieu_nhap.repository import PhieuNhapRepository
 from core.sql_support import resolve_connection
@@ -142,7 +143,8 @@ def history(start_date: date, end_date: date, keyword: str = Query("", max_lengt
                             AND CHARINDEX(?,CONCAT(C.MASP,N' ',C.TENSP))>0))
             ORDER BY NGAYXUAT DESC, MAPXK DESC
         """, start_date, end_date, keyword.strip(), keyword.strip(), keyword.strip())
-        return {"permissions": access, "items": [dict(zip(HEADER, row)) for row in c.fetchall()]}
+        items = [vietnam_fields(dict(zip(HEADER, row)), "issued_at", "cancelled_at") for row in c.fetchall()]
+        return {"permissions": access, "items": items}
 
 
 @router.get("/{code}")
@@ -153,7 +155,7 @@ def detail(code: str, context: AuthenticatedContext = Depends(get_authenticated_
         row = c.fetchone()
         if not row:
             raise HTTPException(404, "Không tìm thấy phiếu xuất.")
-        header = dict(zip(HEADER, row))
+        header = vietnam_fields(dict(zip(HEADER, row)), "issued_at", "cancelled_at")
         c.execute("EXEC dbo.sp_ChiTietPhieuXuat ?", code)
         fields = ("product_code", "name", "unit", "quantity", "cost", "barcode", "isbn", "publication_year",
                   "publisher", "manufactured_at", "brand", "brand_origin", "authors", "genres",

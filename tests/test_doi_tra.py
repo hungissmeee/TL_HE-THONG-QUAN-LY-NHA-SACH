@@ -236,7 +236,7 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         )
         sql, params = self.repository.calls[-1]
         self.assertIn("FROM dbo.HOA_DON", sql)
-        self.assertIn("SYSDATETIME()", sql)
+        self.assertIn("DATEADD(HOUR, 7, SYSUTCDATETIME())", sql)
         self.assertIn("TRANGTHAI", sql)
         self.assertEqual(params, ())
 

@@ -6,7 +6,7 @@ Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin 
 
 - Nhân viên đăng nhập bằng SQL Login riêng. Backend xác minh `ORIGINAL_LOGIN()`, membership SQL role và hồ sơ `NHAN_VIEN`; role trong hồ sơ phải khớp role SQL Server. Admin phải là SQL Login `admin`, thuộc `db_owner` và có hồ sơ Quản trị hệ thống.
 - Mỗi yêu cầu nghiệp vụ của nhân viên mở kết nối bằng đúng SQL Login của người đó rồi kiểm tra lại danh tính và quyền SQL. Backend không dùng một SQL service account chung cho thao tác nhân viên.
-- Đồng hồ trên thanh quản lý lấy giờ bằng truy vấn kiểm tra phiên còn hiệu lực trong `BOOKHUB_WEB_SESSION`. Truy vấn chỉ đọc `SYSUTCDATETIME()`, không tải mật khẩu và không cập nhật `LAST_SEEN_AT`.
+- Đồng hồ trên thanh quản lý lấy giờ bằng truy vấn kiểm tra phiên còn hiệu lực trong `BOOKHUB_WEB_SESSION`. Truy vấn chỉ đọc `DATEADD(HOUR, 7, SYSUTCDATETIME())`, không tải mật khẩu và không cập nhật `LAST_SEEN_AT`.
 - Session Admin được lưu trong SQL Server (`BOOKHUB_WEB_SESSION`). Token trong cookie `HttpOnly` chỉ được lưu dưới dạng SHA-256; mật khẩu SQL Login được lưu dạng Fernet ciphertext, khóa giải mã nằm trong biến môi trường `BOOKSTORE_SESSION_ENCRYPTION_KEY`, không lưu cùng database.
 - Session khách Shop (bao gồm khách vãng lai) được lưu trong `BOOKHUB_STOREFRONT_SESSION`; token cũng chỉ lưu dưới dạng SHA-256. CSRF token được xác thực bằng cookie double-submit và header `X-CSRF-Token`.
 - Admin và Shop cho phép đăng nhập lại ngay sau khi nhập sai mật khẩu. Chính sách tài khoản SQL Server của nhân viên vẫn áp dụng.
@@ -31,7 +31,7 @@ Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu t�
 | GET | `/api/v1/health/ready` | Kiểm tra backend và các bảng phiên trong SQL Server |
 | POST | `/api/v1/auth/login` | Xác thực SQL Login và tạo session |
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
-| GET | `/api/v1/system/time` | Trả về `server_time` theo UTC từ SQL Server cho phiên nhân viên còn hiệu lực. Không lưu bộ nhớ đệm. |
+| GET | `/api/v1/system/time` | Trả về `server_time` theo giờ Việt Nam (`+07:00`) từ SQL Server cho phiên nhân viên còn hiệu lực. Không lưu bộ nhớ đệm. |
 | POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
 | POST | `/api/v1/auth/logout` | Thu hồi session |
 | GET | `/api/v1/products` | Danh sách/tìm kiếm sản phẩm |
@@ -211,7 +211,7 @@ in the VNPay merchant configuration after the SQL installer completes. The brows
 - `POST /api/v1/storefront/auth/register`, `POST /api/v1/storefront/auth/login`, `GET /api/v1/storefront/auth/me`, `POST /api/v1/storefront/auth/logout`.
 - `GET /api/v1/storefront/cart`, `POST /api/v1/storefront/cart/items`, `PATCH /api/v1/storefront/cart/items/{product_code}`, `DELETE /api/v1/storefront/cart/items/{product_code}`.
 - `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`. Reuse the same key and purchase details for retries. Keys are scoped to the customer account or the guest session.
-- `GET /api/v1/storefront/orders` requires a signed-in customer. Filter by `channel=all|online|pos`, `keyword` (part of an order or receipt code) and `status`. Pagination uses `limit` (1–50, default 20) and `offset`. The response uses UTC dates and identifies each purchase by the pair `(channel, order_code)`. Receipts include `subtotal`, `discount`, `total` before refunds and `refund`. Canceled receipts have zero net spend. All receipt lines are in the list. Order detail, tracking and reorder endpoints apply to online orders only.
+- `GET /api/v1/storefront/orders` requires a signed-in customer. Filter by `channel=all|online|pos`, `keyword` (part of an order or receipt code) and `status`. Pagination uses `limit` (1–50, default 20) and `offset`. The response uses Vietnam timestamps with an explicit `+07:00` offset and identifies each purchase by the pair `(channel, order_code)`. Receipts include `subtotal`, `discount`, `total` before refunds and `refund`. Canceled receipts have zero net spend. All receipt lines are in the list. Order detail, tracking and reorder endpoints apply to online orders only.
 - `GET /api/v1/storefront/orders/{order_code}`: read an order owned by the current guest session/customer.
 - `GET /api/v1/storefront/payments/vnpay/ipn`: configure as the VNPay server-to-server IPN URL.
 - `GET /api/v1/storefront/payments/vnpay/return`: browser return only; it never marks an order paid.

@@ -16,6 +16,8 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from backend.online_database import require_vietnam_clock
+
 
 class SessionStore:
     """Thread-safe sessions; persistent across workers/restarts when configured."""
@@ -75,15 +77,15 @@ class SessionStore:
                 encrypted_password = self._fernet.encrypt(password.encode("utf-8")).decode("ascii")
                 cursor.execute("""
                     DELETE TOP (250) FROM dbo.BOOKHUB_WEB_SESSION
-                    WHERE EXPIRES_AT < DATEADD(day, -1, SYSUTCDATETIME());
+                    WHERE EXPIRES_AT < DATEADD(day, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()));
                 """)
                 cursor.execute("""
                     INSERT INTO dbo.BOOKHUB_WEB_SESSION (
                         SESSION_HASH, USERNAME, SQL_PASSWORD_CIPHER, PRINCIPAL_JSON,
                         CSRF_TOKEN, CREATED_AT, LAST_SEEN_AT, EXPIRES_AT
                     )
-                    VALUES (?, ?, ?, ?, ?, SYSUTCDATETIME(), SYSUTCDATETIME(),
-                            DATEADD(second, ?, SYSUTCDATETIME()));
+                    VALUES (?, ?, ?, ?, ?, DATEADD(HOUR, 7, SYSUTCDATETIME()), DATEADD(HOUR, 7, SYSUTCDATETIME()),
+                            DATEADD(second, ?, DATEADD(HOUR, 7, SYSUTCDATETIME())));
                 """, self._session_hash(session_id), username, encrypted_password,
                     self._principal_json(principal), csrf_token,
                     self.settings.session_absolute_seconds)
@@ -101,17 +103,17 @@ class SessionStore:
         return session_id, csrf_token, dict(record)
 
     def sql_time_for_session(self, session_id: str) -> datetime | None:
-        """Read SQL UTC time without refreshing the idle timer or loading credentials."""
+        """Read SQL Vietnam time without refreshing the idle timer or loading credentials."""
         if not self.persistent:
             raise RuntimeError("Kho phiên SQL Server chưa được cấu hình.")
         connection = self._connect()
         cursor = connection.cursor()
         try:
             cursor.execute("""
-                SELECT SYSUTCDATETIME() FROM dbo.BOOKHUB_WEB_SESSION
+                SELECT DATEADD(HOUR, 7, SYSUTCDATETIME()) FROM dbo.BOOKHUB_WEB_SESSION
                 WHERE SESSION_HASH = ?
-                  AND EXPIRES_AT > SYSUTCDATETIME()
-                  AND LAST_SEEN_AT >= DATEADD(second, -?, SYSUTCDATETIME());
+                  AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME())
+                  AND LAST_SEEN_AT >= DATEADD(second, -?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
             """, self._session_hash(session_id), self.settings.session_idle_seconds)
             row = cursor.fetchone()
             return row[0] if row else None
@@ -136,14 +138,14 @@ class SessionStore:
             try:
                 cursor.execute("""
                     UPDATE dbo.BOOKHUB_WEB_SESSION
-                    SET LAST_SEEN_AT = SYSUTCDATETIME()
+                    SET LAST_SEEN_AT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     OUTPUT INSERTED.USERNAME, INSERTED.SQL_PASSWORD_CIPHER,
                            INSERTED.PRINCIPAL_JSON, INSERTED.CSRF_TOKEN,
                            INSERTED.CREATED_AT, INSERTED.LAST_SEEN_AT,
                            INSERTED.EXPIRES_AT
                     WHERE SESSION_HASH = ?
-                      AND EXPIRES_AT > SYSUTCDATETIME()
-                      AND LAST_SEEN_AT >= DATEADD(second, -?, SYSUTCDATETIME());
+                      AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME())
+                      AND LAST_SEEN_AT >= DATEADD(second, -?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
                 """, self._session_hash(session_id), self.settings.session_idle_seconds)
                 row = cursor.fetchone()
                 connection.commit()
@@ -196,9 +198,9 @@ class SessionStore:
             try:
                 cursor.execute("""
                     UPDATE dbo.BOOKHUB_WEB_SESSION
-                    SET PRINCIPAL_JSON = ?, LAST_SEEN_AT = SYSUTCDATETIME()
+                    SET PRINCIPAL_JSON = ?, LAST_SEEN_AT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     OUTPUT INSERTED.SESSION_HASH
-                    WHERE SESSION_HASH = ? AND EXPIRES_AT > SYSUTCDATETIME();
+                    WHERE SESSION_HASH = ? AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME());
                 """, self._principal_json(principal), self._session_hash(session_id))
                 if cursor.fetchone() is None:
                     raise RuntimeError("Phiên đăng nhập đã hết hạn.")
@@ -225,9 +227,9 @@ class SessionStore:
                 cursor.execute("""
                     UPDATE dbo.BOOKHUB_WEB_SESSION
                     SET SQL_PASSWORD_CIPHER = ?, PRINCIPAL_JSON = ?,
-                        LAST_SEEN_AT = SYSUTCDATETIME()
+                        LAST_SEEN_AT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     OUTPUT INSERTED.USERNAME
-                    WHERE SESSION_HASH = ? AND EXPIRES_AT > SYSUTCDATETIME();
+                    WHERE SESSION_HASH = ? AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME());
                 """, encrypted_password, self._principal_json(principal), self._session_hash(session_id))
                 current = cursor.fetchone()
                 if current is None:
@@ -281,6 +283,7 @@ class SessionStore:
             connection = self._connect()
             cursor = connection.cursor()
             try:
+                require_vietnam_clock(connection)
                 cursor.execute("SELECT TOP (0) SESSION_HASH FROM dbo.BOOKHUB_WEB_SESSION;")
             finally:
                 cursor.close()

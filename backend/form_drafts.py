@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Generic, TypeVar
 
 from fastapi import HTTPException
 
 from backend.app import AuthenticatedContext
+from backend.online_time import vietnam_now
 from backend.paired_drafts import IDLE_SECONDS, MAX_DRAFTS, MAX_RECOVERIES, RECOVERY_SECONDS, owner
 
 
@@ -27,7 +28,7 @@ class FormDraft(Generic[T]):
     contents: T | None = None
     handle: str = ""
     version: int = 0
-    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=vietnam_now)
     timer: asyncio.TimerHandle | None = None
     saving: bool = False
     saved: str | None = None
@@ -41,7 +42,7 @@ class FormDraft(Generic[T]):
         if version > self.version:
             self.version = version
             self.contents = contents
-            self.updated_at = datetime.now(timezone.utc)
+            self.updated_at = vietnam_now()
 
     def release(self):
         self.contents = None

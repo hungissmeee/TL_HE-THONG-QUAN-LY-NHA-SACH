@@ -6,11 +6,11 @@ import hashlib
 import hmac
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode, urlsplit
 
-from backend.online_time import VIETNAM_TIMEZONE
+from backend.online_time import as_vietnam_time, vietnam_now
 
 VN_PAY_SANDBOX_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html"
 
@@ -107,7 +107,7 @@ def build_payment_url(
     client_ip: str,
     *,
     now: datetime | None = None,
-    hold_until_utc: datetime | None = None,
+    hold_until: datetime | None = None,
 ) -> str:
     cfg = configuration()
     return_url = cfg["return_url"]
@@ -122,19 +122,10 @@ def build_payment_url(
     if Decimal(amount_minor) != amount_decimal * 100:
         raise ValueError("VNPay chỉ nhận số tiền VND có tối đa hai chữ số thập phân.")
 
-    # Vietnam uses UTC+07:00 year-round. A fixed offset avoids requiring the
-    # external IANA tzdata package on Windows Python installations.
-    local_now = now or datetime.now(VIETNAM_TIMEZONE)
-    if local_now.tzinfo is None:
-        # Naive values passed by callers/tests are interpreted as Vietnam local time.
-        local_now = local_now.replace(tzinfo=VIETNAM_TIMEZONE)
-    local_now = local_now.astimezone(VIETNAM_TIMEZONE)
+    local_now = as_vietnam_time(now) if now is not None else vietnam_now()
     expires = local_now + timedelta(minutes=15)
-    if hold_until_utc is not None:
-        # SQL Server DATETIME2 is UTC without tzinfo.
-        if hold_until_utc.tzinfo is None:
-            hold_until_utc = hold_until_utc.replace(tzinfo=timezone.utc)
-        expires = min(expires, hold_until_utc.astimezone(VIETNAM_TIMEZONE))
+    if hold_until is not None:
+        expires = min(expires, as_vietnam_time(hold_until))
         if expires.replace(microsecond=0) <= local_now:
             raise ValueError("Liên kết thanh toán đã hết hạn giữ hàng.")
     reference = str(transaction_ref) if POS_REFERENCE.fullmatch(str(transaction_ref)) else str(int(transaction_ref))

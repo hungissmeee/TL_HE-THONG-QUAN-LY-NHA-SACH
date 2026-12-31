@@ -6,7 +6,7 @@ import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 import { TimeInput } from "./TimeInput";
-import { formatVietnamDateTime } from "./vietnamDates";
+import { formatVietnamDateTime, parseVietnamDate, vietnamIso } from "./vietnamDates";
 
 import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
 
@@ -123,8 +123,8 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
   const [voucher, setVoucher] = useState(code);
   const [lines, setLines] = useState<VoucherLine[]>(editing?.items || []);
   const [rate, setRate] = useState(String(editing?.tylegiam || 0));
-  const [startAt, setStartAt] = useState(() => editing?.ngaybd.slice(0,19) || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16) + ":00");
-  const [endAt, setEndAt] = useState(() => editing?.ngaykt.slice(0,19) || new Date(Date.parse(startAt + "Z") + 30 * 86400000).toISOString().slice(0, 19));
+  const [startAt, setStartAt] = useState(() => editing?.ngaybd.slice(0,19) || vietnamIso().slice(0, 16) + ":00");
+  const [endAt, setEndAt] = useState(() => editing?.ngaykt.slice(0,19) || vietnamIso(parseVietnamDate(startAt).getTime() + 30 * 86400000).slice(0, 19));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,7 +149,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
     if (scope !== "items" && (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(rate))) {
       setError("Tỷ lệ giảm phải từ 0 đến 100%, tối đa 2 chữ số thập phân."); return;
     }
-    if (!(Date.parse(endAt + "Z") > Date.parse(startAt + "Z"))) {
+    if (!(parseVietnamDate(endAt) > parseVietnamDate(startAt))) {
       setError("Thời gian kết thúc phải sau thời gian bắt đầu."); return;
     }
     setSaving(true); setError("");
