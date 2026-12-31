@@ -1942,6 +1942,26 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual({(row[3], row[11], row[9]) for row in imports},
                          {("Lạc Việt · RPN-A", "An · RPN-1", 60), ("Lạc Việt · RPN-B", "An · RPN-2", 120)})
 
+    def test_stock_chart_combines_store_and_risk_leaders_without_duplicate_hours(self):
+        from core.bao_cao.repository import BaoCaoRepository
+
+        db = connect("CSDLQLNHASACH", autocommit=False)
+        self.addCleanup(db.close)
+        self.addCleanup(db.rollback)
+        db.execute("""
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+            SELECT CONCAT('TOP',N), N'Vở', N'Cuốn', 100, 60, 20, 0
+            FROM (VALUES(1),(2),(3),(4),(5),(6),(7)) V(N);
+            INSERT dbo.HOA_DON (MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+            VALUES ('TOP-SALE','20251107 12:00',2800,1,'admin');
+            INSERT dbo.CHI_TIET_HOA_DON (MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+            SELECT 'TOP-SALE', CONCAT('TOP',N), 100, N, 0, 60
+            FROM (VALUES(1),(2),(3),(4),(5),(6),(7)) V(N);
+        """)
+        rows = BaoCaoRepository(db).stock_sales_by_hour("2025-11-07", "2025-11-07", ["TOP7", "TOP1"])
+        self.assertEqual([(row[0], row[3], row[4], row[5]) for row in rows],
+                         [(f"TOP{n}", n, 12, n) for n in (7, 6, 5, 4, 3, 1)])
+
     def test_report_documents_and_channel_totals_reconcile_in_vietnam_time(self):
         from unittest.mock import patch
         from backend.online_time import VIETNAM_TIMEZONE
@@ -2057,6 +2077,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(order[3:5], (10, 600))
         alerts = {r[0]: r for r in repo.stock_alerts(day, 2, 7, 2, 90)}
         self.assertEqual(alerts["RP1"][3:8], (8, 2, 6, 4, 10))
+        # 22:30 at the counter, midnight Shop delivery, then a sale and a refund.
+        hourly = repo.stock_sales_by_hour(first, day, ["RP1", "RP2"])
+        self.assertEqual([tuple(row[4:]) for row in hourly if row[0] == "RP1"],
+                         [(22, 2), (24, 2), (25, 1), (26, -1)])
+        self.assertEqual(sum(row[5] for row in hourly if row[0] == "RP1"), alerts["RP1"][6])
+        self.assertIn(("RP1", "Sách", "Cuốn", 4, 22, 2),
+                      [tuple(row) for row in repo.stock_sales_by_hour(first, day, [])])
         recent = {r[0]: r for r in repo.stock_alerts(day, 30, 14, 2, 90)}["RP1"]
         self.assertGreaterEqual(recent[10] / recent[11], 4 / 3)
         self.assertEqual(recent[7], (recent[10] * 14 + recent[11] - 1) // recent[11] + 2 - 6)

@@ -8,7 +8,7 @@ OBJECTS = (
     "fn_ChungTuShop", "fn_TongHopBanHang",
     "sp_BaoCaoBanHangNgay", "sp_BaoCaoDoanhSoNhanVien", "sp_BaoCaoDoanhSoSanPham",
     "sp_BaoCaoKhuyenMai", "sp_BaoCaoChiTietDoiTra",
-    "fn_KeHoachNhapHang", "sp_DeXuatNhapHang", "sp_CanhBaoTonKho",
+    "fn_BanRongSanPham", "sp_BanRongTheoGio", "fn_KeHoachNhapHang", "sp_DeXuatNhapHang", "sp_CanhBaoTonKho",
     "sp_ThongKeDoanhThu", "sp_BaoCaoDoanhSoTheoKy", "sp_BaoCaoDongTien",
     "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoHangBanChay",
     "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa",
@@ -41,7 +41,7 @@ BEGIN TRY
         # Each CREATE OR ALTER needs its own batch, inside the same transaction.
         definition = definitions[0].strip().replace("'", "''")
         batches.append(f"    EXEC sys.sp_executesql N'{definition}';")
-    for name in ("sp_CanhBaoTonKho", "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa"):
+    for name in ("sp_BanRongTheoGio", "sp_CanhBaoTonKho", "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa"):
         grant, = re.findall(rf"^GRANT EXECUTE ON dbo\.{name} TO [^;]+;", source, re.MULTILINE)
         batches.append("    " + grant)
     batches.append("""    COMMIT TRANSACTION;

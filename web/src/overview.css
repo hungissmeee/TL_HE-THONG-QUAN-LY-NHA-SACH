@@ -331,6 +331,49 @@
 .stock-plan .overview-formula { margin-top:12px; }
 .stock-plan .plan-toolbar { margin:14px 0 8px; gap:12px; flex-wrap:wrap; }
 .stock-plan .overview-toggle { margin:0; }
+.plan-controls.risk-controls {
+  display:grid; grid-template-columns:1.1fr 1fr .9fr 1fr 2.2fr; flex:1 1 100%; gap:10px;
+}
+.risk-controls label { flex-direction:column; align-items:stretch; gap:4px; min-width:0; }
+.risk-controls select { width:100%; min-width:0; }
+.risk-overview {
+  display:grid; grid-template-columns:minmax(0, 45fr) minmax(0, 55fr);
+  gap:18px; margin-top:8px; padding-top:16px; border-top:1px solid var(--border);
+}
+.stock-sales { container:stock-sales / inline-size; }
+.risk-overview h3 { display:flex; align-items:center; gap:7px; margin:0; font-size:15px; }
+.risk-overview h3 svg { color:var(--accent); }
+.risk-overview .plan-results { min-width:0; border-left:1px solid var(--border); padding-left:18px; }
+.stock-sales-body { display:grid; gap:12px; margin-top:14px; }
+.stock-sales .chart-axes { align-self:center; }
+.stock-sales .chart-plot {
+  cursor:crosshair; touch-action:pan-y; height:240px; margin:12px 34px 35px 44px;
+}
+.stock-sales .chart-plot:focus-visible { outline:2px solid var(--accent); outline-offset:5px; }
+.stock-sales .chart-plot[data-interval=hour] { margin-bottom:48px; }
+.stock-sales .chart-x { white-space:pre; text-align:center; }
+.stock-sales .chart-plot + .chart-axis-x { padding-left:10px; }
+.stock-sales-cursor { position:absolute; inset-block:0; border-left:1px dashed var(--muted-2); }
+.stock-sales-legend { min-width:0; display:grid; grid-template-columns:minmax(0, 1fr) auto auto; align-content:center; }
+.stock-sales-row {
+  display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center;
+  font-size:13px; font-weight:550; border-bottom:1px solid var(--border); padding:5px 0;
+}
+.stock-sales-row:last-child { border:0; }
+.stock-sales-row:first-child { font-size:12px; color:var(--muted); }
+.stock-sales-row > :not(:first-child) { text-align:right; padding:0 6px; }
+.stock-sales-row > span:first-child { position:relative; padding-left:18px; overflow-wrap:anywhere; }
+.stock-sales-row i { position:absolute; width:10px; height:10px; border-radius:50%; left:0; top:5px; }
+.stock-sales-row strong { color:var(--text-secondary); font-weight:550; }
+.stock-sales-row small { margin:0; font-size:11px; }
+@container stock-sales (max-width: 460px) {
+  .stock-sales .chart-plot { height:175px; margin-inline:35px 24px; }
+  .stock-sales .chart-x { font-size:10px; }
+  .stock-sales .chart-x.extra-tick { display:none; }
+  .stock-sales-row > :not(:first-child) { padding:0 4px; }
+  .stock-sales-row > span:first-child { padding-left:15px; }
+  .stock-sales-row:first-child > span:nth-child(2) { max-width:7em; }
+}
 .days-left { font-weight:600; }
 .days-left[data-level] { display:inline-block; padding:5px 9px; border-radius:6px; }
 .days-left[data-level=low] { background:#fff4de; color:#875311; }
@@ -345,9 +388,29 @@
 .plan-list .plan-advice.risk { color:#12644d; font-weight:650; }
 .plan-list .plan-advice:not(.risk) { color:var(--text-secondary); }
 .plan-list small { font-size:12px; }
+@media (min-width: 821px) {
+  .risk-overview .plan-columns { display:none; }
+  .risk-overview .plan-list { margin-top:8px; }
+  .risk-overview .plan-list button {
+    grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+    grid-template-areas:"product remaining" "sales available" "sales advice";
+    align-items:start; gap:2px 10px; padding:12px 6px;
+  }
+  .risk-overview .plan-list button > span:first-child { grid-area:product; }
+  .risk-overview .plan-list button > span:nth-child(2) { grid-area:sales; }
+  .risk-overview .plan-list button > span:nth-child(3) { grid-area:available; text-align:right; }
+  .risk-overview .plan-list button > span:nth-child(3)::before { content:attr(data-label) " "; color:var(--muted); }
+  .risk-overview .plan-list button > span:nth-child(4) { grid-area:remaining; text-align:right; }
+  .risk-overview .plan-list button > .plan-advice { grid-area:advice; text-align:right; }
+  .risk-overview .plan-list small { margin-top:1px; }
+}
 @media (max-width:820px) {
+  .risk-overview { grid-template-columns:minmax(0, 1fr); }
+  .risk-overview .plan-results { border-left:0; border-top:1px solid var(--border); padding:14px 0 0; }
   .plan-controls { display:grid; grid-template-columns:1fr 1fr; flex:1 1 100%; }
   .plan-controls label { flex-wrap:wrap; justify-content:space-between; }
+  .plan-controls.risk-controls { grid-template-columns:1fr 1fr; }
+  .risk-controls label:last-child { grid-column:1/-1; }
   .plan-columns { display:none; }
   .plan-list > button { grid-template-columns:1fr 1fr; gap:7px; }
   .plan-list button > span:first-child,.plan-list button > span:last-child { grid-column:1/-1; }

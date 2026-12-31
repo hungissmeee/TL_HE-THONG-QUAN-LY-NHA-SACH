@@ -152,6 +152,22 @@ def best_sellers_overview(
         raise HTTPException(503, "Không thể tải hàng bán chạy. Hãy thử làm mới.") from exc
 
 
+def _top_stock_sales(repo, items, start, through):
+    # Rank once for the entire window, independently of forecast rate and pagination.
+    candidates = (item for item in items if item["reorder"] > 0 and item["sold"] > 0)
+    leaders = sorted(candidates, key=lambda item: (-item["sold"], item["code"]))[:5]
+    codes = [item["code"] for item in leaders]
+    # SQL returns the store's five leaders plus any additional risk leaders,
+    # ordered by whole-period sales. Send overlapping series only once.
+    series = {}
+    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, codes):
+        if code not in series:
+            series[code] = {"code": code, "name": name, "unit": unit, "sold": total,
+                            "risk": code in codes, "hours": []}
+        series[code]["hours"].append((hour, sold))
+    return list(series.values())
+
+
 @router.get("/stock-alerts")
 def stock_alerts(
     history: int = Query(default=DEFAULT_SALES_DAYS, ge=1, le=365),
@@ -164,8 +180,10 @@ def stock_alerts(
     require_page(context, "report_center")
     today = datetime.now(VIETNAM_TIMEZONE).date()
     through = today - timedelta(days=1)
+    start = today - timedelta(days=history)
     try:
-        rows = BaoCaoRepository(context.db).stock_alerts(through, history, coverage, reserve, age)
+        repo = BaoCaoRepository(context.db)
+        rows = repo.stock_alerts(through, history, coverage, reserve, age)
         items = []
         for code, name, unit, stock, held, available, sold, needed, oldest, unknown, demand, window in rows:
             # A reserve shortfall alone does not imply that an item is selling fast.
@@ -181,10 +199,16 @@ def stock_alerts(
                 "reorder": needed if risk else 0, "oldest": oldest, "days_old": days_old,
                 "unknown": unknown,
             })
-        return {"start": today - timedelta(days=history), "end": through, "items": items}
     except Exception as exc:
         logger.exception("Không thể tính cảnh báo tồn kho")
         raise HTTPException(503, "Không thể tải cảnh báo tồn kho. Hãy thử làm mới.") from exc
+    # Keep the reorder list usable if the chart query fails during a database upgrade.
+    try:
+        sales_series = _top_stock_sales(repo, items, start, through)
+    except Exception:
+        logger.exception("Không thể tổng hợp số lượng bán theo giờ")
+        sales_series = None
+    return {"start": start, "end": through, "items": items, "sales_series": sales_series}
 
 
 @router.get("/orders")

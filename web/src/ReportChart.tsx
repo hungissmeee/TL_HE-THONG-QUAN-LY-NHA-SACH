@@ -10,7 +10,7 @@ type Format = (value:unknown, column:number, report:ReportData)=>string;
 type Plot = {points:Point[]; pretty:(n:number)=>string};
 type Mode = "bars" | "line" | "columns" | "ring";
 export type ChartSelection = { metric?:number; group?:number; mode?:Mode; limit?:number; bottom?:boolean };
-const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
+export const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
 const percent=(v:number)=>v.toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
 const compact=new Intl.NumberFormat("vi-VN",{notation:"compact",maximumFractionDigits:1});
 
@@ -78,6 +78,18 @@ function Breakdown({points,pretty}:Plot) {
   </div>;
 }
 
+export function chartScale(low:number, high:number, wholeNumbers=false) {
+  const raw=(high-low||1)/4;
+  const scale=10**Math.floor(Math.log10(raw));
+  const steps=wholeNumbers?[1,2,5,10]:[1,2,2.5,5,10];
+  const step=Math.max(1,(steps.find(n=>n*scale>=raw)??10)*scale);
+  const min=Math.floor(low/step)*step;
+  const max=Math.ceil(high/step)*step || (min<0?0:step);
+  const ticks=Array.from({length:Math.round((max-min)/step)+1},(_,i)=>min+i*step);
+  const y=(value:number)=>(max-value)*100/(max-min);
+  return {ticks,y};
+}
+
 export function AxisChart({points,pretty,line,byTime,dimension,measure,heading}:Plot & {
   line:boolean; byTime:boolean; dimension:string; measure:string; heading:ReactNode;
 }) {
@@ -86,14 +98,8 @@ export function AxisChart({points,pretty,line,byTime,dimension,measure,heading}:
   const id=useId().replace(/:/g,"");
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
   const high=points.reduce((max,p)=>Math.max(p.value,max),0);
-  const raw=(high-low||1)/4;
-  const scale=10**Math.floor(Math.log10(raw));
-  const step=Math.max(1,([1,2,2.5,5,10].find(n=>n*scale>=raw)??10)*scale);
-  const min=Math.floor(low/step)*step;
-  const max=Math.ceil(high/step)*step || (min<0?0:step);
-  const ticks=Array.from({length:Math.round((max-min)/step)+1},(_,i)=>min+i*step);
+  const {ticks,y}=chartScale(low,high);
   const x=(i:number)=>100*(i+.5)/points.length;
-  const y=(value:number)=>(max-value)*100/(max-min);
   const selected=active==null ? undefined : points[active];
   // Missing observations reserve their own space, without a false drop to zero.
   const segments:{start:number; coords:string[]}[]=[];

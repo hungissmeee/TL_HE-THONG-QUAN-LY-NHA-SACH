@@ -7018,6 +7018,60 @@ GO
 -- Mốc giao của vận đơn gần nhất, lưu UTC. Không nhân bản đơn khi có nhiều vận đơn/giao dịch.
 
 
+-- Giữ thời điểm Việt Nam để biểu đồ và dự báo dùng cùng các giao dịch bán ròng.
+CREATE OR ALTER FUNCTION dbo.fn_BanRongSanPham(@TuNgay DATE, @NgayChot DATE)
+RETURNS TABLE
+AS RETURN (
+        SELECT C.MASP, CONVERT(BIGINT,C.SOLUONG) AS SL, H.NGAYLAP AS THOI_DIEM
+        FROM dbo.HOA_DON H JOIN dbo.CHI_TIET_HOA_DON C ON H.MAHD = C.MAHD
+        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), P.NGAY_DOI_TRA
+        FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
+        WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, C.SOLUONG, DATEADD(HOUR,7,D.GIAO_UTC)
+        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
+        WHERE D.GIAO_UTC >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND D.GIAO_UTC < DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+        UNION ALL
+        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), DATEADD(HOUR,7,B.NGAY_KIEM)
+        FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH
+        WHERE B.NGAY_KIEM>=DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND B.NGAY_KIEM<DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+);
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BanRongTheoGio
+    @TuNgay DATE, @NgayChot DATE, @MaSanPham NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @NgayChot IS NULL OR DATEDIFF(DAY,@TuNgay,@NgayChot) NOT BETWEEN 0 AND 364
+        THROW 54035, N'Kỳ bán ròng theo giờ không hợp lệ.', 1;
+
+    -- Lấy cả hai nhóm trong một lần đọc. Mỗi mã chỉ xuất hiện một lần mỗi giờ
+    -- dù thuộc cả nhóm bán chạy toàn cửa hàng và nhóm có nguy cơ hết hàng.
+    ;WITH TheoGio AS (
+        SELECT MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM) AS GIO, SUM(SL) AS SL
+        FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot)
+        GROUP BY MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM)
+        HAVING SUM(SL) <> 0
+    ), CaKy AS (
+        SELECT *, SUM(SL) OVER (PARTITION BY MASP) AS TONG FROM TheoGio
+    ), XepHang AS (
+        SELECT *, DENSE_RANK() OVER (ORDER BY TONG DESC, MASP) AS HANG
+        FROM CaKy WHERE TONG > 0
+    )
+    SELECT S.MASP, S.TENSP, S.DVT, B.TONG, B.GIO, B.SL
+    FROM XepHang B JOIN dbo.SAN_PHAM S ON S.MASP = B.MASP
+    WHERE B.HANG <= 5 OR B.MASP IN (SELECT MASP FROM OPENJSON(@MaSanPham) WITH (MASP VARCHAR(20) '$'))
+    ORDER BY B.HANG, B.GIO;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_BanRongTheoGio TO rl_QuanLy, rl_KeToan;
+GO
+
 -- Tính chung cho báo cáo nhập hàng và cảnh báo trên trang Tổng quan.
 CREATE OR ALTER FUNCTION dbo.fn_KeHoachNhapHang(
     @TuNgay DATE, @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT
@@ -7025,23 +7079,8 @@ CREATE OR ALTER FUNCTION dbo.fn_KeHoachNhapHang(
 RETURNS TABLE
 AS RETURN (
     WITH BienDong AS (
-        SELECT C.MASP, CONVERT(BIGINT,C.SOLUONG) AS SL, CAST(H.NGAYLAP AS DATE) AS NGAY
-        FROM dbo.HOA_DON H JOIN dbo.CHI_TIET_HOA_DON C ON H.MAHD = C.MAHD
-        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY,1,@NgayChot)
-        UNION ALL
-        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), CAST(P.NGAY_DOI_TRA AS DATE) AS NGAY
-        FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
-        WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
-        UNION ALL
-        SELECT C.MASP, C.SOLUONG, CAST(DATEADD(HOUR,7,D.GIAO_UTC) AS DATE) AS NGAY
-        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
-        WHERE D.GIAO_UTC >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
-          AND D.GIAO_UTC < DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
-        UNION ALL
-        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), CAST(DATEADD(HOUR,7,B.NGAY_KIEM) AS DATE) AS NGAY
-        FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH
-        WHERE B.NGAY_KIEM>=DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
-          AND B.NGAY_KIEM<DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+        SELECT MASP, SL, CAST(THOI_DIEM AS DATE) AS NGAY
+        FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot)
     ), Ban AS (
         SELECT MASP, SUM(SL) AS SL, MIN(NGAY) AS DAU_KY_BAN,
                SUM(CASE WHEN NGAY >= DATEADD(DAY,-2,@NgayChot) THEN SL ELSE 0 END) AS SL3,

@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, PackageSearch } from "lucide-react";
+import { ChevronLeft, ChevronRight, PackageSearch, TriangleAlert } from "lucide-react";
 import { useOverview } from "./useOverview";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 import { periodLabel } from "./reportPeriods";
+import { StockSalesChart, stockSalesIntervals, type StockSales } from "./StockSalesChart";
 
 type Item = {
   code: string; name: string; unit: string; on_hand: number; held: number; available: number;
   sold: number; forecast_sold: number; forecast_days: number; days_left: number | null; reorder: number; oldest: string | null;
   days_old: number | null;
 };
-type Alerts = { start: string; end: string; items: Item[] };
+type Alerts = { start: string; end: string; items: Item[]; sales_series: StockSales[] | null };
 const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu" };
 type Category = keyof typeof categories;
 const options = [
-  ["history", "Sức bán", [7,14,30,60,90]],
+  ["history", "Sức bán", [7,14,30,60,90,180,365]],
   ["coverage", "Dự trữ", [7,14,21,30,60]],
   ["reserve", "Dự phòng", [0,1,2,5,10]],
   ["age", "Tồn từ", [30,60,90,180,365,730]],
@@ -107,6 +108,9 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
   const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan.v2",
     {...stockPlanDefaults, age:90});
   const {history, coverage, reserve, age} = settings;
+  const [scope, setScope] = useState<"risk" | "store">("risk");
+  const [interval, setGrouping] = usePersistentState<keyof typeof stockSalesIntervals>(
+    "bookhub.pageState.overview.stockInterval", "day");
   const [page, setPage] = useState(0);
   const {data, loading, error} = useOverview<Alerts>(
     canSeeSales ? `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}` : null, refresh);
@@ -147,7 +151,8 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
           {[1, 3, 5, 10, 15, 20, 30, 50, 100].map(n => <option key={n}>{n}</option>)}
         </select>
       </label> :
-      <div className="plan-controls">
+      <div className={category === "risk" ? "plan-controls risk-controls" : "plan-controls"}
+        role="group" aria-label="Bộ lọc cảnh báo">
         {options.filter(([key]) => category === "aging" ? key === "age" : key !== "age").map(([key, label, values])=><label key={key}>{label}
           <select value={settings[key]} onChange={e=>{
             select(category);
@@ -157,55 +162,76 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
             {values.map(n=><option key={n} value={n}>{n}{key==="reserve"?"":" ngày"}</option>)}
           </select>
         </label>)}
+        {category === "risk" && <>
+          <label>Chia theo
+            <select value={interval} onChange={e => setGrouping(e.target.value as typeof interval)}>
+              {Object.entries(stockSalesIntervals).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label>Phạm vi biểu đồ
+            <select value={scope} onChange={e => setScope(e.target.value as "risk" | "store")}>
+              <option value="risk">Nhóm nguy cơ hết hàng</option>
+              <option value="store">Toàn nhà sách</option>
+            </select>
+          </label>
+        </>}
       </div>}
     </div>
     {stock.error && <p role="alert">{stock.error}</p>}
     {error && <p role="alert">{error}</p>}
     {showStock ? <StockList stock={stock} openProduct={openProduct}/> : error ? null : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
-      <p aria-live="polite">{category==="risk" ?
-        <>Bán ròng từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}.</> :
-        <>Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</>}</p>
-      {items.length ? <div className="plan-list">
-        <div className="plan-columns">
-          <span>Sản phẩm</span><span>{category==="risk" ? "Sức bán" : "Tồn thực tế"}</span>
-          <span>Khả dụng</span>
-          <span>{category==="risk" ? "Còn đủ bán" : "Tuổi lô cũ nhất"}</span>
-          <span>Gợi ý</span>
+      <div className={category==="risk" ? "risk-overview" : undefined}>
+        {category==="risk" ? <StockSalesChart start={data.start} end={data.end} series={data.sales_series}
+          scope={scope} interval={interval}/> :
+          <p aria-live="polite">Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</p>}
+        <div className="plan-results">
+          {category==="risk" && <>
+            <h3><TriangleAlert size={17}/>Gợi ý nhập hàng</h3>
+            <small>Ưu tiên sản phẩm dự kiến hết hàng sớm nhất.</small>
+          </>}
+          {items.length ? <div className="plan-list">
+            <div className="plan-columns">
+              <span>Sản phẩm</span><span>{category==="risk" ? "Sức bán" : "Tồn thực tế"}</span>
+              <span>Khả dụng</span>
+              <span>{category==="risk" ? "Còn đủ bán" : "Tuổi lô cũ nhất"}</span>
+              <span>Gợi ý</span>
+            </div>
+            {items.slice(start,start+pageSize).map(item=><button type="button" key={item.code} onClick={()=>openProduct(item.code)}>
+              <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
+              {category==="risk" ? <span data-label="Sức bán">
+                <strong>{number.format((item.forecast_sold ?? item.sold)/(item.forecast_days ?? history))} {item.unit.toLocaleLowerCase("vi")}/ngày</strong>
+                <small>Bán ròng {number.format(item.forecast_sold ?? item.sold)} {item.unit.toLocaleLowerCase("vi")} / {item.forecast_days ?? history} ngày</small>
+                {item.forecast_days < history && <small>Cả kỳ {number.format(item.sold)} {item.unit.toLocaleLowerCase("vi")} / {history} ngày</small>}
+              </span> : <span data-label="Tồn thực tế">{number.format(item.on_hand)}</span>}
+              <span data-label="Khả dụng">{number.format(item.available)}
+                {item.held>0&&<small>Giữ {number.format(item.held)} / {number.format(item.on_hand)}</small>}</span>
+              <span data-label={category==="aging" ? "Tuổi lô" : "Còn đủ bán"}>
+                {category==="risk" ? <b className="days-left" data-level={daysLevel(item.days_left)}>
+                  {remaining(item)}
+                </b>
+                : <><b>{number.format(item.days_old!)} ngày</b><small>Từ {periodLabel(item.oldest!,"day")}</small></>}</span>
+              <span className={"plan-advice "+category}>{advice(item,category)}</span>
+            </button>)}
+          </div> : <p role="status">Không có sản phẩm thuộc nhóm này.</p>}
+          {last>0&&<div className="overview-pages">
+            <span>{start+1}–{Math.min(start+pageSize,items.length)} / {number.format(items.length)} sản phẩm</span>
+            <button aria-label="Trang cảnh báo trước" disabled={!start} onClick={()=>setPage(start/pageSize-1)}><ChevronLeft size={17}/></button>
+            <button aria-label="Trang cảnh báo sau" disabled={page>=last} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button>
+          </div>}
+          {category==="risk" ? <details className="overview-formula">
+            <summary>Cách tính lượng cần nhập</summary>
+            <p>Bán ròng gồm lượng bán tại quầy và lượng Shop giao thành công, trừ hàng hoàn tiền tại quầy và hàng Shop đã kiểm nhận trả.
+              So sánh bình quân ngày trong 3, 7{history > 7 && " và " + history} ngày trọn vẹn gần nhất. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
+            <p>Cảnh báo khi lượng khả dụng chia cho sức bán bình quân còn dưới {coverage} ngày.
+              Mức cần nhập bằng lượng dự kiến bán trong {coverage} ngày làm tròn lên, cộng {reserve} đơn vị dự phòng rồi trừ lượng khả dụng.
+              Chỉ dự báo khi bán ròng dương.</p>
+          </details> : <details className="overview-formula">
+            <summary>Cách tính tuổi tồn</summary>
+            <p>Tuổi tồn là số ngày từ lần nhập cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước.
+              Một mã có thể thuộc nhiều nhóm. Bấm từng dòng để mở sản phẩm.</p>
+          </details>}
         </div>
-        {items.slice(start,start+pageSize).map(item=><button type="button" key={item.code} onClick={()=>openProduct(item.code)}>
-          <span><strong>{item.name}</strong><small>{item.code} · {item.unit}</small></span>
-          {category==="risk" ? <span data-label="Sức bán">
-            <strong>{number.format((item.forecast_sold ?? item.sold)/(item.forecast_days ?? history))} {item.unit.toLocaleLowerCase("vi")}/ngày</strong>
-            <small>Bán ròng {number.format(item.forecast_sold ?? item.sold)} {item.unit.toLocaleLowerCase("vi")} / {item.forecast_days ?? history} ngày</small>
-            {item.forecast_days < history && <small>Cả kỳ {number.format(item.sold)} {item.unit.toLocaleLowerCase("vi")} / {history} ngày</small>}
-          </span> : <span data-label="Tồn thực tế">{number.format(item.on_hand)}</span>}
-          <span data-label="Khả dụng">{number.format(item.available)}
-            {item.held>0&&<small>Giữ {number.format(item.held)} / {number.format(item.on_hand)}</small>}</span>
-          <span data-label={category==="aging" ? "Tuổi lô" : "Còn đủ bán"}>
-            {category==="risk" ? <b className="days-left" data-level={daysLevel(item.days_left)}>
-              {remaining(item)}
-            </b>
-            : <><b>{number.format(item.days_old!)} ngày</b><small>Từ {periodLabel(item.oldest!,"day")}</small></>}</span>
-          <span className={"plan-advice "+category}>{advice(item,category)}</span>
-        </button>)}
-      </div> : <p role="status">Không có sản phẩm thuộc nhóm này.</p>}
-      {last>0&&<div className="overview-pages">
-        <span>{start+1}–{Math.min(start+pageSize,items.length)} / {number.format(items.length)} sản phẩm</span>
-        <button aria-label="Trang cảnh báo trước" disabled={!start} onClick={()=>setPage(start/pageSize-1)}><ChevronLeft size={17}/></button>
-        <button aria-label="Trang cảnh báo sau" disabled={page>=last} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button>
-      </div>}
-      {category==="risk" ? <details className="overview-formula">
-        <summary>Cách tính lượng cần nhập</summary>
-        <p>Bán ròng gồm lượng bán tại quầy và lượng Shop giao thành công, trừ hàng hoàn tiền tại quầy và hàng Shop đã kiểm nhận trả.
-          So sánh bình quân ngày trong 3, 7{history > 7 && " và " + history} ngày trọn vẹn gần nhất. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
-        <p>Cảnh báo khi lượng khả dụng chia cho sức bán bình quân còn dưới {coverage} ngày.
-          Mức cần nhập bằng lượng dự kiến bán trong {coverage} ngày làm tròn lên, cộng {reserve} đơn vị dự phòng rồi trừ lượng khả dụng.
-          Chỉ dự báo khi bán ròng dương.</p>
-      </details> : <details className="overview-formula">
-        <summary>Cách tính tuổi tồn</summary>
-        <p>Tuổi tồn là số ngày từ lần nhập cũ nhất ước tính còn hàng theo nguyên tắc nhập trước, xuất trước.
-          Một mã có thể thuộc nhiều nhóm. Bấm từng dòng để mở sản phẩm.</p>
-      </details>}
+      </div>
     </>}
   </section>;
 }
