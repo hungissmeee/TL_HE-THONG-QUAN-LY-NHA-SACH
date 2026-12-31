@@ -1672,6 +1672,9 @@ test("money inputs group digits while typing and preserve the caret across separ
   await expect(cash).toHaveValue("1.234");
   await cash.pressSequentially("567");
   await expect(cash).toHaveValue("1.234.567");
+  const unit = pos.locator(".pos-cash-field .money-input > span");
+  await expect(unit).toHaveText("đ");
+  await expect(unit).toBeVisible();
 
   await cash.press("Home");
   await cash.press("ArrowRight");
@@ -1688,6 +1691,7 @@ test("money inputs group digits while typing and preserve the caret across separ
 
   await cash.clear();
   await expect(cash).toHaveValue("");
+  await expect(unit).toBeHidden();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   for (const [text, expected] of [["12.3.456", ""], ["-2000", ""], ["1e6", ""],
     ["1,200,000", "1.200.000"], ["250.000 ₫", "250.000"]]) {

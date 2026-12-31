@@ -4986,7 +4986,7 @@ button,input,select,textarea{font-family:inherit}
   .pos-cart-card .data-table td[data-label="Thành tiền"] { font-weight: 650; text-align: right; }
   .pos-cart-card .data-table td > select { min-width: 145px; }
   .pos-cart-card .data-table td > input { min-width: 76px; }
-  .pos-cart-card .import-cart-table td:nth-child(5) > input { min-width: 124px; }
+  .pos-cart-card .import-cart-table .money-input { min-width: 124px; }
   .pos-cart-card .data-table td:nth-child(2) { min-width: 155px !important; }
   .pos-cart-card .line-remove button { min-width: 34px; min-height: 34px; color: var(--lv-red); }
   .pos-cart-card .line-remove button:hover { background: var(--lv-red-soft); }

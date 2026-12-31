@@ -3172,6 +3172,7 @@ test("custom price stays editable after reopening and can be cleared with one pi
   const min = panel.getByLabel("Giá từ");
   await min.pressSequentially("11.,0000");
   await expect(min).toHaveValue("110.000");
+  await expect(panel.locator(".catalog-price .money-input > span")).toHaveText(["đ", "đ"]);
   await expect(panel.getByRole("alert")).toContainText("Giá từ phải nhỏ hơn");
   await expect(apply).toBeDisabled();
   await expect(apply).toBeInViewport({ratio:1});

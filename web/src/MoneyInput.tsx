@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type InputHTMLAttributes } from "react";
+import "./money-input.css";
 
 type Props = Pick<InputHTMLAttributes<HTMLInputElement>,
   "aria-label" | "autoFocus" | "disabled" | "placeholder" | "readOnly" | "required"> & {
@@ -65,38 +66,41 @@ export function MoneyInput({ value, onChange, min = 0, max = 9_999_999_999_999.9
     edit(display.slice(0, start) + raw + display.slice(end), start + raw.length);
   }
 
-  return <input {...props} type="text" inputMode="numeric" autoComplete="off" ref={input} value={display}
-    onFocus={event => {
-      if (display === "0") event.currentTarget.select();
-    }}
-    onKeyDown={event => {
-      if (!event.ctrlKey && !event.metaKey && event.key.length === 1 && !/\d/.test(event.key)) event.preventDefault();
-    }}
-    onPaste={event => {
-      const text = event.clipboardData.getData("text");
-      if (/^\d+$/.test(text)) return;
-      event.preventDefault();
-      const field = event.currentTarget;
-      if (!field.readOnly) insertFormatted(text, field.selectionStart!, field.selectionEnd!);
-    }}
-    onChange={event => {
-      const { data, inputType } = event.nativeEvent as InputEvent;
-      const text = event.currentTarget.value;
-      const pos = event.currentTarget.selectionStart!;
-      if (data && /\D/.test(data)) {
-        // Keyboard replacements and autofill can bypass keydown and paste.
-        if (data.length > 1) insertFormatted(data, pos - data.length, display.length - (text.length - pos));
-        return;
-      }
-      // Deleting just a generated dot should also remove the adjacent digit.
-      if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward")
-        && display[pos] === "." && text === display.slice(0, pos) + display.slice(pos + 1)) {
-        const index = inputType === "deleteContentBackward" ? pos - 1 : pos;
-        edit(text.slice(0, index) + text.slice(index + 1), index);
-        return;
-      }
-      // Removing the decimal comma from an existing price must not merge the cents into the đồng.
-      if (display.includes(",") && !text.includes(",") && pos < text.length) return;
-      edit(text, pos);
-    }}/>;
+  return <span className="money-input">
+    <input {...props} type="text" inputMode="numeric" autoComplete="off" ref={input} value={display}
+      onFocus={event => {
+        if (display === "0") event.currentTarget.select();
+      }}
+      onKeyDown={event => {
+        if (!event.ctrlKey && !event.metaKey && event.key.length === 1 && !/\d/.test(event.key)) event.preventDefault();
+      }}
+      onPaste={event => {
+        const text = event.clipboardData.getData("text");
+        if (/^\d+$/.test(text)) return;
+        event.preventDefault();
+        const field = event.currentTarget;
+        if (!field.readOnly) insertFormatted(text, field.selectionStart!, field.selectionEnd!);
+      }}
+      onChange={event => {
+        const { data, inputType } = event.nativeEvent as InputEvent;
+        const text = event.currentTarget.value;
+        const pos = event.currentTarget.selectionStart!;
+        if (data && /\D/.test(data)) {
+          // Keyboard replacements and autofill can bypass keydown and paste.
+          if (data.length > 1) insertFormatted(data, pos - data.length, display.length - (text.length - pos));
+          return;
+        }
+        // Deleting just a generated dot should also remove the adjacent digit.
+        if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward")
+          && display[pos] === "." && text === display.slice(0, pos) + display.slice(pos + 1)) {
+          const index = inputType === "deleteContentBackward" ? pos - 1 : pos;
+          edit(text.slice(0, index) + text.slice(index + 1), index);
+          return;
+        }
+        // Removing the decimal comma from an existing price must not merge the cents into the đồng.
+        if (display.includes(",") && !text.includes(",") && pos < text.length) return;
+        edit(text, pos);
+      }}/>
+    {display && <span aria-hidden="true">đ</span>}
+  </span>;
 }
