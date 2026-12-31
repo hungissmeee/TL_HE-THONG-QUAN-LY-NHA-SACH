@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowUpRight, ChevronLeft, ChevronRight, ClipboardList, Clock3,
-  PackageCheck, RefreshCw, Truck, TriangleAlert,
+  ChevronLeft, ChevronRight, ClipboardList, Clock3, Hourglass, PackageCheck,
+  PackageMinus, PackageX, RefreshCw, Truck, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import { useOverview } from "./useOverview";
 import { StockAlerts, useStock } from "./StockAlerts";
@@ -33,20 +33,52 @@ type Props = {
   openProduct: (code: string) => void;
 };
 const stages = [
-  { status: "CHO_XAC_NHAN", name: "Đơn chờ xác nhận", icon: Clock3 },
-  { status: "DA_XAC_NHAN", name: "Đơn cần chuẩn bị", icon: PackageCheck },
-  { status: "DANG_GIAO", name: "Đơn đang giao", icon: Truck },
+  { status: "CHO_XAC_NHAN", name: "chờ xác nhận", icon: Clock3 },
+  { status: "DA_XAC_NHAN", name: "cần chuẩn bị", icon: PackageCheck },
+  { status: "DANG_GIAO", name: "đang giao", icon: Truck },
 ];
+const stockIcons = { risk: TriangleAlert, aging: Hourglass, low: PackageMinus, out: PackageX };
 const pageSize = 5;
 const formatCount = (value: number) => value.toLocaleString("vi-VN");
+
+function AlertButton({label, unit, icon: Icon, kind, count, note, onClick}: {
+  label: string; unit: string; icon: LucideIcon; kind: string; count?: number; note?: string; onClick: () => void;
+}) {
+  return <button type="button" data-kind={kind} data-empty={count === 0}
+    title={note} aria-description={note} onClick={onClick}>
+    <Icon size={15} aria-hidden="true"/>
+    <span><strong>{count == null ? "…" : formatCount(count)}</strong> {unit} <span>{label}</span></span>
+  </button>;
+}
+
+function AlertBar({orders, showOrders, stock, openOrders}: Pick<Props, "openOrders"> & {
+  orders?: Orders; showOrders: boolean; stock: ReturnType<typeof useStock>;
+}) {
+  const alerts = stock.alerts.filter(alert => !alert.error);
+  if (!showOrders && !alerts.length) return null;
+  return <section className="overview-alerts" aria-label="Cảnh báo quan trọng">
+    {showOrders && <div role="group" aria-label="Tiến độ đơn hàng online">
+      {stages.map(({status, name, icon}) =>
+        <AlertButton key={status} kind={status} label={name} unit="đơn hàng" icon={icon}
+          count={orders ? orders.counts[status] ?? 0 : undefined}
+          note={status === "CHO_XAC_NHAN" && orders?.unpaid ? formatCount(orders.unpaid) + " đơn còn chờ thanh toán" : undefined}
+          onClick={() => openOrders({ status })}/>
+      )}
+    </div>}
+    {alerts.length > 0 && <div role="group" aria-label="Cảnh báo tồn kho">
+      {alerts.map(({key, count, label}) => <AlertButton key={key} kind={key} label={label}
+        unit="sản phẩm" icon={stockIcons[key]} count={count} onClick={() => stock.jumpTo(key)}/>)}
+    </div>}
+  </section>;
+}
 
 const orderDate = new Intl.DateTimeFormat("vi-VN", {
   ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit",
   day: "2-digit", month: "2-digit", year: "numeric",
 });
 
-function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "openOrders"> & {
-  work: OrderWork; loading: boolean; page: number;
+function WorkPanel({ work, unpaid, loading, page, select, openOrders }: Pick<Props, "openOrders"> & {
+  work: OrderWork; unpaid: number; loading: boolean; page: number;
   select: (group: WorkGroup, page: number) => void;
 }) {
   const { group, items } = work;
@@ -61,7 +93,8 @@ function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "ope
         </button>
       )}
     </div>
-    <p>{group === "confirm" ? "Đơn COD và đơn đã thanh toán, xếp từ mới đến cũ."
+    <p>{group === "confirm" ? <>Đơn COD và đơn đã thanh toán, xếp từ mới đến cũ.
+      {unpaid > 0 && <> Còn {formatCount(unpaid)} đơn chờ thanh toán VNPAY.</>}</>
       : "Đơn đang giao, chờ xác nhận đã nhận hàng hoặc đang xử lý trả hàng."}</p>
     {loading ? <p role="status">Đang tải đơn hàng…</p> : !items.length ?
       <p role="status">{group === "confirm" ? "Không có đơn cần xác nhận." : "Không còn đơn đang xử lý."}</p> :
@@ -90,7 +123,7 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
   const [revision, setRevision] = useState(0);
   const refresh = useVietnamToday() + "/" + revision;
   const sales = useOverview<Sales>(canSeeSales ? "sales" : null, refresh);
-  const stock = useStock(canSeeStock, refresh);
+  const stock = useStock(canSeeStock, canSeeSales, refresh);
   const [selection, setSelection] = useState<{ group?: WorkGroup; page: number }>({ page: 0 });
   const { group, page } = selection;
   const path = group ? `orders?group=${group}&offset=${page * pageSize}&limit=${pageSize}` : "orders";
@@ -105,40 +138,20 @@ export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrder
     <div className="overview-heading">
       <div>
         <h1 className="topbar-page-title">Tổng quan</h1>
-        {sales.data && <small>Cập nhật lúc <time dateTime={sales.data.updated_at}>
+        {sales.data && <small><span>Cập nhật lúc </span><time dateTime={sales.data.updated_at}>
           {orderDate.format(new Date(sales.data.updated_at))}
         </time></small>}
       </div>
-      {stock.data && stock.data.low + stock.data.out > 0 &&
-        <div className="stock-alerts" role="group" aria-label="Cảnh báo tồn kho">
-          <TriangleAlert size={22}/>
-          {stock.data.low > 0 && <button onClick={() => stock.jumpTo("low")}>
-            <b>{formatCount(stock.data.low)}</b> sản phẩm sắp hết hàng
-          </button>}
-          {stock.data.out > 0 && <button className="out" onClick={() => stock.jumpTo("out")}>
-            <b>{formatCount(stock.data.out)}</b> sản phẩm hết hàng
-          </button>}
-        </div>}
-      <button className="secondary-button action-button" onClick={() => setRevision(n => n + 1)} disabled={loading || sales.loading}>
-        <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
+      <AlertBar orders={data} showOrders={canSeeOrders && !error} stock={stock} openOrders={openOrders}/>
+      <button className="secondary-button action-button" aria-label="Làm mới" title="Làm mới"
+        onClick={() => setRevision(n => n + 1)} disabled={loading || sales.loading}>
+        <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> <span>Làm mới</span>
       </button>
     </div>
     {canSeeSales && <RevenueSummary data={sales.data} error={sales.error}/>}
-    {(canSeeStock || canSeeSales) && <StockAlerts stock={stock} canSeeSales={canSeeSales}
-      refresh={refresh} openProduct={openProduct}/>}
-    {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
-      <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
-        {stages.map(({ status, name, icon: Icon }) => (
-          <button key={status} onClick={() => openOrders({ status })}>
-            <span className="overview-symbol"><Icon size={22}/></span>
-            <span>{name}<strong>{data ? formatCount(data.counts[status] ?? 0) : "…"}</strong>
-              {status === "CHO_XAC_NHAN" && !!data?.unpaid && <small>{formatCount(data.unpaid)} đơn còn chờ thanh toán</small>}
-            </span>
-            <ArrowUpRight size={17}/>
-          </button>
-        ))}
-      </section>}
-    {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
+    {(canSeeStock || canSeeSales) && <StockAlerts stock={stock} openProduct={openProduct}/>}
+    {error && <div className="business-error" role="alert">{error}</div>}
+    {work && <WorkPanel work={work} unpaid={data.unpaid} loading={loading} page={page} openOrders={openOrders}
       select={(group, page) => setSelection({ group, page })}/>}
     {canSeeSales && <SalesCharts refresh={refresh} threshold={stock.threshold} {...sales}/>}
   </div>;

@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { Description } from "./Description";
 import { DescriptionEditor } from "./DescriptionEditor";
 import { useEffect, useMemo, useState } from "react";
@@ -82,7 +82,7 @@ export function ProductGroupsPage() {
     </div>}
     {error&&<div className="business-error" role="alert">{error}</div>}
     {loading&&<div role="status" className="business-loading">Đang tải nhóm sản phẩm…</div>}
-    {catalog&&<div className="table-card">{pages.controls}
+    {catalog&&<div className="table-card"><Pagination {...pages.pagination}>
       <table className="group-table" aria-label="Danh sách nhóm sản phẩm">
         <thead><tr><th>Tên nhóm</th><th>Số sản phẩm</th><th>Đại diện trên Shop</th></tr></thead>
         <tbody>
@@ -96,6 +96,7 @@ export function ProductGroupsPage() {
           ))}
         </tbody>
       </table>
+    </Pagination>
       {!results.length&&<p className="group-empty">{keyword ? "Không tìm thấy nhóm phù hợp." : "Chưa có nhóm sản phẩm. Chọn “Tạo nhóm mới” để bắt đầu."}</p>}
       <footer className="table-footer" aria-live="polite">Hiển thị {results.length} / {rows.length} nhóm</footer>
     </div>}

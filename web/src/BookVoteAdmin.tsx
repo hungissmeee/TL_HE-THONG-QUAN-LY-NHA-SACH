@@ -43,7 +43,8 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
     </label>
     {error && <p role="alert">{error} <button onClick={() => setRetry(n => n+1)}>Tải lại</button></p>}
     {!page && !error && <p>Đang tải sách…</p>}
-    {page && <>
+    {page && <OffsetPagination total={page.total} size={size} offset={offset}
+      onOffset={setOffset} onSize={setSize}>
       <div className="bv-catalog">
         {!page.items.length && <p>Không có sách phù hợp.</p>}
         {page.items.map(book => {
@@ -56,9 +57,7 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
           </button>;
         })}
       </div>
-      <OffsetPagination total={page.total} size={size} offset={offset}
-          onOffset={setOffset} onSize={setSize}/>
-    </>}
+    </OffsetPagination>}
   </section>;
 }
 

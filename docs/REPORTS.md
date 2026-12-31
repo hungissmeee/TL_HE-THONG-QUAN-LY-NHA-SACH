@@ -4,6 +4,8 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
+Thanh cảnh báo cạnh tiêu đề **Tổng quan** hiển thị số đơn hàng và số sản phẩm theo quyền của tài khoản. Bấm vào trạng thái đơn để mở **Đơn hàng online** đã lọc. Bấm vào một cảnh báo sản phẩm để đến trang đầu của nhóm tương ứng trong **Cảnh báo và gợi ý nhập hàng**. Một sản phẩm có thể thuộc nhiều nhóm nên các số đếm có thể trùng nhau.
+
 Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
 - **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Cột **Còn đủ bán** chỉ hiển thị thời gian ước tính. Từ 1 đến 3 ngày, ô chuyển sang vàng. Dưới 1 ngày, ô chuyển sang đỏ. Hết hàng hiển thị **0 ngày**. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.
@@ -136,7 +138,7 @@ Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem the
 - Báo cáo theo sản phẩm có số đơn riêng từng mặt hàng. Một đơn nhiều mặt hàng chỉ được tính một lần trong báo cáo theo thời gian.
 - Hiệu quả khuyến mãi tính hoàn lũy kế của đơn hai kênh trong kỳ đến hết ngày cuối kỳ. Báo cáo doanh thu tính tiền hoàn theo ngày phát sinh.
 - Tồn đầu kỳ được suy ngược từ tồn thực tế và biến động đã ghi nhận từ đầu kỳ đến hiện tại. Hàng trả nguyên vẹn ghi nhập, hàng xuất đổi ghi xuất. Giá trị tồn có dấu * dùng giá nhập hiện tại. Thiếu chứng từ hoặc sửa tồn trực tiếp có thể ảnh hưởng số dư lịch sử.
-- Bảng mặc định hiển thị 30 dòng mỗi trang. Có thể chọn 50, 100 hoặc **Toàn bộ**. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
+- Bảng mặc định hiển thị 30 dòng mỗi trang. Với danh sách dài, dùng thanh phân trang ở đầu hoặc cuối bảng để chuyển trang hay chọn 50, 100 hoặc **Toàn bộ**. Hai thanh luôn hiển thị cùng trang và số dòng. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
 
 ## Kiểm tra báo cáo
 

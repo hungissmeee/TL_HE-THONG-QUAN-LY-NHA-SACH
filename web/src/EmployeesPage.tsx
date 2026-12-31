@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -337,7 +337,7 @@ export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Emplo
 
     <div className="table-card">
       <div className="table-footer"><Users size={15}/> Tổng số nhân viên: {items.length}</div>
-      {pages.controls}
+      <Pagination {...pages.pagination}>
       <div className="table-scroll"><table className="data-table employee-list-table">
         <thead><tr>
           <th><SortHead label="Mã nhân viên" active={sortKey === "manv"} direction={direction} onClick={() => changeSort("manv")}/></th>
@@ -353,6 +353,7 @@ export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Emplo
             </tr>)}
         </tbody>
       </table></div>
+      </Pagination>
     </div>
 
     {creating && <CreateEmployee code={codePreview} onClose={() => setCreating(false)} onSaved={message => {

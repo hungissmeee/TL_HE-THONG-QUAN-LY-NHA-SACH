@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { datePresets, dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
@@ -219,7 +219,7 @@ export function ReportsPage() {
   const pages = usePagedRows(sortedRows, [reportKey,result?.query,sort]);
   useEffect(()=>{
     if (tableScroll.current) tableScroll.current.scrollTop = 0;
-  }, [pages.page,pages.size,sort]);
+  }, [pages.pagination.page,pages.pagination.size,sort]);
 
   function toggleSort(column: number) {
     if (reportKey === "stock_card") return;
@@ -410,13 +410,13 @@ export function ReportsPage() {
       <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}
       table={table} onChart={()=>setTable(false)} selection={chartSelection} onSelect={setChartSelection}/>}
-    {report && !dirty && table && report.rows.length>0 && pages.controls}
     {loading && <div className="business-loading" role="status"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>}
     {!dirty && report && !report.rows.length ? <div className="table-card report-empty" role="status">
       {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
         "Không có mặt hàng cần nhập theo mức dự trữ này." : report.key === "voucher" ?
         "Không có voucher phù hợp. Tạo mã Shop trong mục Khuyến mãi hoặc thay đổi bộ lọc." : "Không có dữ liệu phù hợp."}
     </div> : !dirty && table && report && <div className="table-card report-table-card">
+      <Pagination {...pages.pagination}>
       <div ref={tableScroll} key={reportKey} className="table-scroll report-table-scroll">
         <table data-report={report?.key} className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
@@ -454,6 +454,7 @@ export function ReportsPage() {
           </td>)}</tr></tfoot>}
         </table>
       </div>
+      </Pagination>
     </div>}
     {table && !dirty && pages.last > 0 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
     {report?.note && <details className="report-method">

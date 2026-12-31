@@ -122,7 +122,9 @@
 .inbox-row > small { flex: none; }
 .inbox-author { display: flex; align-items: center; min-width: 0; gap: 4px; color: var(--muted); }
 .inbox-author svg { flex: none; }
-.inbox-list .list-pagination { border-top:1px solid var(--border); font-size:12px; }
+.inbox-list .list-pagination { font-size:12px; }
+.inbox-list .list-pagination[data-position=top] { border-bottom:1px solid var(--border); }
+.inbox-list .list-pagination[data-position=bottom] { border-top:1px solid var(--border); }
 .inbox-recipient button { width: 30px; height: 30px; border-radius: 7px; }
 .inbox-recipient { padding: 15px 20px; border-bottom: 1px solid var(--border); }
 .inbox-recipient button { display: none; }

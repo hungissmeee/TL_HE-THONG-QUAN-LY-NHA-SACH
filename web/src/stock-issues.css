@@ -94,17 +94,3 @@
   .issue-detail-table td:last-child {font-weight:650}
   .issue-detail-table td:last-child::before {font-weight:400}
 }
-@media print {
-  body:has(> .issue-details) > :not(.issue-details),
-  .issue-details .modal-header button,.issue-details .modal-actions,.issue-details .inline-notice,
-  .issue-details .issue-cancel,.issue-details img {display:none!important}
-  .issue-details,.issue-details * {visibility:visible!important}
-  .issue-details::backdrop {background:transparent}
-  body > .issue-details,.issue-details .detail-content,.issue-details .table-scroll {
-    display:block;position:static;width:100%;max-width:none;height:auto;max-height:none;
-    overflow:visible;margin:0;padding:0;box-shadow:none;border:0
-  }
-  .issue-details .issue-detail-table {min-width:0;width:100%}
-  .issue-details .issue-detail-table :is(td,th) {min-width:0;white-space:normal;padding:6px;font-size:10pt}
-  .issue-details tr,.issue-details .issue-total {break-inside:avoid}
-}

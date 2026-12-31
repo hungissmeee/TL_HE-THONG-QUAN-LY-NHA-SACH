@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -334,7 +334,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : canClose ? "Ca đang diễn ra và ca chờ chốt tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
-      {pages.controls}
+      <Pagination {...pages.pagination}>
       <div className="table-scroll"><table className="data-table shift-overview-table">
         <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
@@ -348,6 +348,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
             </tr>)}
         </tbody>
       </table></div>
+      </Pagination>
     </div>
     {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} error={error}
       canClose={canClose && selected.is_ended && selected.tien_cuoi_ca == null}
@@ -500,7 +501,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
-      {currentPages.controls}
+      <Pagination {...currentPages.pagination}>
       <div className="table-scroll"><table className="data-table shift-current-table">
         <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th>{!isAdmin && <th>Đăng ký</th>}<th>Tiền cuối ca</th></tr></thead>
         <tbody>
@@ -516,6 +517,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
             </tr>)}
         </tbody>
       </table></div>
+      </Pagination>
     </div>
 
     <div className="table-card">
@@ -534,7 +536,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <button className="secondary-button" type="submit">Tìm kiếm</button>
         <button className="text-button" type="button" onClick={() => { setKeyword(""); setQuery(""); setPeriod("all"); void load("", "all", startDate, endDate); }}>Xóa lọc</button>
       </form>
-      {historyPages.controls}
+      <Pagination {...historyPages.pagination}>
       <div className="table-scroll"><table className="data-table shift-history-table">
         <thead><tr>
           <th><SortHead label="Mã ca" active={sortKey === "maca"} direction={direction} onClick={() => changeSort("maca")}/></th>
@@ -559,6 +561,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
             </tr>)}
         </tbody>
       </table></div>
+      </Pagination>
     </div>
 
     {creating && <CreateShift onClose={() => setCreating(false)} onSaved={refresh}/>}

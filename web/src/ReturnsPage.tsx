@@ -1,4 +1,5 @@
-import { usePagedRows } from "./Pagination";
+import { VoucherPrint } from "./VoucherPrint";
+import { Pagination, usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { QuantityInput } from "./QuantityInput";
@@ -64,7 +65,7 @@ type ReturnHeader = {
   tennv: string;
   ngay_hd: string | null;
 };
-type ReturnDetailData = { header: ReturnHeader; items: Array<{
+export type ReturnDetailData = { header: ReturnHeader; items: Array<{
   masp: string; tensp: string; quantity: number; condition: string; action: string;
   isbn?: string | null; publication_year?: number | null; publisher?: string | null;
   authors?: string | null; genres?: string | null; brand?: string | null;
@@ -404,6 +405,7 @@ function ReturnDetail({ data, error, onClose, onDelete }: {
         </table>
       </div>
       <div className="modal-actions">
+        <VoucherPrint kind="return" data={data}/>
         {data.permissions.can_delete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa phiếu và đảo tồn kho</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
       </div>
@@ -478,7 +480,7 @@ export function ReturnsPage() {
 
     {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
-    <div className="table-card">{pages.controls}
+    <div className="table-card"><Pagination {...pages.pagination}>
       <div className="table-footer">Tổng số phiếu đổi trả: {items.length}</div>
       <div className="table-scroll"><table className="data-table return-list-table">
         <thead><tr>
@@ -500,6 +502,7 @@ export function ReturnsPage() {
             </tr>)}
         </tbody>
       </table></div>
+    </Pagination>
     </div>
     {creating && <ReturnCreator onClose={() => setCreating(false)} onSaved={message => {
       setCreating(false); setNotice(message); refresh();

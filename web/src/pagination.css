@@ -5,7 +5,8 @@
   font-size:13px; color:var(--text-secondary); font-variant-numeric:tabular-nums;
   min-width:0; padding:8px 12px; background:var(--surface);
 }
-.table-card > .list-pagination { border-bottom:1px solid var(--border); }
+.table-card > .list-pagination[data-position=top] { border-bottom:1px solid var(--border); }
+.table-card > .list-pagination[data-position=bottom] { border-top:1px solid var(--border); }
 .list-pagination > div { margin-left:auto; gap:5px; }
 .list-pagination button, select.page-size {
   min-height:34px; background:var(--surface); color:var(--text); font:inherit;

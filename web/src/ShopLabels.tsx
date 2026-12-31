@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Flame, RotateCcw, Search, Tags, TrendingUp, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -67,7 +67,7 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
   }, [catalog, search, filter, kind, edits, label, trend, descending]);
 
   const pages = usePagedRows(rows, [label,search,filter,kind,descending,retry]);
-  useEffect(() => { list.current?.scrollTo(0, 0); }, [label,search,filter,kind,descending,retry,pages.page,pages.size]);
+  useEffect(() => { list.current?.scrollTo(0, 0); }, [label,search,filter,kind,descending,retry,pages.pagination.page,pages.pagination.size]);
 
   function change(item: Item, mode: boolean | null) {
     setEdits(previous => {
@@ -134,7 +134,7 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
         {descending ? <ArrowDown size={16}/> : <ArrowUp size={16}/>}
       </button>
     </div>
-    {pages.controls}
+    <Pagination {...pages.pagination}>
       <div className="trend-list" ref={list}>
       {!catalog && !error && <p role="status">Đang tải sản phẩm…</p>}
       {catalog && !rows.length && <p>{filter === "Ngoại lệ" && !search && !kind
@@ -162,6 +162,7 @@ export function ShopLabels({ close, saved }: { close: () => void; saved: (count:
             </div>}
       </div>)}
     </div>
+    </Pagination>
     <footer>
       <span aria-live="polite">{edits.size ? edits.size+" thay đổi" : "Chưa thay đổi"}</span>
       <button className="secondary-button" disabled={pending} onClick={close}>Hủy</button>

@@ -478,6 +478,52 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
   }
 });
 
+async function printVoucher(page: import("@playwright/test").Page, heading: string, creator: string) {
+  const paper = page.locator("body > .voucher-print");
+  await expect(paper).toBeHidden();
+  await page.evaluate(() => { window.print = () => { document.title = "Đang in"; }; });
+  await page.getByRole("dialog").getByRole("button",{name:"In",exact:true}).click();
+  await expect(page).toHaveTitle("Đang in");
+  await page.emulateMedia({media:"print"});
+  await expect(page.locator("#root")).toBeHidden();
+  await expect(paper.locator("h1")).toHaveText(heading);
+  await expect(paper.locator("h1")).toBeVisible();
+  await expect(paper.locator(".voucher-signatures b")).toHaveText(
+    ["Người lập chứng từ","Thủ kho","Người giao","Người nhận","Thủ trưởng đơn vị"]);
+  await expect(paper.locator(".voucher-signatures strong")).toHaveCount(1);
+  await expect(paper.locator(".voucher-signatures > div:first-child strong")).toHaveText(creator);
+  await expect(paper.locator("button, img, .modal-actions")).toHaveCount(0);
+  return paper;
+}
+
+test("import voucher prints the original creator, VAT-inclusive amounts and all rows on A4",async ({page})=>{
+  await mockManagerSession(page);
+  const header = {mapn:"PN000307",ngaynhap:"2026-10-15T09:00:00",manv:"NV07",tennv:"Nguyễn Minh An",
+    mancc:"NCC19",tenncc:"Nhà cung cấp mẫu",diachi:"Huế",loai:"Nhập mua",shdncc:"HD-307",status:1,total:"888000.00"};
+  const items = Array.from({length:80},(_,i)=>({masp:"SP"+(i+1),tensp:"Vở bài tập",dvt:"Cuốn",quantity:1,
+    price:i<40 ? "11000.00" : "11200.00", vat:i<40 ? 10 : 0}));
+  await page.route("**/api/v1/imports/lookups",r=>r.fulfill({json:{employee:{},suppliers:[],products:[],import_types:[]}}));
+  await page.route("**/api/v1/imports?*",r=>r.fulfill({json:{items:[header]}}));
+  await page.route("**/api/v1/imports/PN000307",r=>r.fulfill({json:{
+    header:{...header,status:true},items,permissions:{has_later_stock_movement:true},
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
+  await page.getByRole("button",{name:header.mapn}).click();
+  await expect(page.getByRole("dialog").getByText("Có hiệu lực")).toBeVisible();
+  const paper = await printVoucher(page,"PHIẾU NHẬP KHO",header.tennv);
+  await expect(paper).not.toContainText("PHIẾU ĐÃ HỦY");
+  await expect(paper).toContainText("Ngày 15 tháng 10 năm 2026");
+  await expect(paper.locator("tbody tr")).toHaveCount(80);
+  await expect(paper.locator("tbody tr").last()).toContainText("SP80");
+  await expect(paper.locator(".voucher-totals dd")).toHaveText(["848,000","40,000","888,000"]);
+  await expect(paper.locator("footer em")).toHaveText("Tám trăm tám mươi tám nghìn đồng.");
+  expect(await paper.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.emulateMedia({media:"screen"});
+  await expect(paper).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("import list opens detail with one click and keeps the original supplier locked until changed", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
@@ -2312,6 +2358,9 @@ test("invoice creation still works on one device when the draft limit is reached
   await expect(thermalReceipt.locator(".receipt-summary .receipt-total td").last()).toHaveText("10,000");
   const previewFont = await thermalReceipt.evaluate(element => getComputedStyle(element).fontFamily);
   expect(previewFont).toContain("Tahoma");
+  await page.evaluate(() => { window.print = () => { document.title = "Đang in hóa đơn"; }; });
+  await preview.getByRole("button",{name:"In hóa đơn"}).click();
+  await expect(page).toHaveTitle("Đang in hóa đơn");
 
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
@@ -2345,6 +2394,25 @@ test("invoice creation still works on one device when the draft limit is reached
   await detail.getByLabel("Đóng",{exact:true}).click();
   await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
+test("return voucher prints exchange decisions and the recorded refund for a read-only user", async ({ page }) => {
+  await mockManagerSession(page);
+  const header={mapdt:"DT000777",ngay:"2026-12-02T08:00:00",mahd:"HD01",ngay_hd:"2026-12-01T11:15:00",
+    tennv:"Trần Minh",manv:"NV12",reason:"Lỗi in",refund:0,quantity:1};
+  const permissions={can_create:false,can_delete:false};
+  await page.route("**/api/v1/returns?*",r=>r.fulfill({json:{items:[header],permissions}}));
+  await page.route("**/api/v1/returns/DT000777",r=>r.fulfill({json:{header,permissions,items:[
+    {masp:"SP01",tensp:"Sách mẫu",quantity:1,condition:"Đã hỏng",action:"Đổi sản phẩm cùng mã"},
+  ]}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Đổi trả",exact:true}).click();
+  await page.getByRole("button",{name:header.mapdt}).click();
+  const paper=await printVoucher(page,"PHIẾU ĐỔI TRẢ",header.tennv);
+  await expect(paper).toContainText("HD01");
+  await expect(paper).toContainText("Đổi sản phẩm cùng mã");
+  await expect(paper.locator("footer em")).toHaveText("Không đồng.");
+  await expect(paper.locator(".voucher-totals dd")).toHaveText("0");
 });
 
 test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
@@ -3461,8 +3529,11 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
     header.status="DANG_CHUAN_BI";
     return route.fulfill({json:{status:header.status,shipment}});
   });
+  const labelURL = "https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=test";
+  await page.context().route(labelURL,r=>r.fulfill({contentType:"text/html",body:"Nhãn GHN mẫu"}));
   await page.route("**"+base+"/"+code+"/ghn/42/*",route=>{
     const action=route.request().url().split("/").pop()!;
+    if(action==="label")return route.fulfill({json:{url:labelURL}});
     actions.push(action);
     if(action==="sync"){
       shipment.ghn_status="waiting_to_return";shipment.status="GIAO_THAT_BAI";
@@ -3482,7 +3553,11 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-AUTO")).toBeVisible();
   await expect(dialog.getByRole("button",{name:"Tạo vận đơn GHN"})).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Bàn giao vận chuyển"})).toHaveCount(0);
-  await expect(dialog.getByRole("button",{name:"In nhãn A5"})).toBeVisible();
+  const popup=page.waitForEvent("popup");
+  await dialog.getByRole("button",{name:"In nhãn A5"}).click();
+  const label=await popup;
+  await expect(label).toHaveURL(labelURL);
+  await label.close();
   await expect(dialog.getByText(/Mô phỏng giao hàng/)).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Đã lấy hàng"})).toHaveCount(0);
   const again=dialog.getByRole("button",{name:"Yêu cầu GHN giao lại"});
@@ -3502,6 +3577,10 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   expect(prepares).toBe(1);
   expect(actions).toEqual(["sync","return"]);
 });
+
+function pagination(page: import("@playwright/test").Page, position:"top"|"bottom") {
+  return page.getByRole("navigation", {name:position === "top" ? "Phân trang đầu danh sách" : "Phân trang cuối danh sách"});
+}
 
 test("managers filter pending work across pages, search and order statuses", async ({ page }) => {
   await mockManagerSession(page);
@@ -3531,7 +3610,8 @@ test("managers filter pending work across pages, search and order statuses", asy
   const pending = page.getByRole("button", { name: /DH-cancel-0/ });
   await expect(pending).toContainText("Đã chờ 17 phút");
   await expect(pending).toContainText("Đồng bộ GHN gần nhất lúc");
-  await page.getByRole("button", { name: "Trang sau", exact: true }).click();
+  await pagination(page,"bottom").getByRole("button", { name: "Trang sau", exact: true }).click();
+  await expect(pagination(page,"top")).toContainText("Trang 2/2");
   await expect(page.getByText("DH-cancel-30")).toBeVisible();
   await queue.selectOption({ label: "Chờ kiểm nhận và nhập lại" });
   await expect(page.getByText("DH-restock-0")).toBeVisible();
@@ -3559,7 +3639,7 @@ test("warehouse users cannot select manager work queues", async ({ page }) => {
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0 } }));
   await page.goto("/");
-  await expect(page.getByRole("button", {name: /Đơn chờ xác nhận/})).toContainText("0");
+  await expect(page.getByRole("button", {name: /đơn hàng chờ xác nhận/})).toContainText("0");
   await expect(page.getByRole("region", {name: "Đơn cần xử lý"})).toHaveCount(0);
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toBeVisible();
@@ -3632,10 +3712,16 @@ test("overview separates sellable stock and opens the selected order or product 
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0, alerts: [{kind:"refund", count:2, order_code:"DH001"}] } }));
   await page.goto("/");
-  const pending = page.getByRole("button", { name: /Đơn chờ xác nhận/ });
+  const pending = page.getByRole("button", { name: /đơn hàng chờ xác nhận/ });
   await expect(pending).toContainText("7");
-  await expect(page.locator('.overview-heading + .overview-revenue + .overview-formula + .stock-plan + .overview-stages + [aria-label="Đơn cần xử lý"] + .overview-charts')).toBeVisible();
-  await expect(pending).toContainText("2 đơn còn chờ thanh toán");
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button")).toHaveCount(7);
+  await expect(bar.getByRole("button", {name:"3 đơn hàng cần chuẩn bị"})).toBeVisible();
+  await expect(bar.getByRole("button", {name:"12 đơn hàng đang giao"})).toBeVisible();
+  await expect(pending).toHaveAccessibleDescription("2 đơn còn chờ thanh toán");
+  await expect(page.getByRole("region",{name:"Đơn cần xử lý"})).toContainText("Còn 2 đơn chờ thanh toán VNPAY.");
+  await expect(page.locator(".overview-heading")).toContainText("7 đơn hàng chờ xác nhận");
+  await expect(page.locator(".overview-stages")).toHaveCount(0);
   count = 8;
   await page.getByRole("button", {name:"Làm mới"}).click();
   await expect(pending).toContainText("8");
@@ -3669,8 +3755,10 @@ test("a stock error does not block order counts or masquerade as zero stock", as
     route.fulfill({ status: 503, json: { detail: "Không thể tổng hợp tồn kho." } }));
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Không thể tổng hợp tồn kho.");
-  await expect(page.getByRole("button", { name: /Đơn chờ xác nhận/ })).toContainText("0");
-  await expect(page.getByRole("button", { name: /Sắp hết/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /đơn hàng chờ xác nhận/ })).toContainText("0");
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button", { name: /sắp hết hàng/ })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /nguy cơ hết hàng/ })).toBeVisible();
 });
 
 test("overview separates new orders from unfinished deliveries until receipt is confirmed", async ({ page }) => {
@@ -4299,22 +4387,27 @@ test("paging and sorting keep full report totals and applied filters for export"
   const rows=page.locator(".report-table tbody tr");
   const footer=page.locator(".report-table tfoot");
   await expect(rows).toHaveCount(30);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
+  await pagination(page,"bottom").getByRole("button",{name:"Trang cuối"}).click();
+  await expect(pagination(page,"top")).toContainText("91–101 / 101 dòng");
+  await expect(rows).toHaveCount(11);
+  await pagination(page,"top").getByRole("button",{name:"Trang đầu"}).click();
+  await expect(pagination(page,"bottom")).toContainText("Trang 1/4");
+  await pagination(page,"top").getByLabel("Số dòng mỗi trang").selectOption("100");
   await expect(rows).toHaveCount(100);
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("SP101");
   await expect(footer).toContainText("30.300 đ");
   await page.getByRole("button",{name:/Mã hàng/}).click();
   await expect(rows).toHaveCount(100);
-  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await expect(pagination(page,"top").getByRole("button",{name:"Trang trước"})).toBeDisabled();
   await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Từ khóa").fill("Sách");
   await page.getByLabel("Tình trạng kho").selectOption("low");
   const download=page.getByRole("button",{name:"Xuất Excel"});
   await expect(download).toBeDisabled();
   await page.getByRole("button",{name:"Xem báo cáo"}).click();
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   const request=page.waitForRequest(req=>req.url().includes("export.xlsx"));
   await download.click();
   expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Sách",threshold:"5",status:"low"});
@@ -5275,12 +5368,11 @@ test("stock issues filter, sort, print and edit with the original quantity and c
   await expect(page.locator(".issue-list tbody tr").first()).toContainText("PX01");
   await page.getByRole("button",{name:"PX02"}).click();
   const modal=page.locator(".issue-details");
-  await page.evaluate(()=>{window.print=()=>{document.title="Đang in";};});
-  await modal.getByRole("button",{name:"In",exact:true}).click();
-  await expect(page).toHaveTitle("Đang in");
-  await page.emulateMedia({media:"print"});
-  await expect(modal.getByText("SP01")).toBeVisible();
-  await expect(modal.getByRole("button",{name:"Chỉnh sửa"})).toHaveCount(0);
+  const paper=await printVoucher(page,"PHIẾU XUẤT KHO",row.employee_name);
+  await expect(modal).toBeHidden();
+  await expect(paper.getByText("SP01")).toBeVisible();
+  await expect(paper.locator(".voucher-totals dd")).toHaveText("40,000");
+  await expect(paper.locator("footer em")).toHaveText("Bốn mươi nghìn đồng.");
   await page.emulateMedia({media:"screen"});
   await modal.getByRole("button",{name:"Chỉnh sửa"}).click();
   const form=page.locator(".stock-issue");
@@ -5452,10 +5544,10 @@ test("customer directory requires permission and supports retry and paging", asy
   await expect(page.getByRole("alert")).toContainText("Lỗi tải khách hàng");
   unavailable=false;
   await page.getByRole("button",{name:"Thử lại"}).click();
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(page.getByText("Mai Hoa")).toBeVisible();
-  await expect(page.getByRole("button",{name:"Trang sau"})).toBeDisabled();
-  await page.getByRole("button",{name:"Trang trước"}).click();
+  await expect(pagination(page,"bottom").getByRole("button",{name:"Trang sau"})).toBeDisabled();
+  await pagination(page,"top").getByRole("button",{name:"Trang trước"}).click();
   await expect(page.getByText("Nguyễn Minh Anh")).toBeVisible();
 });
 
@@ -5860,6 +5952,9 @@ test("dashboard separates report access from warehouse and order access", async 
   await page.goto("/");
   await expect(page.getByText("Không có sản phẩm sắp hết.")).toBeVisible();
   await expect(page.getByText("Doanh thu hôm nay")).toHaveCount(0);
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button")).toHaveCount(5);
+  await expect(bar).not.toContainText("tồn lâu");
   expect(paths).not.toContain("stock-alerts");
   expect(paths).not.toContain("sales");
   expect(paths).not.toContain("best-sellers");
@@ -5870,6 +5965,9 @@ test("dashboard separates report access from warehouse and order access", async 
   await expect(page.getByText("Doanh thu hôm nay")).toBeVisible();
   await expect(page.getByRole("heading",{name:"Sản phẩm bán chạy",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Tổng quan"})).toHaveCount(1);
+  await expect(bar.getByRole("button")).toHaveCount(2);
+  await expect(bar).toContainText("tồn lâu");
+  await expect(bar).not.toContainText("đơn hàng");
   expect(paths).not.toContain("orders");
   expect(paths).not.toContain("stock");
 });
@@ -5884,7 +5982,7 @@ test("dashboard keeps other panels usable on sales failure and falls back to ind
   await expect(page.getByRole("alert")).toContainText("Không thể tải doanh thu.");
   await expect(page.locator(".overview-revenue")).toHaveCount(0);
   await expect(page.locator(".overview-best")).toContainText("Chưa có nhóm bán được hàng.");
-  await expect(page.getByRole("button",{name:/Đơn chờ xác nhận/})).toBeVisible();
+  await expect(page.getByRole("button",{name:/đơn hàng chờ xác nhận/})).toBeVisible();
   fail = false;
   await page.getByRole("button",{name:"Làm mới"}).click();
   await expect(page.locator(".overview-revenue")).toBeVisible();
@@ -6042,13 +6140,25 @@ test("dashboard keeps every alert and the selected page when switching the chart
   await expect(panel.locator(".plan-list")).toContainText("Bút dạ quang");
   await scope.selectOption("risk");
   await expect(chart).not.toContainText("Sổ tay bìa da");
-  await panel.getByRole("button", {name:"Trang cảnh báo trước"}).click();
-  for (const width of [320,390,768,1024,1280,1440]) {
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await bar.getByRole("button", {name:"6 sản phẩm có nguy cơ hết hàng"}).click();
+  await expect(panel).toBeFocused();
+  await expect(panel.locator(".plan-list")).not.toContainText("Bút dạ quang");
+  await expect(panel.locator(".overview-pages")).toContainText("1–5 / 6");
+  for (const width of [320,390,768,1024,1280,1440,1920,2400]) {
     await page.setViewportSize({width,height:800});
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("button")].every(
+      button => button.scrollWidth <= button.clientWidth + 1))).toBe(true);
     const left = (await chart.boundingBox())!;
     const right = (await panel.locator(".plan-results").boundingBox())!;
     if (width >= 1024) {
+      const title = (await page.getByRole("heading",{name:"Tổng quan",exact:true}).boundingBox())!;
+      const alerts = (await bar.boundingBox())!;
+      const refresh = (await page.getByRole("button",{name:"Làm mới",exact:true}).boundingBox())!;
+      expect(alerts.x).toBeGreaterThanOrEqual(title.x + title.width);
+      expect(alerts.x + alerts.width).toBeLessThanOrEqual(refresh.x);
+      expect(Math.abs(alerts.y + alerts.height/2 - refresh.y - refresh.height/2)).toBeLessThan(1);
       expect(left.x + left.width).toBeLessThan(right.x);
       const rows = await filters.getByRole("combobox").evaluateAll(fields => fields.map(el => el.getBoundingClientRect().top));
       expect(new Set(rows).size).toBe(1);
@@ -6158,10 +6268,18 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   expect(Object.fromEntries(queries[0])).toEqual({history:"7",coverage:"14",reserve:"10",age:"90"});
   await panel.getByLabel("Dự trữ").selectOption("7");
   await expect(panel).toContainText("Nhập thêm 14 cuốn");
-  await panel.getByRole("button",{name:/1 sản phẩm tồn lâu/}).click();
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await bar.getByRole("button",{name:"1 sản phẩm tồn lâu"}).click();
+  await expect(panel).toBeFocused();
+  await expect(panel.getByRole("button",{name:"1 sản phẩm tồn lâu"})).toHaveAttribute("aria-pressed","true");
   await expect(panel.locator("select")).toHaveCount(1);
   await expect(panel.getByLabel("Tồn từ")).toBeVisible();
   await expect(panel).toContainText("102 ngày");
+  await panel.getByLabel("Tồn từ").selectOption("180");
+  await expect(bar).toContainText("0 sản phẩm tồn lâu");
+  await expect(panel.getByRole("button",{name:"0 sản phẩm tồn lâu"})).toHaveAttribute("aria-pressed","true");
+  await panel.getByLabel("Tồn từ").selectOption("90");
+  await expect(bar).toContainText("1 sản phẩm tồn lâu");
   await expect(panel).toContainText("Từ 01/09/2026");
   await expect(panel).toContainText("Tạm ngừng nhập");
   await expect(panel.getByRole("button",{name:/chưa rõ tuổi tồn/i})).toHaveCount(0);
@@ -6185,27 +6303,36 @@ test("admin products paginate filtered results and allow showing all rows",async
   await page.goto("/");
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
   const rows=page.locator(".product-table tbody tr");
-  const size=page.getByLabel("Số dòng mỗi trang");
+  const size=pagination(page,"top").getByLabel("Số dòng mỗi trang");
+  const bottom = pagination(page,"bottom");
+  const lowerSize = bottom.getByLabel("Số dòng mỗi trang");
   await expect(rows).toHaveCount(30);
   await expect(size).toHaveValue("30");
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(lowerSize).toHaveValue("30");
+  await expect(page.locator(".list-pagination + .table-scroll + .list-pagination")).toBeVisible();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows.first()).toContainText("SP131");
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(pagination(page,"top")).toContainText("31–60 / 65 dòng");
+  await pagination(page,"top").getByRole("button",{name:"Trang sau"}).click();
+  await expect(bottom).toContainText("Trang 3/3");
   await expect(rows).toHaveCount(5);
   await page.getByLabel("Lượng tồn",{exact:true}).selectOption("out");
   await expect(rows).toHaveCount(30);
   await expect(rows.first()).toContainText("SP134");
-  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
-  await size.selectOption({label:"Toàn bộ"});
+  await expect(pagination(page,"top").getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await lowerSize.selectOption({label:"Toàn bộ"});
+  await expect(size).toHaveValue("all");
   await expect(rows).toHaveCount(32);
   await page.getByRole("button",{name:"Xóa bộ lọc"}).click();
   await expect(rows).toHaveCount(65);
   await size.selectOption("50");
+  await expect(lowerSize).toHaveValue("50");
   await expect(rows).toHaveCount(50);
   await page.setViewportSize({width:320,height:800});
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(15);
-  expect(await page.locator(".list-pagination").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await expect(page.locator(".list-pagination")).toHaveCount(2);
+  expect(await page.locator(".list-pagination").evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth))).toBe(true);
 });
 
 test("customer paging combines bounded responses for 100 rows and all filtered results",async({page})=>{
@@ -6221,11 +6348,12 @@ test("customer paging combines bounded responses for 100 rows and all filtered r
   await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
   const rows=page.locator(".customer-row");
   await expect(rows).toHaveCount(30);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
+  await pagination(page,"top").getByLabel("Số dòng mỗi trang").selectOption("100");
   await expect(rows).toHaveCount(100);
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(15);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("all");
+  await pagination(page,"bottom").getByLabel("Số dòng mỗi trang").selectOption("all");
+  await expect(pagination(page,"top").getByLabel("Số dòng mỗi trang")).toHaveValue("all");
   await expect(rows).toHaveCount(115);
   await expect(rows.last()).toContainText("KH114");
 });
