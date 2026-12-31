@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { parseVietnamDate, vietnamDate } from "./vietnamDates";
 import { VoucherPrint } from "./VoucherPrint";
 import { Pagination, usePagedRows } from "./Pagination";
@@ -161,7 +162,8 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
       {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td><div className="catalog-cart-product">{p&&<img src={productImage(p)} alt="" loading="lazy" onError={productImageFallback}/>}<span>{p?.tensp||line.product_code}{p&&productAttributes(p)&&<small>{productAttributes(p)}</small>}</span></div></td><td data-label="Đơn vị tính">{p?.dvt||"—"}</td>
        <td data-label="Số lượng"><QuantityInput label={"Số lượng "+line.product_code} value={line.quantity}
          max={999999} commitOnBlur={!!live} disabled={locked} onChange={n=>updateLine(line.product_code,"quantity",String(n))}/></td>
-       <td data-label="Đơn giá nhập (đã gồm VAT)"><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" disabled={locked} value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td>
+       <td data-label="Đơn giá nhập (đã gồm VAT)"><MoneyInput aria-label={"Đơn giá "+line.product_code} min={0.01} max={999_999_999_999.99}
+         disabled={locked} value={line.price} onChange={price=>updateLine(line.product_code,"price",price)}/></td>
        <td data-label="VAT (%)"><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" disabled={locked} value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td>
        <td data-label="Thành tiền">{money(Number(line.price||0)*Number(line.quantity||0))}</td>
        <td className="line-remove"><button type="button" className="small-icon-button danger-icon" aria-label={"Xóa "+line.product_code} disabled={locked||shared.busy} onClick={()=>updateLine(line.product_code,"quantity","0")}><Trash2 size={14}/></button></td></tr>;})}

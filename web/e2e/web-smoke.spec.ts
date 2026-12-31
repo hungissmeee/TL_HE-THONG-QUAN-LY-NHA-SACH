@@ -786,6 +786,7 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await page.getByRole("button",{name:"Mở lại"}).click();
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
   await expect(supplier).toHaveValue(/NCC1.*Nhà sách/);
+  await expect(pos.getByLabel("Đơn giá SP01")).toHaveValue("5.000");
   await expect(supplier).not.toBeEditable();
   await pos.getByRole("button",{name:"Lập phiếu nhập"}).click();
   await expect(pos).toHaveCount(0);
@@ -869,7 +870,7 @@ test("paired receipt opens both full forms, scans, edits fields and saves from t
     await expect(mobile.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("3");
     await mobile.getByLabel("Đơn giá SP01").fill("15000");
     await desk.getByLabel("VAT SP01").fill("5");
-    await expect(desk.getByLabel("Đơn giá SP01")).toHaveValue("15000");
+    await expect(desk.getByLabel("Đơn giá SP01")).toHaveValue("15.000");
     await expect(mobile.getByLabel("VAT SP01")).toHaveValue("5");
     const supplier=mobile.getByRole("combobox",{name:"Nhà cung cấp",exact:true});
     await supplier.fill("NCC1");
@@ -1178,7 +1179,7 @@ test("product draft restores formatted copy and a private photo, then retries im
     }
     if(path==="/resumed/save"){
       saved++;
-      expect(request.postDataJSON()).toMatchObject({tensp:"Truyện nhỏ",description:"**Chữ đậm**",manxb:"NXB1",show_online:true});
+      expect(request.postDataJSON()).toMatchObject({tensp:"Truyện nhỏ",giaban:"99000",description:"**Chữ đậm**",manxb:"NXB1",show_online:true});
       return route.fulfill({json:{product_code:"SP002",created:true}});
     }
     if(path.endsWith("/change")||path.endsWith("/leave")){
@@ -1220,6 +1221,7 @@ test("product draft restores formatted copy and a private photo, then retries im
   await drafts.click();
   await page.getByRole("button",{name:"Mở lại"}).click();
   await expect(form.getByLabel("Mã sản phẩm")).toHaveValue("SP002");
+  await expect(form.getByLabel("Giá bán")).toHaveValue("99.000");
   await expect(description).toHaveValue("**Chữ đậm**");
   await expect(form.getByLabel("Mô tả ảnh")).toHaveValue("Ảnh bìa");
   await expect(form.getByText("Ảnh đại diện",{exact:true})).toBeVisible();
@@ -1391,7 +1393,12 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await dialog.getByRole("button",{name:"Quét ISBN bằng camera"}).click();
   await expect(dialog.getByRole("textbox",{name:"ISBN",exact:true})).toHaveValue("9780306406157");
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
-  await dialog.getByLabel("Giá bán").fill("25000");
+  const salePrice = dialog.getByLabel("Giá bán");
+  await salePrice.clear();
+  await salePrice.fill("25,50");
+  await expect(salePrice).toHaveValue("");
+  await salePrice.pressSequentially("25.,000");
+  await expect(salePrice).toHaveValue("25.000");
   const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
   await publisher.fill("NXB Thử nghiệm");
   await dialog.getByRole("option", { name: /NXB Thử nghiệm/ }).click();
@@ -1654,6 +1661,47 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
 }
 
 
+test("money inputs group digits while typing and preserve the caret across separators", async ({page}) => {
+  const {pos} = await openScannerInvoice(page);
+  const cash = pos.getByLabel("Tiền khách đưa");
+  await expect(cash).toHaveAttribute("inputmode", "numeric");
+  await cash.pressSequentially("123");
+  await cash.pressSequentially(".,e-+");
+  await expect(cash).toHaveValue("123");
+  await cash.press("4");
+  await expect(cash).toHaveValue("1.234");
+  await cash.pressSequentially("567");
+  await expect(cash).toHaveValue("1.234.567");
+  const unit = pos.locator(".pos-cash-field .money-input > span");
+  await expect(unit).toHaveText("đ");
+  await expect(unit).toBeVisible();
+
+  await cash.press("Home");
+  await cash.press("ArrowRight");
+  await cash.pressSequentially("89");
+  await expect(cash).toHaveValue("189.234.567");
+  await cash.press("Delete");
+  await expect(cash).toHaveValue("18.934.567");
+  await cash.press("Home");
+  await cash.press("ArrowRight");
+  await cash.press("ArrowRight");
+  await cash.press("ArrowRight");
+  await cash.press("Backspace");
+  await expect(cash).toHaveValue("1.934.567");
+
+  await cash.clear();
+  await expect(cash).toHaveValue("");
+  await expect(unit).toBeHidden();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  for (const [text, expected] of [["12.3.456", ""], ["-2000", ""], ["1e6", ""],
+    ["1,200,000", "1.200.000"], ["250.000 ₫", "250.000"]]) {
+    await page.evaluate(value => navigator.clipboard.writeText(value), text);
+    await cash.press("Control+a");
+    await cash.press("Control+v");
+    await expect(cash).toHaveValue(expected);
+  }
+});
+
 test("invoice transfer on a paired draft waits for verified VNPAY before showing the receipt", async ({page})=>{
   const {pos,lookups}=await openScannerInvoice(page,false);
   const reference="POS1234567890ABCDEF1234";
@@ -1778,7 +1826,7 @@ test("invoice drafts allow removal with confirmation and restore the selected ca
   await expect(dialog).toHaveCount(0);
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
   await expect(pos.getByLabel("Khuyến mãi")).toHaveValue("KM10");
-  await expect(pos.getByLabel("Tiền khách đưa")).toHaveValue("100000");
+  await expect(pos.getByLabel("Tiền khách đưa")).toHaveValue("100.000");
   await expect(pos.locator("video")).toHaveCount(0);
 });
 
@@ -1856,6 +1904,8 @@ test("invoice pairing syncs edits both ways and the phone can take payment", asy
     await expect(mobile.getByRole("spinbutton")).toHaveValue("3");
     await mobile.getByLabel("Tiền khách đưa").fill("150.000");
     await expect(desk.locator(".pos-change-row")).toContainText("30.000");
+    await expect(desk.getByLabel("Tiền khách đưa")).toHaveValue("150.000");
+    expect(draft.cash).toBe("150000");
     await mobile.getByRole("button",{name:"Lưu hóa đơn"}).click();
     for (const p of [page,phone]) await expect(p.getByText("Đã tạo hóa đơn HD001.")).toBeVisible();
     expect(sales).toEqual([{cash:"150000.00",promotion_code:null,expected_discount_rate:0,
@@ -2370,7 +2420,7 @@ test("invoice creation still works on one device when the draft limit is reached
   await expect(page.getByText(/Trên máy này/)).toBeVisible();
   await page.getByRole("button",{name:"Mở lại",exact:true}).click();
   await expect(quantityInput).toHaveValue("1");
-  await expect(workspace.getByLabel("Tiền khách đưa")).toHaveValue("10000");
+  await expect(workspace.getByLabel("Tiền khách đưa")).toHaveValue("10.000");
   await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
   await expect(workspace).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
@@ -2960,7 +3010,10 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await dialog.getByRole("button", {name:"Xong"}).click();
   await expect(dialog.getByLabel("Giờ bắt đầu *")).toHaveValue("20:30");
   await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
-  await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
+  const opening = dialog.getByLabel("Tiền đầu ca (VNĐ) *");
+  await opening.press("Home");
+  await opening.pressSequentially("200000");
+  await expect(opening).toHaveValue("200.000");
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
   await expect(dialog.getByRole("alert")).toContainText("trùng với một ca đã có");
   await dialog.getByLabel("Giờ bắt đầu *").fill("21:30");
@@ -2969,7 +3022,7 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await expect(page.getByText(/Đã tạo ca 6 ngày/)).toBeVisible();
   expect(submitted).toMatchObject({
     work_date: "2099-01-03",
-    opening_cash: "20.00",
+    opening_cash: "200000.00",
     start_time: "21:30",
     end_time: "05:30",
   });
@@ -4500,6 +4553,9 @@ test("online item vouchers combine groups and individual overrides without chang
   await modal.getByLabel("Giảm tối đa mỗi đơn").fill("60000");
   await modal.getByLabel("Tổng số lượt dùng").fill("100");
   await modal.getByLabel("Ngân sách chương trình").fill("3000000");
+  await expect(modal.getByLabel("Ngân sách chương trình")).toHaveValue("3.000.000");
+  await expect(modal.getByLabel("Giá trị đơn tối thiểu")).toHaveValue("300.000");
+  await expect(modal.getByLabel("Giảm tối đa mỗi đơn")).toHaveValue("60.000");
   await expect(modal).toContainText("Với ngân sách 3.000.000 đ");
   await expect(modal).toContainText("Tổng tiền giảm không vượt quá 60.000 đ");
   await modal.getByLabel("Tên chương trình").fill("Tháng đọc sách");
@@ -4507,6 +4563,7 @@ test("online item vouchers combine groups and individual overrides without chang
   await modal.getByText("Áp dụng cho 2 kết quả").click();
   await modal.getByLabel("Kiểu giảm SP2").selectOption("amount");
   await modal.getByLabel("Mức giảm SP2").fill("5000");
+  await expect(modal.getByLabel("Mức giảm SP2")).toHaveValue("5.000");
   await expect(modal).toContainText("1 mặt hàng có giá sau giảm thấp hơn giá nhập");
   await modal.getByLabel("Nhà xuất bản",{exact:true}).selectOption("Kim Đồng");
   await expect(modal.locator(".voucher-row")).toHaveCount(1);
@@ -4949,7 +5006,7 @@ test("admin sees why the internal shipping switch is locked and can refresh it",
   ready = true;
   await page.locator(".online-orders-heading").getByRole("button", { name: "Làm mới" }).click();
   await expect(toggle).toBeEnabled();
-  await expect(page.getByLabel("Phí mỗi đơn (đ)")).toHaveValue("30000");
+  await expect(page.getByLabel("Phí mỗi đơn (đ)")).toHaveValue("30.000");
 });
 
 test("admin switches internal shipping and can hand over an existing internal order after disabling it", async ({ page }) => {
@@ -4976,7 +5033,13 @@ test("admin switches internal shipping and can hand over an existing internal or
   } }));
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
-  await page.getByLabel("Phí mỗi đơn (đ)").fill("24000");
+  const fee = page.getByLabel("Phí mỗi đơn (đ)");
+  await fee.fill("5000001");
+  await page.getByRole("button", { name: "Bật giao nội bộ" }).click();
+  await expect(fee).toBeFocused();
+  expect(settings.enabled).toBe(false);
+  await fee.fill("24000");
+  await expect(fee).toHaveValue("24.000");
   await page.getByRole("button", { name: "Bật giao nội bộ" }).click();
   await expect(page.locator(".internal-shipping")).toContainText(/24[.,]000/);
   expect(settings).toEqual({ enabled: true, fee: 24000 });

@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { vietnamIso } from "./vietnamDates";
 import { Pagination, usePagedRows } from "./Pagination";
 import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
@@ -285,6 +286,7 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
 }) {
   const {item:product,contents:restored}=draft;
   const fields=restored?.fields;
+  const [salePrice,setSalePrice]=useState(String((permissions.can_edit_sale_price?fields?.giaban:undefined)??product?.giaban??"0"));
   const isEdit=product!==null;
   const savedPacking = useRef(product?.packing);
   const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[],book_categories:[]});
@@ -514,7 +516,9 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
         <ProductCodeField name="barcode" initial={fields?.barcode??product?.barcode} disabled={saving} onScan={recovery.changed}/>
         <label>Đơn vị tính<input name="dvt" defaultValue={fields?.dvt??product?.dvt??""} maxLength={30} required/></label>
         <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
-        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={(permissions.can_edit_sale_price?fields?.giaban:undefined)??product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
+        <label>Giá bán<MoneyInput value={salePrice} onChange={setSalePrice} readOnly={!permissions.can_edit_sale_price} required/>
+          <input type="hidden" name="giaban" value={salePrice}/>
+        </label>
         <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
         <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={fields?.vat??product?.vat??"0"}/></label>
       </div>

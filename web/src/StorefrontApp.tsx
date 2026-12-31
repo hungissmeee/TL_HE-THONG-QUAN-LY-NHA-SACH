@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { parseVietnamDate, vietnamIso, vietnamTimeOptions } from "./vietnamDates";
 import { MemberCard, type Membership } from "./MemberCard";
 import { productDiscount } from "./productDiscount";
@@ -583,10 +584,8 @@ function PriceFilter({min="",max="",invalid,onChange}:{
       }}>Tùy chỉnh</button>
     </FilterGroup>
     {custom&&<div ref={fields} className="shop-filter-fields catalog-price">
-      <label>Giá từ (đ)<input type="number" min={0} max={9999999999999} value={min}
-        placeholder="0" onChange={e=>onChange(e.target.value,max)}/></label>
-      <label>Giá đến (đ)<input type="number" min={0} max={9999999999999} value={max}
-        placeholder="Không giới hạn" onChange={e=>onChange(min,e.target.value)}/></label>
+      <label>Giá từ (đ)<MoneyInput value={min} placeholder="0" onChange={value=>onChange(value,max)}/></label>
+      <label>Giá đến (đ)<MoneyInput value={max} placeholder="Không giới hạn" onChange={value=>onChange(min,value)}/></label>
       {invalid&&<span role="alert">Giá từ phải nhỏ hơn hoặc bằng giá đến.</span>}
     </div>}
   </div>;
