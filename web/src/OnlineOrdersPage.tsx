@@ -880,7 +880,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
       </div>
 
       <Pagination total={total} page={page} size={size} onPage={setPage}
-        onSize={next=>{setSize(next);setPage(0)}}/>
+        onSize={next=>{setSize(next);setPage(0)}}>
       {loading ? (
         <div className="online-orders-empty" aria-live="polite">
           <LoaderCircle className="online-spin" />
@@ -940,6 +940,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
           ))}
         </div>
       )}
+      </Pagination>
 
       {detail && (
         <ModalBackdrop onDismiss={saving ? undefined : () => setDetail(null)}>

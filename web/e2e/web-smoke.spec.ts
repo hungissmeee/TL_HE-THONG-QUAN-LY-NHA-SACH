@@ -3503,6 +3503,10 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   expect(actions).toEqual(["sync","return"]);
 });
 
+function pagination(page: import("@playwright/test").Page, position:"top"|"bottom") {
+  return page.getByRole("navigation", {name:position === "top" ? "Phân trang đầu danh sách" : "Phân trang cuối danh sách"});
+}
+
 test("managers filter pending work across pages, search and order statuses", async ({ page }) => {
   await mockManagerSession(page);
   await page.clock.setFixedTime(new Date("2026-12-15T10:17:00Z"));
@@ -3531,7 +3535,8 @@ test("managers filter pending work across pages, search and order statuses", asy
   const pending = page.getByRole("button", { name: /DH-cancel-0/ });
   await expect(pending).toContainText("Đã chờ 17 phút");
   await expect(pending).toContainText("Đồng bộ GHN gần nhất lúc");
-  await page.getByRole("button", { name: "Trang sau", exact: true }).click();
+  await pagination(page,"bottom").getByRole("button", { name: "Trang sau", exact: true }).click();
+  await expect(pagination(page,"top")).toContainText("Trang 2/2");
   await expect(page.getByText("DH-cancel-30")).toBeVisible();
   await queue.selectOption({ label: "Chờ kiểm nhận và nhập lại" });
   await expect(page.getByText("DH-restock-0")).toBeVisible();
@@ -4307,22 +4312,27 @@ test("paging and sorting keep full report totals and applied filters for export"
   const rows=page.locator(".report-table tbody tr");
   const footer=page.locator(".report-table tfoot");
   await expect(rows).toHaveCount(30);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
+  await pagination(page,"bottom").getByRole("button",{name:"Trang cuối"}).click();
+  await expect(pagination(page,"top")).toContainText("91–101 / 101 dòng");
+  await expect(rows).toHaveCount(11);
+  await pagination(page,"top").getByRole("button",{name:"Trang đầu"}).click();
+  await expect(pagination(page,"bottom")).toContainText("Trang 1/4");
+  await pagination(page,"top").getByLabel("Số dòng mỗi trang").selectOption("100");
   await expect(rows).toHaveCount(100);
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("SP101");
   await expect(footer).toContainText("30.300 đ");
   await page.getByRole("button",{name:/Mã hàng/}).click();
   await expect(rows).toHaveCount(100);
-  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await expect(pagination(page,"top").getByRole("button",{name:"Trang trước"})).toBeDisabled();
   await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Từ khóa").fill("Sách");
   await page.getByLabel("Tình trạng kho").selectOption("low");
   const download=page.getByRole("button",{name:"Xuất Excel"});
   await expect(download).toBeDisabled();
   await page.getByRole("button",{name:"Xem báo cáo"}).click();
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   const request=page.waitForRequest(req=>req.url().includes("export.xlsx"));
   await download.click();
   expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Sách",threshold:"5",status:"low"});
@@ -5460,10 +5470,10 @@ test("customer directory requires permission and supports retry and paging", asy
   await expect(page.getByRole("alert")).toContainText("Lỗi tải khách hàng");
   unavailable=false;
   await page.getByRole("button",{name:"Thử lại"}).click();
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(page.getByText("Mai Hoa")).toBeVisible();
-  await expect(page.getByRole("button",{name:"Trang sau"})).toBeDisabled();
-  await page.getByRole("button",{name:"Trang trước"}).click();
+  await expect(pagination(page,"bottom").getByRole("button",{name:"Trang sau"})).toBeDisabled();
+  await pagination(page,"top").getByRole("button",{name:"Trang trước"}).click();
   await expect(page.getByText("Nguyễn Minh Anh")).toBeVisible();
 });
 
@@ -6219,27 +6229,36 @@ test("admin products paginate filtered results and allow showing all rows",async
   await page.goto("/");
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
   const rows=page.locator(".product-table tbody tr");
-  const size=page.getByLabel("Số dòng mỗi trang");
+  const size=pagination(page,"top").getByLabel("Số dòng mỗi trang");
+  const bottom = pagination(page,"bottom");
+  const lowerSize = bottom.getByLabel("Số dòng mỗi trang");
   await expect(rows).toHaveCount(30);
   await expect(size).toHaveValue("30");
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(lowerSize).toHaveValue("30");
+  await expect(page.locator(".list-pagination + .table-scroll + .list-pagination")).toBeVisible();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows.first()).toContainText("SP131");
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(pagination(page,"top")).toContainText("31–60 / 65 dòng");
+  await pagination(page,"top").getByRole("button",{name:"Trang sau"}).click();
+  await expect(bottom).toContainText("Trang 3/3");
   await expect(rows).toHaveCount(5);
   await page.getByLabel("Lượng tồn",{exact:true}).selectOption("out");
   await expect(rows).toHaveCount(30);
   await expect(rows.first()).toContainText("SP134");
-  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
-  await size.selectOption({label:"Toàn bộ"});
+  await expect(pagination(page,"top").getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await lowerSize.selectOption({label:"Toàn bộ"});
+  await expect(size).toHaveValue("all");
   await expect(rows).toHaveCount(32);
   await page.getByRole("button",{name:"Xóa bộ lọc"}).click();
   await expect(rows).toHaveCount(65);
   await size.selectOption("50");
+  await expect(lowerSize).toHaveValue("50");
   await expect(rows).toHaveCount(50);
   await page.setViewportSize({width:320,height:800});
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(15);
-  expect(await page.locator(".list-pagination").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await expect(page.locator(".list-pagination")).toHaveCount(2);
+  expect(await page.locator(".list-pagination").evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth))).toBe(true);
 });
 
 test("customer paging combines bounded responses for 100 rows and all filtered results",async({page})=>{
@@ -6255,11 +6274,12 @@ test("customer paging combines bounded responses for 100 rows and all filtered r
   await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
   const rows=page.locator(".customer-row");
   await expect(rows).toHaveCount(30);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("100");
+  await pagination(page,"top").getByLabel("Số dòng mỗi trang").selectOption("100");
   await expect(rows).toHaveCount(100);
-  await page.getByRole("button",{name:"Trang sau"}).click();
+  await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(15);
-  await page.getByLabel("Số dòng mỗi trang").selectOption("all");
+  await pagination(page,"bottom").getByLabel("Số dòng mỗi trang").selectOption("all");
+  await expect(pagination(page,"top").getByLabel("Số dòng mỗi trang")).toHaveValue("all");
   await expect(rows).toHaveCount(115);
   await expect(rows.last()).toContainText("KH114");
 });

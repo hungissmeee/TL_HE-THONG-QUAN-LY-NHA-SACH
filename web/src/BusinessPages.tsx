@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { Description, descriptionExcerpt } from "./Description";
 import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Parked, type ProductDraft } from "./ProductRecovery";
@@ -174,10 +174,10 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-    <div className="table-card">{pages.controls}{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
+    <div className="table-card"><Pagination {...pages.pagination}>{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
       {pages.visible.map(item=><tr key={item.code} onClick={()=>setViewing(item)} className="interactive-row"><td className="code-cell">{item.code}</td><td><button className="table-link" onClick={event=>{event.stopPropagation();setViewing(item);}}>{item.name}</button></td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}</tr>)}
       {!items.length&&<tr><td colSpan={extraLabels[catalogType]?3:2} className="empty-cell">Không có dữ liệu phù hợp.</td></tr>}
-    </tbody></table></div>}<footer className="table-footer">Tổng số: {items.length}</footer></div>
+    </tbody></table></div>}</Pagination><footer className="table-footer">Tổng số: {items.length}</footer></div>
     {(adding||editing)&&<Modal title={adding?"Thêm "+labels[catalogType].toLowerCase():"Chỉnh sửa "+labels[catalogType].toLowerCase()} onClose={()=>{setAdding(false);setEditing(null);}}>
       <ErrorMessage message={error} onClose={()=>setError("")}/>
       <form className="business-form" onSubmit={save}>
@@ -778,7 +778,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
         {sortDirection==="asc"?"↑ Tăng dần":"↓ Giảm dần"}
       </button>
     </div>
-    <div className="table-card">{pages.controls}{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr>
+    <div className="table-card"><Pagination {...pages.pagination}>{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr>
       <th>Ảnh</th>
       {productColumns.map(([key,label])=><th key={key}>
         <SortHeader label={label} active={sortKey===key} direction={sortDirection} onClick={()=>toggleSort(key)}/>
@@ -801,7 +801,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
         <td className="number-cell" data-label="Kích thước (mm)">{productSize(item.packing)}</td>
       </tr>)}
       {!sortedProducts.length&&<tr><td colSpan={13} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
-    </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {sortedProducts.length}</footer></div>
+    </tbody></table></div>}</Pagination><footer className="table-footer">Tổng số sản phẩm: {sortedProducts.length}</footer></div>
     {recovering&&<ProductRecovery username={username} close={()=>setRecovering(false)}
       resume={(restored,rights)=>{setRecovering(false);setPermissions(rights);setDraft(restored);}}/>}
     {draft&&<ProductForm imageVersion={imageVersion} username={username} draft={draft} permissions={permissions}

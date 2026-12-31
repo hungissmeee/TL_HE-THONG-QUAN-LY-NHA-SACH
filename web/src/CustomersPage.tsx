@@ -158,12 +158,12 @@ function CustomerHistory({selected,close}:{selected:Customer;close:()=>void}) {
         {!!c.tier&&<label><input type="checkbox" checked={credited}
           onChange={e=>{setCredited(e.target.checked);setOffset(0)}}/>Chỉ đơn tính hạng {c.year}</label>}
       </div>
-      {!data?<LoadState error={error} retry={reload}/>:<>
+      {!data?<LoadState error={error} retry={reload}/>:
+      <OffsetPagination total={data.total} size={size} offset={offset}
+        onOffset={setOffset} onSize={setSize}>
         {data.items.length?data.items.map(p=><PurchaseRow key={p.channel+p.code} item={p} year={c.year} member={!!c.tier}/>):
           <div className="customer-empty">{credited?"Chưa có đơn tính hạng trong năm ở kênh đã chọn.":"Chưa có giao dịch phù hợp."}</div>}
-        <OffsetPagination total={data.total} size={size} offset={offset}
-          onOffset={setOffset} onSize={setSize}/>
-      </>}
+      </OffsetPagination>}
     </div>
   </ModalDialog>;
 }
@@ -198,7 +198,7 @@ export default function CustomersPage() {
     </form>
     {!data?<LoadState error={error} retry={reload}/>:<div className="customer-list">
       <OffsetPagination total={data.total} size={size} offset={filters.offset}
-        onOffset={offset=>filter({offset})} onSize={setSize}/>
+        onOffset={offset=>filter({offset})} onSize={setSize}>
       <div className="customer-columns"><span>Khách hàng</span><span>Liên hệ</span><span>Hạng</span>
         <span>Đơn {year}</span><span>Chi tiêu {year}</span><span/></div>
       {data.items.map(c=><button className="customer-row" key={c.code} type="button" onClick={()=>setSelected(c)}>
@@ -211,6 +211,7 @@ export default function CustomersPage() {
       </button>)}
       {!data.items.length&&<div className="customer-empty">Không tìm thấy khách hàng phù hợp.
         <button className="text-button" onClick={()=>{setTerm("");filter({keyword:"",tier:0})}}>Xóa bộ lọc</button></div>}
+      </OffsetPagination>
     </div>}
     {selected&&<CustomerHistory selected={selected} close={()=>setSelected(null)}/>}
   </section>;

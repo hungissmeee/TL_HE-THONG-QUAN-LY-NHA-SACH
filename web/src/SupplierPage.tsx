@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -259,7 +259,7 @@ export function SuppliersPage() {
     <label className="supplier-filter"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(query, event.target.checked); }}/>Hiện cả nhà cung cấp đã ngừng hoạt động</label>
     {error && <div className="business-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Đóng"><X size={15}/></button></div>}
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-    <div className="table-card">{pages.controls}
+    <div className="table-card"><Pagination {...pages.pagination}>
       {loading ? <div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div> : <div className="table-scroll">
         <table className="data-table supplier-list-table">
           <thead><tr>
@@ -281,6 +281,7 @@ export function SuppliersPage() {
           </tbody>
         </table>
       </div>}
+    </Pagination>
       <footer className="table-footer">Tổng số nhà cung cấp: {items.length}</footer>
     </div>
     {formOpen && <SupplierModal key={editing?.mancc || "new"} supplier={editing} codePreview={codePreview} initialError={codePreviewError} onClose={()=>{setFormOpen(false);setEditing(null);setCodePreviewError("");}} onSaved={message=>{setFormOpen(false);setEditing(null);setCodePreviewError("");setNotice(message);void load(query,showInactive);}}/>}

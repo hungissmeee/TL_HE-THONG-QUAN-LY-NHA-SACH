@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { useEffect, useMemo, useState } from "react";
 import { FileClock, Link2, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
@@ -172,7 +172,7 @@ export function StockIssuesPage({username}:{username:string}){
     {notice&&<div role="status" className="inline-notice">{notice}<button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
     {error&&<div role="alert" className="business-error">{error}</div>}
     {loading?<div className="business-loading">Đang tải phiếu xuất…</div>:
-      <div className="table-card">{pages.controls}<div className="table-scroll"><table className="data-table issue-list">
+      <div className="table-card"><Pagination {...pages.pagination}><div className="table-scroll"><table className="data-table issue-list">
         <thead><tr>{columns.map(([key,label])=><th key={key} aria-sort={sortKey!==key?"none":direction==="asc"?"ascending":"descending"}>
           <SortHead label={label} active={key===sortKey} direction={direction} onClick={()=>sort(key)}/>
         </th>)}</tr></thead>
@@ -183,7 +183,7 @@ export function StockIssuesPage({username}:{username:string}){
           <td><span className={"supplier-status supplier-status-"+(row.cancelled_at?"inactive":"active")}>{status(row)}</span></td>
         </tr>)}
         {!rows.length&&<tr><td colSpan={columns.length} className="empty-cell">Chưa có phiếu xuất phù hợp.</td></tr>}</tbody>
-      </table></div><footer className="table-footer">Tổng số phiếu xuất: {rows.length}</footer></div>}
+      </table></div></Pagination><footer className="table-footer">Tổng số phiếu xuất: {rows.length}</footer></div>}
     {selected&&<IssueDetails key={selected} code={selected} canCancel={!!data?.permissions.can_cancel}
       edit={(session,initial)=>{setEditor({session,initial});setSelected("");setNotice("");}}
       close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy phiếu "+selected+" và hoàn kho.");refresh();}}/>}

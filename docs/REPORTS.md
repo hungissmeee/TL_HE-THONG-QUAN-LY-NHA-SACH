@@ -138,7 +138,7 @@ Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem the
 - Báo cáo theo sản phẩm có số đơn riêng từng mặt hàng. Một đơn nhiều mặt hàng chỉ được tính một lần trong báo cáo theo thời gian.
 - Hiệu quả khuyến mãi tính hoàn lũy kế của đơn hai kênh trong kỳ đến hết ngày cuối kỳ. Báo cáo doanh thu tính tiền hoàn theo ngày phát sinh.
 - Tồn đầu kỳ được suy ngược từ tồn thực tế và biến động đã ghi nhận từ đầu kỳ đến hiện tại. Hàng trả nguyên vẹn ghi nhập, hàng xuất đổi ghi xuất. Giá trị tồn có dấu * dùng giá nhập hiện tại. Thiếu chứng từ hoặc sửa tồn trực tiếp có thể ảnh hưởng số dư lịch sử.
-- Bảng mặc định hiển thị 30 dòng mỗi trang. Có thể chọn 50, 100 hoặc **Toàn bộ**. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
+- Bảng mặc định hiển thị 30 dòng mỗi trang. Với danh sách dài, dùng thanh phân trang ở đầu hoặc cuối bảng để chuyển trang hay chọn 50, 100 hoặc **Toàn bộ**. Hai thanh luôn hiển thị cùng trang và số dòng. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
 
 ## Kiểm tra báo cáo
 

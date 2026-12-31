@@ -1,4 +1,4 @@
-import { usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -500,7 +500,7 @@ export function PromotionsPage() {
 
     <div className="table-card">
       <div className="table-footer promotion-count"><strong>Danh sách khuyến mãi</strong><span>{sorted.length} chương trình</span></div>
-      {pages.controls}
+      <Pagination {...pages.pagination}>
       <div className="table-scroll">
         <table className="data-table promotion-list-table">
           <thead><tr>
@@ -528,6 +528,7 @@ export function PromotionsPage() {
           </tbody>
         </table>
       </div>
+      </Pagination>
       <p className="muted promotion-policy-note">Mỗi đơn có thể dùng thêm một voucher sau khi giảm giá sản phẩm. Khi có chứng từ đầu tiên, hệ thống khóa các điều kiện chung. Bạn vẫn có thể đổi tên và điều chỉnh mặt hàng chưa được giảm bằng mã này.</p>
     </div>
 

@@ -111,7 +111,9 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
             : !result.items.length ? <div className="inbox-empty"><Inbox size={32}/>
               {search.trim() ? "Không tìm thấy khách hàng." : pendingOnly ? "Đã trả lời tất cả khách hàng." : "Chưa có cuộc trò chuyện nào."}
             </div>
-            : result.items.map(contact => {
+            : <OffsetPagination total={result.total} size={size} offset={offset}
+                onOffset={changeList} onSize={setSize}>
+              {result.items.map(contact => {
               const sent = new Date(contact.sent_at);
               const day = date.format(sent);
               return <button type="button" key={contact.customer_code} className="inbox-contact"
@@ -131,10 +133,9 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
                   </span>
                 </span>
               </button>;
-            })}
+              })}
+            </OffsetPagination>}
         </div>
-        {result && <OffsetPagination total={result.total} size={size} offset={offset}
-          onOffset={changeList} onSize={setSize}/>}
       </div>
       <section className="inbox-thread chat-panel" aria-label="Nội dung hội thoại">
         {!current ? <div className="inbox-empty"><MessagesSquare size={38}/>Chọn một khách hàng để xem tin nhắn.</div> : <>
