@@ -3581,12 +3581,20 @@ textarea:focus-visible {
   margin: 0;
 }
 @media print {
+  /* This is one continuous roll, even when a driver splits it into pages. */
+  .invoice-preview-paper .receipt-items thead {
+    display: table-row-group;
+    break-after: avoid;
+  }
+  /* The app's 320px minimum is wider than the 80mm roll. */
+  html:has(> body > .invoice-preview-backdrop),
   body:has(> .invoice-preview-backdrop) {
     page: lac-viet;
     margin: 0;
     padding: 0;
     min-width: 0;
     min-height: 0;
+    overflow: visible;
     background: white;
   }
   body:has(> .invoice-preview-backdrop) > :not(.invoice-preview-backdrop),

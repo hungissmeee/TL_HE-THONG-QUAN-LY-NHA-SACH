@@ -482,9 +482,40 @@ async function printVoucher(page: import("@playwright/test").Page, heading: stri
   const paper = page.locator("body > .voucher-print");
   await expect(paper).toBeHidden();
   await page.evaluate(() => { window.print = () => { document.title = "Đang in"; }; });
-  await page.getByRole("dialog").getByRole("button",{name:"In",exact:true}).click();
+  const open = page.getByRole("dialog").getByRole("button",{name:/^Xem trước phiếu/});
+  const preview = page.getByRole("dialog",{name:/^Xem trước phiếu/});
+  await open.click();
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("h1")).toHaveText(heading);
+  await expect(preview.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await expect(page).not.toHaveTitle("Đang in");
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await open.click();
+  const selector = preview.getByLabel("Trang xem trước");
+  const count = await selector.locator("option").count();
+  const next = preview.getByRole("button",{name:"Trang sau"});
+  if (heading === "PHIẾU NHẬP KHO") {
+    expect(count).toBeGreaterThan(1);
+    await expect(preview.locator(".voucher-signatures")).toHaveCount(0);
+    await next.click();
+    await expect(selector).toHaveValue("1");
+    await preview.getByRole("button",{name:"Trang trước"}).click();
+    await expect(selector).toHaveValue("0");
+    await selector.selectOption(String(count - 1));
+    await expect(preview.locator("tbody tr").last()).toContainText("SP80");
+    const folio = await preview.locator(".voucher-folio").boundingBox();
+    const table = await preview.locator("table").boundingBox();
+    expect(folio!.y + folio!.height).toBeLessThanOrEqual(table!.y + 1);
+  }
+  await expect(next).toBeDisabled();
+  await expect(preview.locator(".voucher-signatures strong")).toHaveText(creator);
+  await preview.getByLabel("Thu phóng").selectOption("1.25");
+  await preview.getByRole("button",{name:/^In phiếu/}).click();
   await expect(page).toHaveTitle("Đang in");
   await page.emulateMedia({media:"print"});
+  await expect(preview).toBeHidden();
+  await expect(paper.locator("thead")).toHaveCount(count);
   await expect(page.locator("#root")).toBeHidden();
   await expect(paper.locator("h1")).toHaveText(heading);
   await expect(paper.locator("h1")).toBeVisible();
@@ -521,6 +552,7 @@ test("import voucher prints the original creator, VAT-inclusive amounts and all 
   expect(await paper.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.emulateMedia({media:"screen"});
   await expect(paper).toBeHidden();
+  await page.getByRole("button",{name:"Quay lại",exact:true}).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
@@ -2365,6 +2397,9 @@ test("invoice creation still works on one device when the draft limit is reached
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
   await expect(detail).toBeHidden();
+  // Do not let the browser repeat column labels on a long thermal roll.
+  await expect(thermalReceipt.locator(".receipt-items thead")).toHaveCSS("display","table-row-group");
+  await expect(page.locator("html")).toHaveCSS("min-width","0px");
   await expect(preview.getByText("Tổng cộng:")).toBeVisible();
   await expect(preview.getByRole("button",{name:"In hóa đơn"})).toBeHidden();
   await expect(thermalReceipt.getByText("NHÀ SÁCH LẠC VIỆT")).toBeVisible();
@@ -5374,6 +5409,7 @@ test("stock issues filter, sort, print and edit with the original quantity and c
   await expect(paper.locator(".voucher-totals dd")).toHaveText("40,000");
   await expect(paper.locator("footer em")).toHaveText("Bốn mươi nghìn đồng.");
   await page.emulateMedia({media:"screen"});
+  await page.getByRole("button",{name:"Đóng xem trước"}).click();
   await modal.getByRole("button",{name:"Chỉnh sửa"}).click();
   const form=page.locator(".stock-issue");
   await expect(form.getByLabel("Tăng số lượng xuất SP01")).toBeDisabled();

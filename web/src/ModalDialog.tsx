@@ -58,7 +58,12 @@ export function ModalDialog({label, className, onDismiss, children}: {
   }, []);
   return createPortal(
     <dialog ref={ref} className={className} aria-label={label} {...handlers}
-      onCancel={event=>{event.preventDefault(); onDismiss();}}>
+      onCancel={event=>{
+        // React propagates Escape through portals to the dialog behind this one.
+        event.stopPropagation();
+        event.preventDefault();
+        onDismiss();
+      }}>
       {children}
     </dialog>, document.body);
 }

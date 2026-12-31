@@ -1,6 +1,8 @@
-import { memo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Printer } from "lucide-react";
+import { ChevronLeft, ChevronRight, Printer, X } from "lucide-react";
+import { ModalDialog } from "./ModalDialog";
+import { measureVoucherPages, type VoucherPage } from "./voucherPages";
 import type { ImportDetail } from "./ImportsPage";
 import type { Detail as IssueDetail } from "./IssueEditor";
 import type { ReturnDetailData } from "./ReturnsPage";
@@ -90,18 +92,21 @@ function Fields({items}: {items: Field[]}) {
   </div>)}</dl>;
 }
 
-// Print in normal document flow, outside the scrolling modal and the Admin shell.
-export const VoucherPrint = memo(function VoucherPrint(props: Props) {
-  const doc = voucher(props);
+const labels = { import:"phiếu nhập", issue:"phiếu xuất", return:"phiếu đổi trả" };
+
+type SheetProps = { doc: Voucher; page: VoucherPage; index: number; count: number };
+
+function VoucherSheet({doc, page, index, count}: SheetProps) {
   const date = dateOnly(doc.date).replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, "Ngày $1 tháng $2 năm $3");
   const creator = doc.employeeName?.trim() || doc.employeeCode?.trim();
   const taxes = doc.taxes ?? [];
   const tax = taxes.reduce((sum, group) => sum + group.tax, 0n);
-  return <>
-    <button type="button" className="secondary-button" disabled={props.disabled} onClick={() => window.print()}>
-      <Printer size={15}/>In
-    </button>
-    {createPortal(<article className="voucher-print" data-kind={props.kind} aria-label={"Bản in " + doc.code}>
+  return <section className="voucher-sheet" data-first={index === 0 || undefined}>
+    {count !== 1 && <div className="voucher-folio">
+      {index > 0 && <b>{doc.title}{doc.cancelled && " · ĐÃ HỦY"}</b>}
+      <span>{doc.code} · Trang {index + 1}/{count}</span>
+    </div>}
+    {index === 0 && <>
       <header>
         <b>NHÀ SÁCH LẠC VIỆT</b>
         <div>82 Hùng Vương, Thành phố Huế</div>
@@ -113,39 +118,131 @@ export const VoucherPrint = memo(function VoucherPrint(props: Props) {
         <Fields items={doc.left}/>
         <Fields items={[...doc.right, ["Mã nhân viên", doc.employeeCode]]}/>
       </div>
-      <table>
-        <thead><tr>{doc.columns.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{doc.rows.map((row, i) => <tr key={i}>
-          {row.map((value, j) => <td key={j}>{value}</td>)}
-        </tr>)}</tbody>
-      </table>
-      <footer>
-        <div className="voucher-totals">
-          <div>
-            <b>Tổng số lượng {doc.quantity.toLocaleString("vi-VN")}</b>
-            {taxes.map(group => <div key={String(group.rate)}>
-              Tiền hàng {Number(group.rate)/100}% <span>{money(group.net)}</span>
-              Thuế {Number(group.rate)/100}% <span>{money(group.tax)}</span>
-            </div>)}
-          </div>
-          <dl>
-            {taxes.length > 0 && <>
-              <div><dt>Trị giá hàng chưa thuế</dt><dd>{money(doc.total - tax)}</dd></div>
-              <div><dt>Tiền thuế</dt><dd>{money(tax)}</dd></div>
-            </>}
-            <div><dt>{doc.totalLabel} (đ)</dt><dd>{money(doc.total)}</dd></div>
-          </dl>
-        </div>
-        <p>Tổng tiền bằng chữ <em>{dongInWords(doc.total)}.</em></p>
-        <div className="voucher-date">{date}</div>
-        <div className="voucher-signatures">
-          {signers.map((role, i) => <div key={role}>
-            <b>{role}</b>
-            <div>(Ký, ghi rõ họ tên)</div>
-            {i === 0 && creator && <strong>{creator}</strong>}
+    </>}
+    <table>
+      <thead><tr>{doc.columns.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{doc.rows.slice(page.start, page.end).map((row, i) => <tr key={page.start + i}>
+        {row.map((value, j) => <td key={j}>{value}</td>)}
+      </tr>)}</tbody>
+    </table>
+    {page.end === doc.rows.length && <footer>
+      <div className="voucher-totals">
+        <div>
+          <b>Tổng số lượng {doc.quantity.toLocaleString("vi-VN")}</b>
+          {taxes.map(group => <div key={String(group.rate)}>
+            Tiền hàng {Number(group.rate)/100}% <span>{money(group.net)}</span>
+            Thuế {Number(group.rate)/100}% <span>{money(group.tax)}</span>
           </div>)}
         </div>
-      </footer>
+        <dl>
+          {taxes.length > 0 && <>
+            <div><dt>Trị giá hàng chưa thuế</dt><dd>{money(doc.total - tax)}</dd></div>
+            <div><dt>Tiền thuế</dt><dd>{money(tax)}</dd></div>
+          </>}
+          <div><dt>{doc.totalLabel} (đ)</dt><dd>{money(doc.total)}</dd></div>
+        </dl>
+      </div>
+      <p>Tổng tiền bằng chữ <em>{dongInWords(doc.total)}.</em></p>
+      <div className="voucher-date">{date}</div>
+      <div className="voucher-signatures">
+        {signers.map((role, i) => <div key={role}>
+          <b>{role}</b>
+          <div>(Ký, ghi rõ họ tên)</div>
+          {i === 0 && creator && <strong>{creator}</strong>}
+        </div>)}
+      </div>
+    </footer>}
+  </section>;
+}
+
+type PreviewProps = { doc: Voucher; kind: Props["kind"]; pages: VoucherPage[]; close: () => void };
+
+function VoucherPreview({doc, kind, pages, close}: PreviewProps) {
+  const [index, setIndex] = useState(0);
+  const [zoom, setZoom] = useState("width");
+  const [scale, setScale] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
+  const paper = useRef<HTMLElement>(null);
+  const title = "Xem trước " + labels[kind];
+
+  // Scale only the preview, never the table used to calculate page breaks.
+  useLayoutEffect(() => {
+    const box = viewport.current!;
+    const sheet = paper.current!;
+    const resize = () => {
+      if (!box.clientWidth) return;
+      const padding = 2 * parseFloat(getComputedStyle(box).paddingLeft);
+      const width = (box.clientWidth - padding) / sheet.offsetWidth;
+      const height = (box.clientHeight - padding) / sheet.offsetHeight;
+      setScale(zoom === "width" ? Math.min(width, 1) : zoom === "page" ? Math.min(width, height) : Number(zoom));
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [zoom]);
+  useLayoutEffect(() => { viewport.current?.scrollTo(0, 0); }, [index, zoom]);
+
+  return <ModalDialog label={title} className="invoice-preview-dialog voucher-preview" onDismiss={close}>
+    <header className="invoice-preview-header">
+      <div><h2>{title}</h2><p>{doc.code} · A4 dọc · {doc.rows.length} dòng</p></div>
+      <button type="button" className="icon-button" aria-label="Đóng xem trước" onClick={close}><X size={18}/></button>
+    </header>
+    <div className="voucher-tools">
+      <nav aria-label="Chuyển trang bản in">
+        <button type="button" className="icon-button" aria-label="Trang trước" disabled={!index}
+          onClick={() => setIndex(index - 1)}><ChevronLeft size={18}/></button>
+        <select aria-label="Trang xem trước" value={index} onChange={e => setIndex(Number(e.target.value))}>
+          {pages.map((_, i) => <option key={i} value={i}>Trang {i + 1}/{pages.length}</option>)}
+        </select>
+        <button type="button" className="icon-button" aria-label="Trang sau" disabled={index === pages.length - 1}
+          onClick={() => setIndex(index + 1)}><ChevronRight size={18}/></button>
+      </nav>
+      <select aria-label="Thu phóng" value={zoom} onChange={e => setZoom(e.target.value)}>
+        <option value="width">Vừa chiều ngang</option>
+        <option value="page">Vừa trang</option>
+        <option value="1">100%</option>
+        <option value="1.25">125%</option>
+        <option value="1.5">150%</option>
+      </select>
+    </div>
+    <div className="voucher-viewport" ref={viewport} tabIndex={0}>
+      <div className="voucher-frame" style={{width:210 * scale + "mm", height:297 * scale + "mm"}}>
+        <article className="voucher-print" ref={paper} data-kind={kind} style={{transform:"scale(" + scale + ")"}}
+          aria-label={doc.code + " · Trang " + (index + 1) + "/" + pages.length}>
+          <VoucherSheet doc={doc} page={pages[index]} index={index} count={pages.length}/>
+        </article>
+      </div>
+    </div>
+    <footer className="invoice-preview-actions">
+      <button type="button" className="secondary-button" onClick={close}>Quay lại</button>
+      <button type="button" className="primary-button" onClick={() => window.print()}>
+        <Printer size={15}/>In {labels[kind]}
+      </button>
+    </footer>
+  </ModalDialog>;
+}
+
+// Keep the entire print job outside the scrolling dialog, even when the user
+// is previewing just one page. Ctrl+P on the detail view still prints all rows.
+export const VoucherPrint = memo(function VoucherPrint(props: Props) {
+  const doc = useMemo(() => voucher(props), [props]);
+  const print = useRef<HTMLElement>(null);
+  const [pages, setPages] = useState<VoucherPage[] | null>(null);
+  const measuring = pages?.length === 0;
+  useLayoutEffect(() => {
+    if (measuring) setPages(measureVoucherPages(print.current!));
+  }, [measuring]);
+  const sheets = pages?.length ? pages : [{start:0, end:doc.rows.length}];
+  return <>
+    <button type="button" className="secondary-button" disabled={props.disabled} onClick={() => setPages([])}>
+      <Printer size={15}/>Xem trước {labels[props.kind]}
+    </button>
+    {createPortal(<article ref={print} className="voucher-print" data-kind={props.kind}
+      data-measuring={measuring || undefined} aria-label={"Bản in " + doc.code}>
+      {sheets.map((page, index) => <VoucherSheet key={page.start} doc={doc} page={page}
+        index={index} count={measuring ? 0 : sheets.length}/>)}
     </article>, document.body)}
+    {pages && pages.length > 0 && <VoucherPreview doc={doc} kind={props.kind} pages={pages} close={() => setPages(null)}/>}
   </>;
 });
