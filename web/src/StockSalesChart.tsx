@@ -1,16 +1,15 @@
 import { useMemo, useState, type PointerEvent } from "react";
-import { ChartNoAxesCombined, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChartNoAxesCombined } from "lucide-react";
 import { ChartAxes, chartScale, colors } from "./ReportChart";
 import { periodLabel, periodNames } from "./reportPeriods";
-import { usePersistentState } from "./usePersistentState";
 
 export type StockSales = {
   code: string; name: string; unit: string; sold: number; risk: boolean;
   hours: [number, number][]; // [hours since local midnight on the first day, net units]
 };
-const intervals = { hour: periodNames.hour, day: periodNames.day, week: "Tuần",
+export const stockSalesIntervals = { hour: periodNames.hour, day: periodNames.day, week: "Tuần",
   month: periodNames.month, quarter: periodNames.quarter };
-type Interval = keyof typeof intervals;
+type Interval = keyof typeof stockSalesIntervals;
 const hourMs = 3600000;
 const count = new Intl.NumberFormat("vi-VN");
 const compact = new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 });
@@ -90,7 +89,7 @@ function SalesPlot({ start, end, products, interval }: {
   }
   const valueText = products.map((p, i) => p.name + " " + count.format(series[i][active]) + " " + p.unit).join(", ");
   return <div className="stock-sales-body">
-    <ChartAxes x={intervals[interval]} y="Số lượng bán ròng">
+    <ChartAxes x={stockSalesIntervals[interval]} y="Số lượng bán ròng">
       <div className="chart-plot" data-interval={interval} role="slider" tabIndex={0} aria-label="Mốc thời gian bán hàng"
         aria-valuemin={1} aria-valuemax={size} aria-valuenow={active + 1}
         aria-valuetext={selected.label + " · " + valueText}
@@ -122,12 +121,7 @@ function SalesPlot({ start, end, products, interval }: {
       </div>
     </ChartAxes>
     <div className="stock-sales-legend">
-      <div className="stock-sales-time">
-        <button type="button" aria-label="Mốc trước" onClick={() => move(active - 1)} disabled={!active}><ChevronLeft size={16}/></button>
-        <b>{selected.label}</b>
-        <button type="button" aria-label="Mốc sau" onClick={() => move(active + 1)} disabled={active === size - 1}><ChevronRight size={16}/></button>
-      </div>
-      <div className="stock-sales-row"><span>Sản phẩm</span><span>Mốc chọn</span><span>Cả kỳ</span></div>
+      <div className="stock-sales-row"><span>Sản phẩm</span><span>{selected.label}</span><span>Cả kỳ</span></div>
       {products.map((item,i) => <div key={item.code} className="stock-sales-row">
         <span><i style={{background:colors[i]}}/>{item.name}<small>{item.code} · {item.unit}</small></span>
         <b>{count.format(series[i][active])}</b><strong>{count.format(item.sold)}</strong>
@@ -136,28 +130,14 @@ function SalesPlot({ start, end, products, interval }: {
   </div>;
 }
 
-export function StockSalesChart({ start, end, series, scope, onScope }: {
+export function StockSalesChart({ start, end, series, scope, interval }: {
   start: string; end: string; series: StockSales[] | null;
-  scope: "risk" | "store"; onScope: (scope: "risk" | "store") => void;
+  scope: "risk" | "store"; interval: Interval;
 }) {
-  const [interval, setGrouping] = usePersistentState<Interval>("bookhub.pageState.overview.stockInterval", "day");
   const products = useMemo(() => series?.filter(item => scope === "store" || item.risk).slice(0, 5), [series, scope]);
   return <section className="stock-sales" aria-label="Biểu đồ sản phẩm bán chạy nhất">
     <h3><ChartNoAxesCombined size={17}/>{products?.length ? products.length + " sản phẩm bán chạy nhất" : "Sản phẩm bán chạy nhất"}</h3>
     <small>Bán ròng từ {periodLabel(start,"day")} đến {periodLabel(end,"day")}.</small>
-    <div className="overview-panel-head stock-sales-controls">
-      <label>Phạm vi
-        <select value={scope} onChange={e => onScope(e.target.value as "risk" | "store")}>
-          <option value="risk">Nhóm nguy cơ hết hàng</option>
-          <option value="store">Toàn nhà sách</option>
-        </select>
-      </label>
-      <label>Chia theo
-        <select value={interval} onChange={e => setGrouping(e.target.value as Interval)}>
-          {Object.entries(intervals).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </label>
-    </div>
     {!products ? <p role="alert">Không tải được biểu đồ bán hàng. Hãy thử làm mới.</p> :
       !products.length ? <p role="status">Không có sản phẩm bán ròng dương trong phạm vi và kỳ đã chọn.</p> :
       <SalesPlot key={start + end + interval} products={products} start={start} end={end} interval={interval}/>}

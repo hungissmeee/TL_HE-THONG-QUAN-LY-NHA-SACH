@@ -4,7 +4,7 @@ import { useOverview } from "./useOverview";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 import { periodLabel } from "./reportPeriods";
-import { StockSalesChart, type StockSales } from "./StockSalesChart";
+import { StockSalesChart, stockSalesIntervals, type StockSales } from "./StockSalesChart";
 
 type Item = {
   code: string; name: string; unit: string; on_hand: number; held: number; available: number;
@@ -109,6 +109,8 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
     {...stockPlanDefaults, age:90});
   const {history, coverage, reserve, age} = settings;
   const [scope, setScope] = useState<"risk" | "store">("risk");
+  const [interval, setGrouping] = usePersistentState<keyof typeof stockSalesIntervals>(
+    "bookhub.pageState.overview.stockInterval", "day");
   const [page, setPage] = useState(0);
   const {data, loading, error} = useOverview<Alerts>(
     canSeeSales ? `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}` : null, refresh);
@@ -149,7 +151,8 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
           {[1, 3, 5, 10, 15, 20, 30, 50, 100].map(n => <option key={n}>{n}</option>)}
         </select>
       </label> :
-      <div className="plan-controls">
+      <div className={category === "risk" ? "plan-controls risk-controls" : "plan-controls"}
+        role="group" aria-label="Bộ lọc cảnh báo">
         {options.filter(([key]) => category === "aging" ? key === "age" : key !== "age").map(([key, label, values])=><label key={key}>{label}
           <select value={settings[key]} onChange={e=>{
             select(category);
@@ -159,6 +162,19 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
             {values.map(n=><option key={n} value={n}>{n}{key==="reserve"?"":" ngày"}</option>)}
           </select>
         </label>)}
+        {category === "risk" && <>
+          <label>Chia theo
+            <select value={interval} onChange={e => setGrouping(e.target.value as typeof interval)}>
+              {Object.entries(stockSalesIntervals).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label>Phạm vi biểu đồ
+            <select value={scope} onChange={e => setScope(e.target.value as "risk" | "store")}>
+              <option value="risk">Nhóm nguy cơ hết hàng</option>
+              <option value="store">Toàn nhà sách</option>
+            </select>
+          </label>
+        </>}
       </div>}
     </div>
     {stock.error && <p role="alert">{stock.error}</p>}
@@ -166,7 +182,7 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
     {showStock ? <StockList stock={stock} openProduct={openProduct}/> : error ? null : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
       <div className={category==="risk" ? "risk-overview" : undefined}>
         {category==="risk" ? <StockSalesChart start={data.start} end={data.end} series={data.sales_series}
-          scope={scope} onScope={setScope}/> :
+          scope={scope} interval={interval}/> :
           <p aria-live="polite">Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</p>}
         <div className="plan-results">
           {category==="risk" && <>

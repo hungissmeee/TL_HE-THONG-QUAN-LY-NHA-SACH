@@ -6016,19 +6016,22 @@ async function openStockChart(page: import("@playwright/test").Page) {
   const panel = page.getByRole("region", {name:"Cảnh báo và gợi ý nhập hàng"});
   const chart = panel.getByRole("region", {name:"Biểu đồ sản phẩm bán chạy nhất"});
   const plot = chart.getByRole("slider");
-  const interval = chart.getByLabel("Chia theo");
+  const filters = panel.getByRole("group", {name:"Bộ lọc cảnh báo"});
+  const interval = filters.getByLabel("Chia theo");
   const values = chart.locator(".stock-sales-row b");
   const totals = chart.locator(".stock-sales-row strong");
   await expect(chart.locator("polyline")).toHaveCount(5);
-  return {panel,chart,plot,interval,values,totals,requests};
+  return {panel,chart,plot,filters,interval,values,totals,requests};
 }
 
 test("dashboard keeps every alert and the selected page when switching the chart scope", async ({page}) => {
-  const {panel,chart,totals,values,requests} = await openStockChart(page);
+  const {panel,chart,filters,totals,values,requests} = await openStockChart(page);
   const initialRequests = requests.length;
   await expect(totals).toHaveText(["55","43","34","26","20"]);
   await expect(values).toHaveText(["11","6","7","3","5"]);
-  const scope = chart.getByLabel("Phạm vi");
+  await expect(filters.getByRole("combobox")).toHaveCount(5);
+  await expect(chart.locator("button, select, input")).toHaveCount(0);
+  const scope = filters.getByLabel("Phạm vi biểu đồ");
   await expect(scope).toHaveValue("risk");
   await expect(panel.getByRole("button", {name:/6 sản phẩm có nguy cơ/})).toBeVisible();
   await panel.getByRole("button", {name:"Trang cảnh báo sau"}).click();
@@ -6045,8 +6048,11 @@ test("dashboard keeps every alert and the selected page when switching the chart
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     const left = (await chart.boundingBox())!;
     const right = (await panel.locator(".plan-results").boundingBox())!;
-    if (width >= 1024) expect(left.x + left.width).toBeLessThan(right.x);
-    else expect(left.y + left.height).toBeLessThan(right.y);
+    if (width >= 1024) {
+      expect(left.x + left.width).toBeLessThan(right.x);
+      const rows = await filters.getByRole("combobox").evaluateAll(fields => fields.map(el => el.getBoundingClientRect().top));
+      expect(new Set(rows).size).toBe(1);
+    } else expect(left.y + left.height).toBeLessThan(right.y);
   }
   expect(requests).toHaveLength(initialRequests);
 });
@@ -6054,7 +6060,8 @@ test("dashboard keeps every alert and the selected page when switching the chart
 test("dashboard groups net units by hour and calendar periods across the year boundary", async ({page}) => {
   const {panel,chart,plot,interval,values,totals,requests} = await openStockChart(page);
   const initialRequests = requests.length;
-  await plot.press("Home");
+  await plot.hover({position:{x:2,y:20}});
+  await expect(chart.locator(".stock-sales-legend")).toContainText("30/12/2026");
   await expect(values.first()).toHaveText("8");
   await interval.selectOption("hour");
   await expect(plot).toHaveAttribute("aria-valuemax","168");
@@ -6066,7 +6073,7 @@ test("dashboard groups net units by hour and calendar periods across the year bo
   await interval.selectOption("week");
   await expect(chart).toContainText("04/01 – 05/01/2027");
   await expect(values.first()).toHaveText("18");
-  await chart.getByRole("button",{name:"Mốc trước"}).click();
+  await plot.press("ArrowLeft");
   await expect(chart).toContainText("30/12 – 03/01/2027");
   await expect(values.first()).toHaveText("37");
   for (const unit of ["month", "quarter"]) {
@@ -6095,6 +6102,7 @@ test("dashboard groups net units by hour and calendar periods across the year bo
   await expect(values.first()).toHaveText("43");
   await panel.getByRole("button", {name:/tồn lâu/}).click();
   await expect(chart).toHaveCount(0);
+  await expect(interval).toHaveCount(0);
 });
 
 test("dashboard can show store sales when there are no at-risk products", async ({page}) => {
@@ -6106,7 +6114,7 @@ test("dashboard can show store sales when there are no at-risk products", async 
   await page.goto("/");
   const chart = page.getByRole("region",{name:"Biểu đồ sản phẩm bán chạy nhất"});
   await expect(chart.getByRole("status")).toContainText("Không có sản phẩm");
-  await chart.getByLabel("Phạm vi").selectOption("store");
+  await page.getByLabel("Phạm vi biểu đồ").selectOption("store");
   await expect(chart.locator(".stock-sales-row strong")).toHaveText("12");
   await expect(page.locator(".plan-results")).toContainText("Không có sản phẩm thuộc nhóm này");
 });
@@ -6136,7 +6144,7 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   const panel=page.getByRole("region",{name:"Cảnh báo và gợi ý nhập hàng"});
   await expect(panel.getByLabel("Dự trữ")).toHaveValue("14");
   const chart = panel.getByRole("region", {name:"Biểu đồ sản phẩm bán chạy nhất"});
-  await chart.getByLabel("Chia theo").selectOption("month");
+  await panel.getByLabel("Chia theo").selectOption("month");
   await expect(chart.getByRole("slider")).toHaveAttribute("aria-valuemax","1");
   await expect(chart.locator("rect")).toHaveCount(3);
   await expect(chart.locator(".stock-sales-row b")).toHaveText(["12","7","7"]);
