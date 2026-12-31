@@ -2397,6 +2397,9 @@ test("invoice creation still works on one device when the draft limit is reached
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
   await expect(detail).toBeHidden();
+  // Do not let the browser repeat column labels on a long thermal roll.
+  await expect(thermalReceipt.locator(".receipt-items thead")).toHaveCSS("display","table-row-group");
+  await expect(page.locator("html")).toHaveCSS("min-width","0px");
   await expect(preview.getByText("Tổng cộng:")).toBeVisible();
   await expect(preview.getByRole("button",{name:"In hóa đơn"})).toBeHidden();
   await expect(thermalReceipt.getByText("NHÀ SÁCH LẠC VIỆT")).toBeVisible();
