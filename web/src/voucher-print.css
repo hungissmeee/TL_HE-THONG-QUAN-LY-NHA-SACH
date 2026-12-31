@@ -1,4 +1,118 @@
-.voucher-print { display:none; }
+.voucher-print {
+  color:#000; background:white; font:10pt/1.35 Arial, sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.voucher-print header { text-align:center; break-after:avoid; }
+.voucher-print header > :is(b, div:first-of-type) { display:block; text-align:left; }
+.voucher-print h1 { margin:3mm 0 0; font:bold 18pt/1.2 "Times New Roman", serif; }
+.voucher-print header strong { display:block; margin-top:1mm; font-size:12pt; }
+.voucher-info {
+  display:grid; grid-template-columns: 57fr 43fr; gap:6mm;
+  margin:4mm 0; break-inside:avoid; break-after:avoid;
+}
+.voucher-print dl { margin:0; }
+.voucher-print dl > div { display:flex; gap:2mm; padding:.6mm 0; }
+.voucher-print dt { flex:none; }
+.voucher-print dd { margin:0; }
+.voucher-info dt { width:28mm; }
+.voucher-info dl:last-child > div:first-child dd { font-weight:bold; }
+.voucher-print table {
+  width:100%; border-collapse:collapse; table-layout:fixed;
+  font-size:9pt; text-align:center;
+}
+.voucher-print thead { display:table-header-group; }
+.voucher-print tr { break-inside:avoid; }
+.voucher-print :is(td,th) { border:.6pt solid #333; padding:1.4mm 1mm; vertical-align:middle; }
+.voucher-print th { padding-block:2mm; }
+.voucher-print th:first-child { width:6%; }
+.voucher-print th:nth-child(2) { width:14%; }
+.voucher-print td:nth-child(3) { text-align:left; }
+.voucher-print[data-kind=import] th:nth-child(2) { width:11%; }
+.voucher-print[data-kind=import] th:nth-child(4) { width:10%; }
+.voucher-print[data-kind=import] th:nth-child(5) { width:7%; }
+.voucher-print[data-kind=import] th:nth-child(6) { width:8%; }
+.voucher-print[data-kind=import] th:nth-child(7) { width:7%; }
+.voucher-print[data-kind=import] th:nth-child(8) { width:12%; }
+.voucher-print[data-kind=import] th:nth-child(9) { width:6%; }
+.voucher-print[data-kind=import] th:nth-child(10) { width:13%; }
+.voucher-print[data-kind=issue] th:nth-child(3),
+.voucher-print[data-kind=return] th:nth-child(3) { width:32%; }
+.voucher-print[data-kind=return] th:nth-child(4) { width:10%; }
+.voucher-print[data-kind=issue] th:nth-child(4) { width:8%; }
+.voucher-print[data-kind=issue] th:nth-child(5) { width:10%; }
+.voucher-print[data-kind=import] td:is(:nth-child(6), :nth-child(8), :last-child),
+.voucher-print[data-kind=issue] td:nth-child(n+5) { text-align:right; }
+.voucher-print footer { break-inside:avoid; }
+.voucher-totals {
+  display:grid; grid-template-columns: 55fr 45fr; border:.6pt solid #333;
+  margin-top:-.6pt; font-size:9pt;
+}
+.voucher-totals > * { min-width:0; padding:1.5mm 2mm; }
+.voucher-totals > div > div {
+  display:grid; grid-template-columns:auto 1fr auto 1fr; gap:1.5mm; margin-top:1mm;
+}
+.voucher-totals span { text-align:right; }
+.voucher-totals span:first-child { margin-right:3mm; }
+.voucher-totals dl { border-left:.6pt solid #333; }
+.voucher-totals dl > div { justify-content:space-between; }
+.voucher-totals dl > div:last-child { font-weight:bold; }
+.voucher-print footer p { margin:2mm; font-weight:bold; }
+.voucher-print em { margin-left:3mm; }
+.voucher-date { text-align:right; margin:5mm 3mm 3mm; }
+.voucher-signatures {
+  display:grid; grid-template-columns:1.25fr 1fr 1fr 1fr 1.2fr; gap:2mm;
+  text-align:center; font-size:9pt; min-height:34mm; break-inside:avoid;
+}
+.voucher-signatures strong { display:block; margin-top:19mm; text-transform:uppercase; }
+
+.voucher-sheet { position:relative; }
+.voucher-folio {
+  display:flex; justify-content:space-between; height:7mm; font-size:9pt;
+  font-variant-numeric:tabular-nums;
+}
+.voucher-sheet[data-first] .voucher-folio { position:absolute; right:0; top:0; }
+
+@media screen {
+  body > .voucher-print { display:none; }
+  body > .voucher-print[data-measuring] {
+    display:block; position:fixed; top:0; left:0; visibility:hidden; overflow:hidden;
+    width:189mm; height:273mm;
+  }
+  .invoice-preview-dialog.voucher-preview {
+    width:min(210mm + 72px, 100vw - 24px); height:calc(100dvh - 24px);
+    max-width:none; max-height:none; padding:0; margin:auto; color:var(--text);
+  }
+  .voucher-preview::backdrop { background:rgba(20, 15, 15, .48); }
+  .voucher-tools, .voucher-tools nav { display:flex; align-items:center; gap:6px; }
+  .voucher-tools {
+    justify-content:space-between; padding:6px 14px; border-bottom:1px solid var(--border);
+  }
+  .voucher-tools select {
+    font:inherit; font-size:13px; border:1px solid var(--control-border); border-radius:5px;
+    background:white; color:var(--text); padding:6px; min-height:34px; min-width:0;
+  }
+  .voucher-tools button:disabled { opacity:.35; cursor:default; }
+  .voucher-viewport {
+    flex:1; min-height:0; padding:10px; overflow:auto; overscroll-behavior:contain;
+    background:#eeeaea; scrollbar-gutter:stable;
+  }
+  .voucher-frame {
+    margin-inline:auto; overflow:clip; box-shadow:0 2px 8px #30141424;
+  }
+  .voucher-frame .voucher-print {
+    width:210mm; height:297mm; padding:12mm 10.5mm; transform-origin:top left;
+  }
+  @media (max-width:560px) {
+    .invoice-preview-dialog.voucher-preview { width:calc(100vw - 12px); height:calc(100dvh - 12px); }
+    .voucher-tools, .voucher-tools nav { gap:2px; }
+    .voucher-tools { padding:4px; }
+    .voucher-tools select { font-size:12px; padding:4px; }
+    .voucher-tools nav { flex-shrink:0; }
+    .voucher-tools select[aria-label="Thu phóng"] { text-overflow:ellipsis; }
+    .voucher-tools button { width:30px; padding:0; }
+    .voucher-preview .primary-button { padding-inline:3px; }
+  }
+}
 
 @page stock-voucher {
   size: A4 portrait;
@@ -12,70 +126,6 @@
   }
   body:has(> .voucher-print) > :not(.voucher-print) { display:none !important; }
   body > .voucher-print, body > .voucher-print * { visibility:visible !important; }
-  .voucher-print {
-    display:block; margin-inline:.5mm; color:#000; font:10pt/1.35 Arial, sans-serif;
-    font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
-  }
-  .voucher-print header { text-align:center; break-after:avoid; }
-  .voucher-print header > :is(b, div:first-of-type) { display:block; text-align:left; }
-  .voucher-print h1 { margin:3mm 0 0; font:bold 18pt/1.2 "Times New Roman", serif; }
-  .voucher-print header strong { display:block; margin-top:1mm; font-size:12pt; }
-  .voucher-info {
-    display:grid; grid-template-columns: 57fr 43fr; gap:6mm;
-    margin:4mm 0; break-inside:avoid; break-after:avoid;
-  }
-  .voucher-print dl { margin:0; }
-  .voucher-print dl > div { display:flex; gap:2mm; padding:.6mm 0; }
-  .voucher-print dt { flex:none; }
-  .voucher-print dd { margin:0; }
-  .voucher-info dt { width:28mm; }
-  .voucher-info dl:last-child > div:first-child dd { font-weight:bold; }
-  .voucher-print table {
-    width:100%; border-collapse:collapse; table-layout:fixed;
-    font-size:9pt; text-align:center;
-  }
-  .voucher-print thead { display:table-header-group; }
-  .voucher-print tr { break-inside:avoid; }
-  .voucher-print :is(td,th) { border:.6pt solid #333; padding:1.4mm 1mm; vertical-align:middle; }
-  .voucher-print th { padding-block:2mm; }
-  .voucher-print th:first-child { width:6%; }
-  .voucher-print th:nth-child(2) { width:14%; }
-  .voucher-print td:nth-child(3) { text-align:left; }
-  .voucher-print[data-kind=import] th:nth-child(2) { width:11%; }
-  .voucher-print[data-kind=import] th:nth-child(4) { width:10%; }
-  .voucher-print[data-kind=import] th:nth-child(5) { width:7%; }
-  .voucher-print[data-kind=import] th:nth-child(6) { width:8%; }
-  .voucher-print[data-kind=import] th:nth-child(7) { width:7%; }
-  .voucher-print[data-kind=import] th:nth-child(8) { width:12%; }
-  .voucher-print[data-kind=import] th:nth-child(9) { width:6%; }
-  .voucher-print[data-kind=import] th:nth-child(10) { width:13%; }
-  .voucher-print[data-kind=issue] th:nth-child(3),
-  .voucher-print[data-kind=return] th:nth-child(3) { width:32%; }
-  .voucher-print[data-kind=return] th:nth-child(4) { width:10%; }
-  .voucher-print[data-kind=issue] th:nth-child(4) { width:8%; }
-  .voucher-print[data-kind=issue] th:nth-child(5) { width:10%; }
-  .voucher-print[data-kind=import] td:is(:nth-child(6), :nth-child(8), :last-child),
-  .voucher-print[data-kind=issue] td:nth-child(n+5) { text-align:right; }
-  .voucher-print footer { break-inside:avoid; }
-  .voucher-totals {
-    display:grid; grid-template-columns: 55fr 45fr; border:.6pt solid #333;
-    margin-top:-.6pt; font-size:9pt;
-  }
-  .voucher-totals > * { min-width:0; padding:1.5mm 2mm; }
-  .voucher-totals > div > div {
-    display:grid; grid-template-columns:auto 1fr auto 1fr; gap:1.5mm; margin-top:1mm;
-  }
-  .voucher-totals span { text-align:right; }
-  .voucher-totals span:first-child { margin-right:3mm; }
-  .voucher-totals dl { border-left:.6pt solid #333; }
-  .voucher-totals dl > div { justify-content:space-between; }
-  .voucher-totals dl > div:last-child { font-weight:bold; }
-  .voucher-print footer p { margin:2mm; font-weight:bold; }
-  .voucher-print em { margin-left:3mm; }
-  .voucher-date { text-align:right; margin:5mm 3mm 3mm; }
-  .voucher-signatures {
-    display:grid; grid-template-columns:1.25fr 1fr 1fr 1fr 1.2fr; gap:2mm;
-    text-align:center; font-size:9pt; min-height:34mm; break-inside:avoid;
-  }
-  .voucher-signatures strong { display:block; margin-top:19mm; text-transform:uppercase; }
+  body > .voucher-print { margin-inline:.5mm; }
+  .voucher-sheet + .voucher-sheet { break-before:page; }
 }

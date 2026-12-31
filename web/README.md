@@ -49,7 +49,9 @@ Nếu mất kết nối, mở **Hóa đơn** và chọn giao dịch VNPAY đang 
 
 ### In phiếu nhập, xuất và đổi trả
 
-Mở chi tiết phiếu và chọn **In**. Chọn giấy A4 dọc, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt. Phiếu dài lặp lại tiêu đề bảng ở mỗi trang. Tổng tiền bằng chữ và năm ô ký nằm ở cuối phiếu.
+Mở chi tiết phiếu và chọn **Xem trước phiếu nhập**, **Xem trước phiếu xuất** hoặc **Xem trước phiếu đổi trả**. Dùng mũi tên hoặc danh sách trang để kiểm tra từng tờ. Chọn **Vừa trang** để xem toàn bộ tờ A4 hoặc phóng to để đọc chi tiết. Bấm **Quay lại** hoặc nhấn Esc để về chi tiết phiếu.
+
+Ứng dụng chia trang theo chiều cao thực tế của các dòng hàng. Phiếu nhiều trang ghi mã phiếu, số trang và tiêu đề bảng trên từng tờ. Tổng tiền và năm ô ký nằm ở cuối phiếu. Nút **In** gửi toàn bộ phiếu đến hộp thoại in, kể cả khi đang xem trang cuối hoặc phóng to. Để giữ bố cục, chọn giấy A4 dọc, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt.
 
 Ô **Người lập chứng từ** in tên nhân viên trên phiếu gốc. Nếu thiếu họ tên, bản in dùng mã nhân viên. Phiếu nhập do Admin lập khi chưa có mã nhân viên hiển thị **Admin**. Bốn ô còn lại dành cho thủ kho, người giao, người nhận và thủ trưởng đơn vị.
 
