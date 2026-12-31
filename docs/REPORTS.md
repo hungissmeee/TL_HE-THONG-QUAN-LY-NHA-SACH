@@ -4,6 +4,8 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 ## Cảnh báo trên Tổng quan
 
+Thanh cảnh báo cạnh tiêu đề **Tổng quan** hiển thị số đơn hàng và số sản phẩm theo quyền của tài khoản. Bấm vào trạng thái đơn để mở **Đơn hàng online** đã lọc. Bấm vào một cảnh báo sản phẩm để đến trang đầu của nhóm tương ứng trong **Cảnh báo và gợi ý nhập hàng**. Một sản phẩm có thể thuộc nhiều nhóm nên các số đếm có thể trùng nhau.
+
 Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 
 - **Nguy cơ hết hàng** xếp theo thời gian bán còn lại, bằng lượng khả dụng chia cho số bán ròng bình quân ngày. Chỉ cảnh báo khi bán ròng dương và hàng không đủ số ngày dự trữ. Cột **Còn đủ bán** chỉ hiển thị thời gian ước tính. Từ 1 đến 3 ngày, ô chuyển sang vàng. Dưới 1 ngày, ô chuyển sang đỏ. Hết hàng hiển thị **0 ngày**. Số lượng nhập tính theo [Đề xuất nhập hàng](#đề-xuất-nhập-hàng). Kiểm tra đơn nhập đang về trước khi đặt.

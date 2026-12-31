@@ -3559,7 +3559,7 @@ test("warehouse users cannot select manager work queues", async ({ page }) => {
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0 } }));
   await page.goto("/");
-  await expect(page.getByRole("button", {name: /Đơn chờ xác nhận/})).toContainText("0");
+  await expect(page.getByRole("button", {name: /đơn hàng chờ xác nhận/})).toContainText("0");
   await expect(page.getByRole("region", {name: "Đơn cần xử lý"})).toHaveCount(0);
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toBeVisible();
@@ -3632,10 +3632,16 @@ test("overview separates sellable stock and opens the selected order or product 
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0, alerts: [{kind:"refund", count:2, order_code:"DH001"}] } }));
   await page.goto("/");
-  const pending = page.getByRole("button", { name: /Đơn chờ xác nhận/ });
+  const pending = page.getByRole("button", { name: /đơn hàng chờ xác nhận/ });
   await expect(pending).toContainText("7");
-  await expect(page.locator('.overview-heading + .overview-revenue + .overview-formula + .stock-plan + .overview-stages + [aria-label="Đơn cần xử lý"] + .overview-charts')).toBeVisible();
-  await expect(pending).toContainText("2 đơn còn chờ thanh toán");
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button")).toHaveCount(7);
+  await expect(bar.getByRole("button", {name:"3 đơn hàng cần chuẩn bị"})).toBeVisible();
+  await expect(bar.getByRole("button", {name:"12 đơn hàng đang giao"})).toBeVisible();
+  await expect(pending).toHaveAccessibleDescription("2 đơn còn chờ thanh toán");
+  await expect(page.getByRole("region",{name:"Đơn cần xử lý"})).toContainText("Còn 2 đơn chờ thanh toán VNPAY.");
+  await expect(page.locator(".overview-heading")).toContainText("7 đơn hàng chờ xác nhận");
+  await expect(page.locator(".overview-stages")).toHaveCount(0);
   count = 8;
   await page.getByRole("button", {name:"Làm mới"}).click();
   await expect(pending).toContainText("8");
@@ -3669,8 +3675,10 @@ test("a stock error does not block order counts or masquerade as zero stock", as
     route.fulfill({ status: 503, json: { detail: "Không thể tổng hợp tồn kho." } }));
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Không thể tổng hợp tồn kho.");
-  await expect(page.getByRole("button", { name: /Đơn chờ xác nhận/ })).toContainText("0");
-  await expect(page.getByRole("button", { name: /Sắp hết/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /đơn hàng chờ xác nhận/ })).toContainText("0");
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button", { name: /sắp hết hàng/ })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /nguy cơ hết hàng/ })).toBeVisible();
 });
 
 test("overview separates new orders from unfinished deliveries until receipt is confirmed", async ({ page }) => {
@@ -5860,6 +5868,9 @@ test("dashboard separates report access from warehouse and order access", async 
   await page.goto("/");
   await expect(page.getByText("Không có sản phẩm sắp hết.")).toBeVisible();
   await expect(page.getByText("Doanh thu hôm nay")).toHaveCount(0);
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await expect(bar.getByRole("button")).toHaveCount(5);
+  await expect(bar).not.toContainText("tồn lâu");
   expect(paths).not.toContain("stock-alerts");
   expect(paths).not.toContain("sales");
   expect(paths).not.toContain("best-sellers");
@@ -5870,6 +5881,9 @@ test("dashboard separates report access from warehouse and order access", async 
   await expect(page.getByText("Doanh thu hôm nay")).toBeVisible();
   await expect(page.getByRole("heading",{name:"Sản phẩm bán chạy",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Tổng quan"})).toHaveCount(1);
+  await expect(bar.getByRole("button")).toHaveCount(2);
+  await expect(bar).toContainText("tồn lâu");
+  await expect(bar).not.toContainText("đơn hàng");
   expect(paths).not.toContain("orders");
   expect(paths).not.toContain("stock");
 });
@@ -5884,7 +5898,7 @@ test("dashboard keeps other panels usable on sales failure and falls back to ind
   await expect(page.getByRole("alert")).toContainText("Không thể tải doanh thu.");
   await expect(page.locator(".overview-revenue")).toHaveCount(0);
   await expect(page.locator(".overview-best")).toContainText("Chưa có nhóm bán được hàng.");
-  await expect(page.getByRole("button",{name:/Đơn chờ xác nhận/})).toBeVisible();
+  await expect(page.getByRole("button",{name:/đơn hàng chờ xác nhận/})).toBeVisible();
   fail = false;
   await page.getByRole("button",{name:"Làm mới"}).click();
   await expect(page.locator(".overview-revenue")).toBeVisible();
@@ -6042,13 +6056,25 @@ test("dashboard keeps every alert and the selected page when switching the chart
   await expect(panel.locator(".plan-list")).toContainText("Bút dạ quang");
   await scope.selectOption("risk");
   await expect(chart).not.toContainText("Sổ tay bìa da");
-  await panel.getByRole("button", {name:"Trang cảnh báo trước"}).click();
-  for (const width of [320,390,768,1024,1280,1440]) {
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await bar.getByRole("button", {name:"6 sản phẩm có nguy cơ hết hàng"}).click();
+  await expect(panel).toBeFocused();
+  await expect(panel.locator(".plan-list")).not.toContainText("Bút dạ quang");
+  await expect(panel.locator(".overview-pages")).toContainText("1–5 / 6");
+  for (const width of [320,390,768,1024,1280,1440,1920,2400]) {
     await page.setViewportSize({width,height:800});
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("button")].every(
+      button => button.scrollWidth <= button.clientWidth + 1))).toBe(true);
     const left = (await chart.boundingBox())!;
     const right = (await panel.locator(".plan-results").boundingBox())!;
     if (width >= 1024) {
+      const title = (await page.getByRole("heading",{name:"Tổng quan",exact:true}).boundingBox())!;
+      const alerts = (await bar.boundingBox())!;
+      const refresh = (await page.getByRole("button",{name:"Làm mới",exact:true}).boundingBox())!;
+      expect(alerts.x).toBeGreaterThanOrEqual(title.x + title.width);
+      expect(alerts.x + alerts.width).toBeLessThanOrEqual(refresh.x);
+      expect(Math.abs(alerts.y + alerts.height/2 - refresh.y - refresh.height/2)).toBeLessThan(1);
       expect(left.x + left.width).toBeLessThan(right.x);
       const rows = await filters.getByRole("combobox").evaluateAll(fields => fields.map(el => el.getBoundingClientRect().top));
       expect(new Set(rows).size).toBe(1);
@@ -6158,10 +6184,18 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   expect(Object.fromEntries(queries[0])).toEqual({history:"7",coverage:"14",reserve:"10",age:"90"});
   await panel.getByLabel("Dự trữ").selectOption("7");
   await expect(panel).toContainText("Nhập thêm 14 cuốn");
-  await panel.getByRole("button",{name:/1 sản phẩm tồn lâu/}).click();
+  const bar = page.getByRole("region", {name:"Cảnh báo quan trọng"});
+  await bar.getByRole("button",{name:"1 sản phẩm tồn lâu"}).click();
+  await expect(panel).toBeFocused();
+  await expect(panel.getByRole("button",{name:"1 sản phẩm tồn lâu"})).toHaveAttribute("aria-pressed","true");
   await expect(panel.locator("select")).toHaveCount(1);
   await expect(panel.getByLabel("Tồn từ")).toBeVisible();
   await expect(panel).toContainText("102 ngày");
+  await panel.getByLabel("Tồn từ").selectOption("180");
+  await expect(bar).toContainText("0 sản phẩm tồn lâu");
+  await expect(panel.getByRole("button",{name:"0 sản phẩm tồn lâu"})).toHaveAttribute("aria-pressed","true");
+  await panel.getByLabel("Tồn từ").selectOption("90");
+  await expect(bar).toContainText("1 sản phẩm tồn lâu");
   await expect(panel).toContainText("Từ 01/09/2026");
   await expect(panel).toContainText("Tạm ngừng nhập");
   await expect(panel.getByRole("button",{name:/chưa rõ tuổi tồn/i})).toHaveCount(0);

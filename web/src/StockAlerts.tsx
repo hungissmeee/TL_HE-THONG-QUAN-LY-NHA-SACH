@@ -12,8 +12,10 @@ type Item = {
   days_old: number | null;
 };
 type Alerts = { start: string; end: string; items: Item[]; sales_series: StockSales[] | null };
-const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu" };
-type Category = keyof typeof categories;
+const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu", low: "sắp hết hàng", out: "hết hàng" };
+type AlertKey = keyof typeof categories;
+type StockGroup = "low" | "out";
+type Category = Exclude<AlertKey, StockGroup>;
 const options = [
   ["history", "Sức bán", [7,14,30,60,90,180,365]],
   ["coverage", "Dự trữ", [7,14,21,30,60]],
@@ -43,14 +45,33 @@ function remaining(item: Item) {
   return item.days_left < 1 ? "Dưới 1 ngày" : "Khoảng " + number.format(item.days_left) + " ngày";
 }
 
-type StockGroup = "low" | "out";
+function useStockPlan(canSeeSales: boolean, refresh: string) {
+  const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan.v2",
+    {...stockPlanDefaults, age:90});
+  const {history, coverage, reserve, age} = settings;
+  const [page, setPage] = useState(0);
+  const {data, loading, error} = useOverview<Alerts>(
+    canSeeSales ? `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}` : null, refresh);
+  const lists = useMemo(() => {
+    const items = data?.items ?? [];
+    return {
+      risk: items.filter(i=>i.reorder > 0)
+        .sort((a,b)=>(a.days_left ?? 0)-(b.days_left ?? 0) || b.sold-a.sold || a.code.localeCompare(b.code)),
+      aging: items.filter(i=>i.days_old != null && i.days_old >= age)
+        .sort((a,b)=>(b.days_old ?? 0)-(a.days_old ?? 0) || a.sold-b.sold || a.code.localeCompare(b.code)),
+    };
+  }, [data, age]);
+  return { enabled: canSeeSales, settings, setSettings, data, loading, error, lists, page, setPage };
+}
+
 type Stock = {
   low: number; out: number; threshold: number;
   items: { code: string; name: string; unit: string; available: number; on_hand: number }[];
 };
-export function useStock(enabled: boolean, refresh: string) {
+export function useStock(enabled: boolean, canSeeSales: boolean, refresh: string) {
+  const plan = useStockPlan(canSeeSales, refresh);
   const panel = useRef<HTMLElement>(null);
-  const [selection, setSelection] = useState<Category | StockGroup>();
+  const [selection, setSelection] = useState<AlertKey>();
   const [group, setGroup] = useState<StockGroup>("low");
   const [threshold, setThreshold] = usePersistentState("bookhub.pageState.overview.threshold", 5);
   const [page, setPage] = useState(0);
@@ -63,19 +84,27 @@ export function useStock(enabled: boolean, refresh: string) {
   useEffect(() => {
     if (data && !loading && page > last) setPage(last);
   }, [data, loading, page, last]);
-  function select(key: Category | StockGroup) {
+  const alerts = (Object.keys(categories) as AlertKey[]).flatMap(key => {
+    const inventory = key === "low" || key === "out";
+    if (inventory ? !enabled : !canSeeSales) return [];
+    const count = inventory ? data?.[key] : plan.data ? plan.lists[key].length : undefined;
+    return [{ key, count, label: categories[key], error: inventory ? error : plan.error }];
+  });
+  function select(key: AlertKey) {
     setSelection(key);
     if (key === "low" || key === "out") {
       setGroup(key);
       setPage(0);
+    } else {
+      plan.setPage(0);
     }
   }
-  function jumpTo(key: StockGroup) {
+  function jumpTo(key: AlertKey) {
     select(key);
     panel.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView({ block: "start" });
   }
-  return { enabled, panel, selection, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last, jumpTo };
+  return { alerts, plan, panel, selection, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last, jumpTo };
 }
 
 type StockProps = { stock: ReturnType<typeof useStock>; openProduct: (code: string) => void };
@@ -101,30 +130,15 @@ function StockList({stock, openProduct}: StockProps) {
   </>;
 }
 
-export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockProps & {
-  canSeeSales: boolean; refresh: string;
-}) {
-  const { selection, select } = stock;
-  const [settings, setSettings] = usePersistentState("bookhub.pageState.overview.stockPlan.v2",
-    {...stockPlanDefaults, age:90});
-  const {history, coverage, reserve, age} = settings;
+export function StockAlerts({stock, openProduct}: StockProps) {
+  const { selection, select, plan } = stock;
+  const { settings, setSettings, data, loading, error, lists, page, setPage } = plan;
+  const { history, coverage, reserve, age } = settings;
   const [scope, setScope] = useState<"risk" | "store">("risk");
   const [interval, setGrouping] = usePersistentState<keyof typeof stockSalesIntervals>(
     "bookhub.pageState.overview.stockInterval", "day");
-  const [page, setPage] = useState(0);
-  const {data, loading, error} = useOverview<Alerts>(
-    canSeeSales ? `stock-alerts?history=${history}&coverage=${coverage}&reserve=${reserve}&age=${age}` : null, refresh);
-  const lists = useMemo(() => {
-    const items = data?.items ?? [];
-    return {
-      risk: items.filter(i=>i.reorder > 0)
-        .sort((a,b)=>(a.days_left ?? 0)-(b.days_left ?? 0) || b.sold-a.sold || a.code.localeCompare(b.code)),
-      aging: items.filter(i=>i.days_old != null && i.days_old >= age)
-        .sort((a,b)=>(b.days_old ?? 0)-(a.days_old ?? 0) || a.sold-b.sold || a.code.localeCompare(b.code)),
-    };
-  }, [data, age]);
   const defaultPlan = lists.risk.length ? "risk" : lists.aging.length ? "aging" : null;
-  const category = selection ?? defaultPlan ?? (!canSeeSales || stock.data?.low ? "low" : "risk");
+  const category = selection ?? defaultPlan ?? (!plan.enabled || stock.data?.low ? "low" : "risk");
   const showStock = category === "low" || category === "out";
   const items = showStock ? [] : lists[category];
   const last = Math.max(0, Math.ceil(items.length/pageSize)-1);
@@ -136,13 +150,9 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
     </div>
     <div className="overview-panel-head plan-toolbar">
       <div className="overview-toggle" role="group" aria-label="Loại cảnh báo">
-        {canSeeSales && (Object.keys(categories) as Category[]).map(key=><button type="button" key={key}
-          aria-pressed={category===key} onClick={()=>{select(key);setPage(0)}}>
-          <b>{number.format(lists[key].length)}</b> sản phẩm {categories[key]}
-        </button>)}
-        {stock.enabled && (["low", "out"] as const).map(key => (
+        {stock.alerts.map(({key, label, count, error}) => (
           <button type="button" key={key} aria-pressed={category === key} onClick={() => select(key)}>
-            <b>{stock.data ? number.format(stock.data[key]) : "…"}</b> sản phẩm {key === "low" ? "sắp hết hàng" : "hết hàng"}
+            <b>{count != null ? number.format(count) : error ? "—" : "…"}</b> sản phẩm {label}
           </button>
         ))}
       </div>
@@ -157,7 +167,6 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
           <select value={settings[key]} onChange={e=>{
             select(category);
             setSettings({...settings,[key]:Number(e.target.value)});
-            setPage(0);
           }}>
             {values.map(n=><option key={n} value={n}>{n}{key==="reserve"?"":" ngày"}</option>)}
           </select>

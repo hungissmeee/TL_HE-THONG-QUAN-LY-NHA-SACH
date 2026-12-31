@@ -235,7 +235,7 @@ Quản trị viên, Quản lý và Kế toán có quyền xem doanh thu và hàn
 
 Quản trị viên, Quản lý và Nhân viên kho thấy cảnh báo tồn kho và tiến độ đơn online. Bấm số lượng **sắp hết** hoặc **hết hàng** ở đầu trang để đến đúng danh sách. **Ngưỡng** mặc định là 5 và được nhớ trên trình duyệt. Hàng sắp hết còn từ 1 đến ngưỡng đã chọn. Hàng hết có số lượng khả dụng bằng 0 hoặc âm. Số lượng khả dụng đã trừ lượng giữ còn hiệu lực cho đơn Shop và giao dịch VNPAY tại quầy. Danh sách bỏ qua sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
 
-Chọn một thẻ trạng thái để xem danh sách tương ứng. Thẻ **Đơn chờ xác nhận** tính cả đơn đang chờ VNPay và ghi riêng số đơn này.
+Trên thanh cảnh báo cạnh tiêu đề **Tổng quan**, chọn số đơn hàng **chờ xác nhận**, **cần chuẩn bị** hoặc **đang giao** để xem danh sách tương ứng. Số đơn hàng chờ xác nhận bao gồm đơn đang chờ VNPAY. Rê chuột lên mục này để xem riêng số đơn còn chờ thanh toán. Người có quyền báo cáo còn thấy số sản phẩm **có nguy cơ hết hàng** và **tồn lâu** theo [bộ lọc cảnh báo](REPORTS.md#cảnh-báo-trên-tổng-quan).
 
 Quản lý và Admin có hai nhóm trong **Đơn cần xử lý**. Chọn mã đơn để mở chi tiết. Mỗi trang hiển thị tối đa 5 đơn, mới nhất trước.
 
