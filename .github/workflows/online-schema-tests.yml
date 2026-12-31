@@ -41,6 +41,8 @@ jobs:
         env:
           ACCEPT_EULA: "Y"
           MSSQL_PID: Developer
+          # Counter invoices use SQL Server local time. Membership years start at midnight in Vietnam.
+          TZ: Asia/Ho_Chi_Minh
           MSSQL_SA_PASSWORD: "BookHub_CI_SQL_2026!"
         ports:
           - 1433:1433
