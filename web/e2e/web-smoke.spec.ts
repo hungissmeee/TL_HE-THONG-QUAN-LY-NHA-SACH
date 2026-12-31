@@ -513,9 +513,18 @@ async function printVoucher(page: import("@playwright/test").Page, heading: stri
   await preview.getByLabel("Thu phóng").selectOption("1.25");
   await preview.getByRole("button",{name:/^In phiếu/}).click();
   await expect(page).toHaveTitle("Đang in");
+  // Print media emulation alone cannot detect Chrome splitting a preview
+  // sheet into several physical pages. Exercise the actual PDF renderer.
+  for (const paperSize of [{format:"A4", scale:1}, {format:"A2", scale:2}] as const) {
+    const pdf = await page.pdf({...paperSize, displayHeaderFooter:true});
+    const pages = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? [];
+    expect(pages.length, heading + " " + paperSize.format).toBe(count);
+  }
   await page.emulateMedia({media:"print"});
   await expect(preview).toBeHidden();
   await expect(paper.locator("thead")).toHaveCount(count);
+  const tableWidth = await paper.locator("table").first().evaluate(el => el.offsetWidth);
+  expect(tableWidth).toBeCloseTo(189 * 96 / 25.4, 0);
   await expect(page.locator("#root")).toBeHidden();
   await expect(paper.locator("h1")).toHaveText(heading);
   await expect(paper.locator("h1")).toBeVisible();
