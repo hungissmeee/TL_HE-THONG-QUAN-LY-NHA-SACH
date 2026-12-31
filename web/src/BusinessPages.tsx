@@ -1,3 +1,4 @@
+import { vietnamIso } from "./vietnamDates";
 import { Pagination, usePagedRows } from "./Pagination";
 import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { Description, descriptionExcerpt } from "./Description";
@@ -81,7 +82,6 @@ function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return 
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
   return <ModalBackdrop onDismiss={onClose}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></ModalBackdrop>;
 }
-function localToday():string { const now=new Date();const month=String(now.getMonth()+1).padStart(2,"0");const day=String(now.getDate()).padStart(2,"0");return now.getFullYear()+"-"+month+"-"+day; }
 function money(value:Product["giaban"]):string {
   if(value===null||value===undefined||value==="")return "—";
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
@@ -540,7 +540,7 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
         <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
         <div className="span-2"><LookupChecks label="Danh mục sách (có thể chọn nhiều)" items={lookups.book_categories||[]} selected={bookCategories} onChange={setBookCategories}/></div>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
-      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={fields?.ngaysx??(product?.ngaysx?String(product.ngaysx).slice(0,10):localToday())}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
+      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={fields?.ngaysx??(product?.ngaysx?String(product.ngaysx).slice(0,10):vietnamIso().slice(0,10))}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
       <div className="subform-section">
         <h3>Thông tin cửa hàng online</h3>
         <div className="form-grid">

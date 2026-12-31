@@ -170,7 +170,7 @@ class KhuyenMaiRepository:
                 FROM dbo.vw_ThongTinSanPham V
                 LEFT JOIN dbo.vw_TuoiTonKho T ON T.MASP=V.MASP
                 LEFT JOIN dbo.CHUONG_TRINH_KM K ON K.MAKM=V.MAKM AND K.IS_DELETED=0
-                    AND K.NGAYKT>=DATEADD(HOUR,7,SYSUTCDATETIME())
+                    AND K.NGAYKT>=DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE V.IS_DELETED=0 AND V.HIEN_THI_ONLINE=1 AND V.GIABAN>0
                 ORDER BY dbo.fn_KhoaSapXepTuNhien(V.TENSP) COLLATE Vietnamese_CI_AS,V.MASP;
             """)

@@ -53,7 +53,7 @@
         THROW 52117, N'Cần bản cài mới sau file 01, chưa có chứng từ, nhà cung cấp hoặc khuyến mãi.', 1;
 
     DECLARE @nv varchar(20)=(SELECT MANV FROM dbo.NHAN_VIEN WHERE MANV='admin');
-    DECLARE @today date=CONVERT(date,DATEADD(hour,7,@now));
+    DECLARE @today date=CONVERT(date,@now);
     DECLARE @days TABLE (n int PRIMARY KEY, Ngay date UNIQUE);
     ;WITH AvailableDays AS (
         SELECT TOP (60) p.n, DATEADD(day,-p.n,@today) Ngay FROM @P p
@@ -152,7 +152,7 @@
           FROM @H h JOIN dbo.HOA_DON hd ON hd.MAHD=h.MAHD
           LEFT JOIN dbo.PHIEU_DOI_TRA r ON r.MAHD=h.MAHD GROUP BY h.MACA) v ON v.MACA=c.MACA;
 
-    -- Mốc thời gian online dùng UTC. Mỗi khách có hai đơn ở các trạng thái khác nhau.
+    -- Mốc thời gian online dùng giờ Việt Nam. Mỗi khách có hai đơn ở các trạng thái khác nhau.
     DECLARE @O TABLE(n int PRIMARY KEY, MADH varchar(24) UNIQUE, MAKH varchar(20), K int,
         Ngay datetime2(3), TT varchar(30), ThanhToan varchar(30), PT varchar(8), Phi int);
     INSERT @O

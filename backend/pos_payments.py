@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 
 from backend import vnpay
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from core.hoa_don.repository import HoaDonRepository
 
 logger = logging.getLogger("bookstore.web.pos_payments")
@@ -38,12 +38,12 @@ def payment_state(db, reference: str, *, cancel=False) -> dict:
 
 
 def display(payment: dict, client_ip: str | None = None) -> dict:
-    data = {**payment, "created_at": as_utc(payment["created_at"]),
-            "expires_at": as_utc(payment["expires_at"]), "mode": mode()}
+    data = {**payment, "created_at": as_vietnam_time(payment["created_at"]),
+            "expires_at": as_vietnam_time(payment["expires_at"]), "mode": mode()}
     if client_ip and data["status"] == "CHO_THANH_TOAN" and data["mode"] != "manual":
         data["payment_url"] = vnpay.build_payment_url(
             data["reference"], data["amount"], data["reference"], client_ip,
-            now=data["created_at"], hold_until_utc=data["expires_at"],
+            now=data["created_at"], hold_until=data["expires_at"],
         )
     return data
 

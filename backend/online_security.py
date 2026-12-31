@@ -88,15 +88,15 @@ class StoreSessionStore:
             try:
                 cursor.execute("""
                     DELETE TOP (250) FROM dbo.BOOKHUB_STOREFRONT_SESSION
-                    WHERE EXPIRES_AT < DATEADD(day, -1, SYSUTCDATETIME());
+                    WHERE EXPIRES_AT < DATEADD(day, -1, DATEADD(HOUR, 7, SYSUTCDATETIME()));
                 """)
                 cursor.execute("""
                     INSERT INTO dbo.BOOKHUB_STOREFRONT_SESSION (
                         SESSION_HASH, MAKH, CSRF_TOKEN, CREATED_AT,
                         LAST_SEEN_AT, EXPIRES_AT
                     )
-                    VALUES (?, ?, ?, SYSUTCDATETIME(), SYSUTCDATETIME(),
-                            DATEADD(second, ?, SYSUTCDATETIME()));
+                    VALUES (?, ?, ?, DATEADD(HOUR, 7, SYSUTCDATETIME()), DATEADD(HOUR, 7, SYSUTCDATETIME()),
+                            DATEADD(second, ?, DATEADD(HOUR, 7, SYSUTCDATETIME())));
                 """, hash_session_key(session_id), customer_code, csrf_token, self.absolute_seconds)
                 connection.commit()
             except Exception:
@@ -119,13 +119,13 @@ class StoreSessionStore:
             try:
                 cursor.execute("""
                     UPDATE dbo.BOOKHUB_STOREFRONT_SESSION
-                    SET LAST_SEEN_AT = SYSUTCDATETIME()
+                    SET LAST_SEEN_AT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     OUTPUT INSERTED.MAKH, INSERTED.CSRF_TOKEN,
                            INSERTED.CREATED_AT, INSERTED.LAST_SEEN_AT,
                            INSERTED.EXPIRES_AT
                     WHERE SESSION_HASH = ?
-                      AND EXPIRES_AT > SYSUTCDATETIME()
-                      AND LAST_SEEN_AT >= DATEADD(second, -?, SYSUTCDATETIME());
+                      AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME())
+                      AND LAST_SEEN_AT >= DATEADD(second, -?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
                 """, hash_session_key(session_id), self.idle_seconds)
                 row = cursor.fetchone()
                 connection.commit()

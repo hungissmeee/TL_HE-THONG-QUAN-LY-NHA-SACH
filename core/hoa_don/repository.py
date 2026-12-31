@@ -33,7 +33,7 @@ class HoaDonRepository:
                 """, str(username or "").strip())
             else:
                 cursor.execute("""
-                    DECLARE @Now DATETIME2(7) = SYSDATETIME();
+                    DECLARE @Now DATETIME2(7) = DATEADD(HOUR, 7, SYSUTCDATETIME());
                     DECLARE @EmployeeCode VARCHAR(20) = ?;
                     SELECT TOP (1)
                         NV.MANV, NV.TENNV, NV.VAITRO,
@@ -95,7 +95,7 @@ class HoaDonRepository:
                 SELECT MAKM, TENKM, TYLEGIAM, DON_TOI_THIEU
                 FROM dbo.CHUONG_TRINH_KM
                 WHERE PHAM_VI IN ('pos','both')
-                  AND DATEADD(HOUR,7,SYSUTCDATETIME()) BETWEEN NGAYBD AND NGAYKT
+                  AND DATEADD(HOUR, 7, SYSUTCDATETIME()) BETWEEN NGAYBD AND NGAYKT
                   AND IS_DELETED = 0
                 ORDER BY TENKM;
             """)

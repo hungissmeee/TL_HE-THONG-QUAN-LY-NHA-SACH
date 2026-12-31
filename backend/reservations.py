@@ -28,7 +28,7 @@ def payment_deadline(cursor, order_code: str) -> datetime | None:
         LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
             ON GH.MADH = CT.MADH AND GH.MASP = CT.MASP
            AND GH.TRANGTHAI = 'DANG_GIU'
-        WHERE CT.MADH = ? AND D.HAN_GIU > SYSUTCDATETIME()
+        WHERE CT.MADH = ? AND D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME())
         GROUP BY D.HAN_GIU;
     """, order_code)
     row = cursor.fetchone()
@@ -38,10 +38,10 @@ def payment_deadline(cursor, order_code: str) -> datetime | None:
 def expire_holds(cursor, order_code: str | None = None) -> None:
     """Mark stale lines while holding the stock lock, optionally for one callback."""
     sql = """
-        UPDATE G SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
+        UPDATE G SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         FROM dbo.GIU_HANG_DON_HANG G
         JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
-        WHERE G.TRANGTHAI = 'DANG_GIU' AND D.HAN_GIU <= SYSUTCDATETIME()
+        WHERE G.TRANGTHAI = 'DANG_GIU' AND D.HAN_GIU <= DATEADD(HOUR, 7, SYSUTCDATETIME())
     """
     if order_code is None:
         cursor.execute(sql)
@@ -53,9 +53,9 @@ def expire_order(cursor, order_code: str, previous_status: str) -> None:
     """Close an unpaid locked order together with its holds and payment."""
     cursor.execute("""
         UPDATE G
-        SET TRANGTHAI = CASE WHEN D.HAN_GIU <= SYSUTCDATETIME() THEN 'HET_HAN'
+        SET TRANGTHAI = CASE WHEN D.HAN_GIU <= DATEADD(HOUR, 7, SYSUTCDATETIME()) THEN 'HET_HAN'
                              ELSE 'DA_GIAI_PHONG' END,
-            NGAYCAPNHAT = SYSUTCDATETIME()
+            NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         FROM dbo.GIU_HANG_DON_HANG G
         JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
         WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU';
@@ -63,7 +63,7 @@ def expire_order(cursor, order_code: str, previous_status: str) -> None:
     cursor.execute("""
         UPDATE dbo.vw_GiaoDichShop
         SET TRANGTHAI = 'HET_HAN',
-            NGAYCAPNHAT = SYSUTCDATETIME()
+            NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         WHERE MADH = ?
           AND PHUONG_THUC IN ('VNPAY', 'COD')
           AND TRANGTHAI = 'CHO_THANH_TOAN';
@@ -72,7 +72,7 @@ def expire_order(cursor, order_code: str, previous_status: str) -> None:
         UPDATE dbo.DON_HANG_ONLINE
         SET TRANGTHAI = 'DA_HUY',
             TRANGTHAI_THANH_TOAN = 'HET_HAN',
-            NGAYCAPNHAT = SYSUTCDATETIME()
+            NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
         WHERE MADH = ?
           AND TRANGTHAI = ?
           AND TRANGTHAI_THANH_TOAN IN ('CHO_THANH_TOAN', 'COD_CHO_THU');

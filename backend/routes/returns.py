@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import as_vietnam_time, vietnam_fields
 from backend.routes.common import require_page, service_error
 from core.doi_tra.repository import ReturnRepository
 from core.doi_tra.service import ReturnService
@@ -93,7 +94,7 @@ def _selected_items(items: list[ReturnItemWrite]) -> list[dict]:
 def _return_row(row) -> dict:
     return {
         "mapdt": str(row[0]),
-        "ngay": row[1],
+        "ngay": as_vietnam_time(row[1]),
         "mahd": str(row[2] or ""),
         "tennv": str(row[3] or ""),
         "reason": str(row[4] or ""),
@@ -134,7 +135,7 @@ def eligible_invoices(
     try:
         rows = _service(context).list_eligible_invoices()
         return {
-            "items": [{"mahd": code, "ngaylap": invoice_date} for code, invoice_date in rows],
+            "items": [{"mahd": code, "ngaylap": as_vietnam_time(invoice_date)} for code, invoice_date in rows],
         }
     except Exception as exc:
         logger.exception("Không thể tải hóa đơn đủ điều kiện đổi trả của %s", username)
@@ -149,7 +150,7 @@ def invoice_return_items(
     _require_manager(context)
     try:
         data = _service(context).get_invoice_items(invoice_code)
-        return data
+        return vietnam_fields(data, "invoice_date")
     except Exception as exc:
         logger.exception("Không thể tải dòng hàng của hóa đơn %s để đổi trả", invoice_code)
         raise service_error(exc) from exc
@@ -252,7 +253,7 @@ def get_return_detail(
     try:
         data = _service(context).get_return_detail(return_code)
         return {
-            "header": data["header"],
+            "header": vietnam_fields(data["header"], "ngay", "ngay_hd"),
             "items": data["items"],
             "permissions": {"can_delete": _identity(context)[2]},
         }

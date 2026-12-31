@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_fields
 from backend.routes.common import require_page, service_error
 from core.phieu_nhap.repository import PhieuNhapRepository
 from core.phieu_nhap.service import PhieuNhapService
@@ -64,9 +65,10 @@ def _require_cancel(context: AuthenticatedContext) -> None:
         raise HTTPException(status_code=403, detail="Chỉ Quản lý/Admin được hủy phiếu nhập.")
 
 def _json_row(row) -> dict:
-    return {"mapn": row[0], "ngaynhap": row[1], "manv": row[2], "tennv": row[3],
-            "mancc": row[4], "tenncc": row[5], "loai": row[6], "shdncc": row[7],
-            "total": row[8], "status": int(row[9] or 0)}
+    record = {"mapn": row[0], "ngaynhap": row[1], "manv": row[2], "tennv": row[3],
+              "mancc": row[4], "tenncc": row[5], "loai": row[6], "shdncc": row[7],
+              "total": row[8], "status": int(row[9] or 0)}
+    return vietnam_fields(record, "ngaynhap")
 
 def _detail_permissions(context: AuthenticatedContext, header: dict) -> dict:
     active = int(header.get("status") or 0) == 1
@@ -109,7 +111,7 @@ def get_import_detail(import_code: str, context: AuthenticatedContext = Depends(
     try:
         username, _, is_admin = _identity(context)
         data = _service(context).get_import_detail(import_code, username, is_admin)
-        header = data["header"]
+        header = vietnam_fields(data["header"], "ngaynhap")
         items = []
         for item in data["items"]:
             row = dict(item)

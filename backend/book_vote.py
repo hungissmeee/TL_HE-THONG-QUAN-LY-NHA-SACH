@@ -7,7 +7,7 @@ from contextlib import closing
 from backend.product_groups import VOTE_GROUPS
 from backend.ghn_orders import transaction
 from backend.online_database import connect_online_database
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from backend.product_urls import build_product_url
 
 logger = logging.getLogger("bookstore.book_vote")
@@ -37,8 +37,8 @@ def game_history(db, before=None, *, manager=False):
         cursor.execute("EXEC dbo.sp_LichSuBinhChonSach ?, ?", before, manager)
         rows = cursor.fetchall()
     return {"more": len(rows) > 10, "items": [
-        {"id": game_id, "title": title, "started": as_utc(started),
-         "finished": as_utc(finished), "round_count": rounds, "closure": _CLOSURES.get(closure)}
+        {"id": game_id, "title": title, "started": as_vietnam_time(started),
+         "finished": as_vietnam_time(finished), "round_count": rounds, "closure": _CLOSURES.get(closure)}
         for game_id, title, started, finished, rounds, closure in rows[:10]
     ]}
 
@@ -79,8 +79,8 @@ def read_game(db, customer=None, *, game_id=None, manager=False):
                 "votes": count, "chosen": bool(chosen),
             })
     return {
-        "id": game_id, "title": title, "current": current, "deadline": as_utc(deadline),
-        "finished": as_utc(finished), "now": as_utc(now), "closure": _CLOSURES.get(closure),
-        "round_starts": [as_utc(starts[number]) for number in rounds],
+        "id": game_id, "title": title, "current": current, "deadline": as_vietnam_time(deadline),
+        "finished": as_vietnam_time(finished), "now": as_vietnam_time(now), "closure": _CLOSURES.get(closure),
+        "round_starts": [as_vietnam_time(starts[number]) for number in rounds],
         "rounds": [list(matches.values()) for matches in rounds.values()],
     }

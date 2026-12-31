@@ -2952,7 +2952,7 @@ test("Flash Sale carousel counts down to the nearest end and removes expired off
   await page.clock.pauseAt(new Date("2026-06-01T03:00:00Z"));
   const items=Array.from({length:5},(_,i)=>({...product,product_code:"FS"+i,name:"Sách "+i,
     offer_scope:"flash",makm:"SALE"+i,flash_rate:20,price:120000,original_price:150000,
-    flash_end:i===0?"2026-06-01T10:00:02":"2026-06-01T11:00:03"}));
+    flash_end:i===0?"2026-06-01T10:00:02+07:00":"2026-06-01T11:00:03"}));
   await page.route("**/api/v1/storefront/flash-sale",route=>route.fulfill({json:{items}}));
   await page.goto("/");
   const rail=page.getByRole("region",{name:"Flash Sale hôm nay"});

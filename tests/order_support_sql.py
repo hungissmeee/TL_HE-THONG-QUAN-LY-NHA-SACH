@@ -41,7 +41,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     # A newer shipment missing its code cannot inherit delivery evidence.
     db.cursor().execute("""
         INSERT dbo.VAN_DON (MADH, DON_VI_VAN_CHUYEN, TRANGTHAI, NGAY_GIAO_THANH_CONG)
-        VALUES (?, N'CI missing tracking', 'GIAO_THANH_CONG', SYSUTCDATETIME());
+        VALUES (?, N'CI missing tracking', 'GIAO_THANH_CONG', DATEADD(HOUR, 7, SYSUTCDATETIME()));
     """, code)
     try:
         case.assertEqual(create("missing", channel="TRUC_TIEP").status_code, 409)
@@ -183,7 +183,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         case.assertEqual(create("disabled").status_code, 409)
     # Exactly seven days are measured from delivery, irrespective of the completion event.
     db.cursor().execute("""
-        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute, -10075, SYSUTCDATETIME())
+        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute, -10075, DATEADD(HOUR, 7, SYSUTCDATETIME()))
         WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
     """, code)
     # Old installations could already have separate requests for the same order.
@@ -199,7 +199,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     second, self_sent, third = [legacy(key) for key in ("new", "self", "last")]
     _queue(case, manager, "returns", code)
     db.cursor().execute("""
-        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute,-10081,SYSUTCDATETIME())
+        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute,-10081,DATEADD(HOUR, 7, SYSUTCDATETIME()))
         WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
     """, code)
     path = base + f"/returns/{second}/review"
@@ -421,7 +421,7 @@ def _check_paid_returns(case, shop, manager, warehouse, customer_code):
     items = [dict(product_code="CI-GHN", quantity=2), dict(product_code="CI-PEN", quantity=1)]
     def shop_totals(procedure, columns):
         sql = f"""
-            DECLARE @day DATE=DATEADD(hour,7,SYSUTCDATETIME());
+            DECLARE @day DATE=DATEADD(HOUR, 7, SYSUTCDATETIME());
             EXEC dbo.{procedure} @day, @day;
         """
         rows = db.cursor().execute(sql).fetchall()
@@ -439,11 +439,11 @@ def _check_paid_returns(case, shop, manager, warehouse, customer_code):
             INSERT dbo.CHI_TIET_DON_HANG_ONLINE (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
             VALUES (@code,'CI-GHN',N'Sách',150000,0,2,10000),(@code,'CI-PEN',N'Bút',12000,0,1,12000);
             INSERT dbo.GIU_HANG_DON_HANG (MADH,MASP,GIAVON_XUAT,TRANGTHAI,NGAYCAPNHAT)
-            VALUES (@code,'CI-GHN',90000,'DA_XUAT',SYSUTCDATETIME()),(@code,'CI-PEN',5000,'DA_XUAT',SYSUTCDATETIME());
+            VALUES (@code,'CI-GHN',90000,'DA_XUAT',DATEADD(HOUR, 7, SYSUTCDATETIME())),(@code,'CI-PEN',5000,'DA_XUAT',DATEADD(HOUR, 7, SYSUTCDATETIME()));
             INSERT dbo.GIAO_DICH_THANH_TOAN (MADH,PHUONG_THUC,SOTIEN,TRANGTHAI,NGAYCAPNHAT)
-            VALUES (@code,@method,305000,'THANH_CONG',SYSUTCDATETIME());
+            VALUES (@code,@method,305000,'THANH_CONG',DATEADD(HOUR, 7, SYSUTCDATETIME()));
             INSERT dbo.VAN_DON (MADH,DON_VI_VAN_CHUYEN,MA_VAN_DON,TRANGTHAI,NGAY_GIAO_THANH_CONG)
-            VALUES (@code,N'Vận chuyển',@code,'GIAO_THANH_CONG',DATEADD(day,-2,SYSUTCDATETIME()));
+            VALUES (@code,N'Vận chuyển',@code,'GIAO_THANH_CONG',DATEADD(day,-2,DATEADD(HOUR, 7, SYSUTCDATETIME())));
         """, code, method, customer_code)
         base = orders + "/" + code + "/returns"
         request = dict(items=items, channel="TRUC_TIEP", reason="Trả toàn bộ")

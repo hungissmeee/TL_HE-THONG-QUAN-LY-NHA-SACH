@@ -20,7 +20,7 @@ if (-not $sqlcmd) {
 }
 
 New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
-$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$timestamp = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(7)).ToString("yyyyMMdd-HHmmss")
 $backupPath = Join-Path $BackupDirectory "$Database-$timestamp.bak"
 $sqlPath = $backupPath.Replace("'", "''")
 $sqlDatabase = $Database.Replace("]", "]]")
@@ -41,9 +41,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "Backup/RESTORE VERIFYONLY that bai. Khong xoa cac ban backup cu."
 }
 
-$cutoff = (Get-Date).AddDays(-$RetentionDays)
+$cutoff = [DateTime]::UtcNow.AddDays(-$RetentionDays)
 Get-ChildItem -LiteralPath $BackupDirectory -Filter "$Database-*.bak" -File |
-    Where-Object { $_.LastWriteTime -lt $cutoff } |
+    Where-Object { $_.LastWriteTimeUtc -lt $cutoff } |
     Remove-Item -Force
 
 Write-Host "Backup da duoc xac minh: $backupPath"

@@ -43,7 +43,7 @@ class OrderDeliveryRulesTests(unittest.TestCase):
         ctx = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         cursor = ctx.db.get_connection.return_value.cursor.return_value
         cursor.fetchall.return_value = [
-            ("DH01", datetime(2026, 12, 31, 17, 15), "Nguyen", "0912345678", 10000, "CHO_XAC_NHAN",
+            ("DH01", datetime(2027, 1, 1, 0, 15), "Nguyen", "0912345678", 10000, "CHO_XAC_NHAN",
              "COD_CHO_THU", "COD", 1, 1, None, None, None, None, None)
         ]
         cursor.fetchone.return_value = (1,)
@@ -54,8 +54,8 @@ class OrderDeliveryRulesTests(unittest.TestCase):
             response = client.get("/api/v1/online-orders?start_date=2027-01-01&end_date=2027-01-01")
         self.assertEqual(response.status_code, 200)
         created = response.json()["items"][0]["created_at"]
-        self.assertEqual(created.replace("+00:00", "Z"), "2026-12-31T17:15:00Z")
-        lower, upper = datetime(2026, 12, 31, 17), datetime(2027, 1, 1, 17)
+        self.assertEqual(created, "2027-01-01T00:15:00+07:00")
+        lower, upper = datetime(2027, 1, 1), datetime(2027, 1, 2)
         self.assertEqual(cursor.execute.call_count, 2)
         for call in cursor.execute.call_args_list:
             self.assertEqual(call.args[7:11], (lower, lower, upper, upper))
@@ -112,7 +112,7 @@ class OrderDeliveryRulesTests(unittest.TestCase):
             self.assertEqual(result["counts"], {"CHO_XAC_NHAN": 8, "DA_GIAO": 1})
             self.assertEqual(result["unpaid"], 2)
             created = result["work"]["items"][0].pop("created_at")
-            self.assertEqual(created.replace("+00:00", "Z"), "2026-12-01T10:30:00Z")
+            self.assertEqual(created, "2026-12-01T10:30:00+07:00")
             self.assertEqual(result["work"], {
                 "group": "confirm", "confirm": 6, "ongoing": 1,
                 "items": [{"order_code": "DH01", "status": "CHO_XAC_NHAN"}],

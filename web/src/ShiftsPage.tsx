@@ -37,9 +37,6 @@ const periods = datePresets.map(({value,label}) => ({
   label,
 }));
 
-function localDate(value: Date): string {
-  return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
-}
 function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
   const parsed = String(value).slice(0, 10).split("-");
@@ -87,7 +84,8 @@ function ShiftStatus({ value }: { value: string }) {
 
 function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
   const [next, setNext] = useState<number | null>(null);
-  const [workDate, setWorkDate] = useState(localDate(new Date()));
+  const today = useVietnamToday();
+  const [workDate, setWorkDate] = useState(today);
   const [startTime, setStartTime] = useState("07:00");
   const [endTime, setEndTime] = useState("12:00");
   const [openingCash, setOpeningCash] = useState("0");
@@ -129,7 +127,7 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
   return <Modal title="Tạo ca làm việc" onClose={onClose}>
     <form className="business-form" onSubmit={submit}>
       <label>Ngày làm *
-        <input type="date" min={localDate(new Date())} value={workDate} onChange={event => setWorkDate(event.target.value)}/>
+        <input type="date" min={today} value={workDate} onChange={event => setWorkDate(event.target.value)}/>
       </label>
       <div className="inline-notice" aria-live="polite">
         {next ? "Dự kiến ca " + next : "Tự động đánh số khi lưu"} · Mỗi ngày bắt đầu từ ca 1.

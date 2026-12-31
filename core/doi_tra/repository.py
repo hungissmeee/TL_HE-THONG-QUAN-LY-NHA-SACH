@@ -64,7 +64,7 @@ class ReturnRepository:
         return [
             (str(row[0]), row[1])
             for row in self._fetch_all("""
-                DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
+                DECLARE @Today DATE = CONVERT(DATE, DATEADD(HOUR, 7, SYSUTCDATETIME()));
 
                 SELECT MAHD, NGAYLAP
                 FROM dbo.HOA_DON
@@ -78,7 +78,7 @@ class ReturnRepository:
     def get_invoice_items(self, invoice_code):
         """Lấy dòng hàng gốc, số lượng đã xử lý và số lượng đã hoàn tiền."""
         header = self._fetch_one("""
-            DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
+            DECLARE @Today DATE = CONVERT(DATE, DATEADD(HOUR, 7, SYSUTCDATETIME()));
 
             SELECT HD.NGAYLAP, COALESCE(KM.TYLEGIAM, 0)
             FROM dbo.HOA_DON HD

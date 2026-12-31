@@ -153,7 +153,7 @@ test("staff clock uses SQL time, rolls over at Vietnam midnight and recovers aft
   await page.route("**/api/v1/system/time", route => {
     requests++;
     if (requests === 2) return route.fulfill({ status: 503, json: {} });
-    return route.fulfill({ json: { server_time: requests === 1 ? "2026-12-31T16:59:59Z" : "2027-01-01T06:07:08+00:00" } });
+    return route.fulfill({ json: { server_time: requests === 1 ? "2026-12-31T23:59:59+07:00" : "2027-01-01T06:07:08+00:00" } });
   });
   await page.goto("/");
   const strip = page.locator(".admin-strip");
@@ -2905,6 +2905,7 @@ test("a promotion can be scheduled to the second with the 24-hour picker", async
 });
 
 test("shift creation accepts a custom overnight schedule", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-31T17:01:00Z"));
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
   await page.route("**/api/v1/shifts/manager**", async route => {
@@ -2942,6 +2943,8 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Tạo ca làm việc" });
   await expect(dialog.getByRole("combobox")).toHaveCount(0);
   await expect(dialog).toContainText("Dự kiến ca 5");
+  await expect(dialog.getByLabel("Ngày làm *")).toHaveValue("2027-01-01");
+  await expect(dialog.getByLabel("Ngày làm *")).toHaveAttribute("min", "2027-01-01");
   await dialog.getByLabel("Ngày làm *").fill("2099-01-02");
   await expect(dialog).toContainText("Dự kiến ca 1");
   await dialog.getByLabel("Ngày làm *").fill("2099-01-03");

@@ -1,5 +1,6 @@
 """Keep raw URLs, headers, transport traces and database errors out of operational logs."""
 from copy import copy
+from datetime import datetime, time
 import logging
 from logging.handlers import TimedRotatingFileHandler
 import os
@@ -8,8 +9,14 @@ from traceback import extract_tb
 
 from uvicorn.logging import DefaultFormatter
 
+from backend.online_time import VIETNAM_TIMEZONE
+
 
 class SafeFormatter(DefaultFormatter):
+    def formatTime(self, record, datefmt=None):
+        stamp = datetime.fromtimestamp(record.created, VIETNAM_TIMEZONE)
+        return stamp.strftime(datefmt) if datefmt else stamp.isoformat(timespec="milliseconds")
+
     def format(self, record):
         if record.exc_info:
             record = copy(record)
@@ -35,8 +42,10 @@ def configure_file_log():
     if any(getattr(handler, "baseFilename", None) == str(path) for handler in logger.handlers):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    handler = TimedRotatingFileHandler(str(path), when="midnight", backupCount=14,
-                                       encoding="utf-8", delay=True)
+    # 17:00 UTC is midnight in Vietnam, regardless of the host's daylight saving rules.
+    handler = TimedRotatingFileHandler(
+        str(path), when="midnight", utc=True, atTime=time(17), backupCount=14, encoding="utf-8", delay=True,
+    )
     handler.setFormatter(SafeFormatter("%(asctime)s %(levelname)s %(name)s %(message)s", use_colors=False))
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)

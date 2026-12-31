@@ -72,7 +72,7 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
         server_time = object()
         self.repository.one_result = (server_time,)
         self.assertIs(self.repository.get_server_time(), server_time)
-        self.assertIn("SELECT SYSDATETIME()", self.repository.calls[-1][0])
+        self.assertIn("SELECT DATEADD(HOUR, 7, SYSUTCDATETIME())", self.repository.calls[-1][0])
         self.assertEqual(self.repository.calls[-1][1], ())
     def test_employee_shift_list_passes_accountant_flag(self):
         self.repository.list_employee_shifts(" NV01 ", True)

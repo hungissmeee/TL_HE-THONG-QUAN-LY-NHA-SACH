@@ -57,7 +57,7 @@ def expire_unpaid_vnpay_orders(
                         WHERE GH.MADH = CT.MADH
                           AND GH.MASP = CT.MASP
                           AND GH.TRANGTHAI = 'DANG_GIU'
-                          AND D.HAN_GIU > SYSUTCDATETIME()
+                          AND D.HAN_GIU > DATEADD(HOUR, 7, SYSUTCDATETIME())
                     )
               )
             ORDER BY D.NGAYDAT, D.MADH;
@@ -129,7 +129,7 @@ def complete_delivered_online_orders(
                   WHERE V.MADH = D.MADH
                     AND V.TRANGTHAI = 'GIAO_THANH_CONG'
                     AND V.NGAY_GIAO_THANH_CONG IS NOT NULL
-                    AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, SYSUTCDATETIME())
+                    AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, DATEADD(HOUR, 7, SYSUTCDATETIME()))
               )
             ORDER BY D.NGAYCAPNHAT, D.MADH;
         """, batch_size)
@@ -140,7 +140,7 @@ def complete_delivered_online_orders(
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI = 'DA_HOAN_TAT',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
+                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                 WHERE MADH = ?
                   AND TRANGTHAI = 'DA_GIAO'
                   AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH=dbo.DON_HANG_ONLINE.MADH)
@@ -150,7 +150,7 @@ def complete_delivered_online_orders(
                       WHERE V.MADH = dbo.DON_HANG_ONLINE.MADH
                         AND V.TRANGTHAI = 'GIAO_THANH_CONG'
                         AND V.NGAY_GIAO_THANH_CONG IS NOT NULL
-                        AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, SYSUTCDATETIME())
+                        AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, DATEADD(HOUR, 7, SYSUTCDATETIME()))
                   );
             """, order_code)
             if cursor.rowcount == 1:

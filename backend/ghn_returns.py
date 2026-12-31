@@ -229,7 +229,7 @@ def advance_internal(db, code, request_id, step):
         if not row or step.status not in internal_shipping.RETURN_STEPS.get(row.TRANGTHAI_GHN, ()):
             raise HTTPException(409, "Bước này không áp dụng cho vận đơn hiện tại. Hãy tải lại đơn hàng.")
         cursor.execute("""
-            DECLARE @now DATETIMEOFFSET(7)=SYSUTCDATETIME();
+            DECLARE @now DATETIMEOFFSET(7)=SWITCHOFFSET(SYSDATETIMEOFFSET(), '+07:00');
             EXEC dbo.sp_DongBoVanDonTra ?, ?, ?, ?, @now;
         """, request_id, config.shop_id, row.MA_VAN_DON, step.status)
         if not cursor.fetchone()[0]:

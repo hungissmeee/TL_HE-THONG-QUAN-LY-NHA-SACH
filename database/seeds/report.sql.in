@@ -108,7 +108,7 @@
     FROM @N v JOIN @kh k ON k.n=(v.n+1)/2 WHERE v.n<=43;
 
     -- 7 phiếu nhập, 47 mặt hàng có tồn. 5 sách còn lại minh họa hết hàng.
-    DECLARE @local datetime=DATEADD(hour,7,@now), @date date;
+    DECLARE @local datetime=@now, @date date;
     SET @date=CAST(@local AS date);
     INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,SHDNCC,MANV,MANCC,TRANGTHAI)
     SELECT CONCAT('PN0000',25+n),DATEADD(day,-30,@local),N'Nhập hàng',CONCAT('DEMO-BC-',25+n),
@@ -210,7 +210,7 @@
     INSERT dbo.GHN_DON_HANG(MADH,SHOP_ID,KHOI_LUONG,DAI,RONG,CAO,GIA_KHAI)
     SELECT Ma,1,300,24,18,4,40000 FROM @o WHERE n<=10 OR n IN (26,27);
     INSERT dbo.GHN_VAN_DON(MAVD,MA_YEU_CAU,TRANGTHAI_GHN,CAP_NHAT_GHN,DONG_BO_LAN_CUOI)
-    SELECT v.id,CONCAT('DEMO-',v.Ma),'delivered',DATEADD(minute,1500,o.Ngay),@now
+    SELECT v.id,CONCAT('DEMO-',v.Ma),'delivered',TODATETIMEOFFSET(DATEADD(minute,1500,o.Ngay),'+07:00'),@now
     FROM @vd v JOIN @o o ON o.Ma=v.Ma WHERE o.n<=10;
     DECLARE @yc TABLE(id int,Ma varchar(24));
     INSERT dbo.YEU_CAU_TRA_HANG_ONLINE(MADH,MANV_LAP,KENH,NGAY_YEU_CAU,LY_DO,KHOA_GUI,

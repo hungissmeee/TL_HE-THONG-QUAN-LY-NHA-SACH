@@ -60,7 +60,7 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn(grant, self.sql)
         body = self._procedure(self.sql, "sp_ChotCa")
         self.assertIn(body.replace("'", "''").strip(), update)
-        self.assertIn("IF SYSDATETIME() < @EndAt", body)
+        self.assertIn("IF DATEADD(HOUR, 7, SYSUTCDATETIME()) < @EndAt", body)
         self.assertIn("WHERE MACA = @MACA AND TMCUOICA IS NULL", body)
         self.assertIn("IF @@ROWCOUNT <> 1", body)
         self.assertNotRegex(update, r"(?i)\b(?:DROP|TRUNCATE|CREATE DATABASE|CREATE LOGIN|DELETE FROM|INSERT INTO)\b")
@@ -186,8 +186,8 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA", procedure)
         self.assertIn("@Now >= C.StartAt", procedure)
         self.assertIn("@Now < C.EndAt", procedure)
-        self.assertNotIn("CAST(C.NGAYLAM AS DATE) = CAST(SYSDATETIME() AS DATE)", procedure)
-        self.assertNotIn("CAST(SYSDATETIME() AS TIME)", procedure)
+        self.assertNotIn("CAST(C.NGAYLAM AS DATE) = CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE)", procedure)
+        self.assertNotIn("CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS TIME)", procedure)
         self.assertIn("GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan", self.sql)
 
     def test_views_triggers_and_stored_procedures_are_installed(self):

@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from backend import ghn, reservations
 from backend.ghn_orders import transaction
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from backend.order_support import ReturnLine, _Input, _check_code
 
 
@@ -123,7 +123,7 @@ def add_to_order(cursor, code, info, history, *, staff=False, manager=False):
     """, code)
     row = cursor.fetchone()
     if row:
-        at = as_utc(row.NGAY_KIEM)
+        at = as_vietnam_time(row.NGAY_KIEM)
         checked = info["inspection"] = {"at": at}
         message = "Nhà sách đã nhận đủ toàn bộ đơn."
         if staff:
@@ -137,13 +137,13 @@ def add_to_order(cursor, code, info, history, *, staff=False, manager=False):
             checked.update(by=row.NGUOI_KIEM, note=row.GHI_CHU,
                            items=[dict(product_code=x.MASP, damaged=x.SL_LOI, restocked=x.SL_TOT) for x in rows])
             message = f"Nhập lại {sum(x.SL_TOT for x in rows)}, hỏng {sum(x.SL_LOI for x in rows)}."
-        paid_at = as_utc(row.NGAYCAPNHAT) if row.TRANGTHAI == "THANH_CONG" else None
+        paid_at = as_vietnam_time(row.NGAYCAPNHAT) if row.TRANGTHAI == "THANH_CONG" else None
         cod_pending = row.GOC == "COD" and (not paid_at or paid_at > at)
         event(at, "CHO_DOI_SOAT_COD" if cod_pending else "CHO_HOAN_TIEN", message, checked.get("by"))
         if cod_pending and paid_at:
             event(paid_at, "CHO_HOAN_TIEN", "Đã đối soát COD.")
         if row.NGAY_HOAN:
-            refund = info["refund"] = dict(at=as_utc(row.NGAY_HOAN), amount=row.SO_TIEN, method=row.PHUONG_THUC)
+            refund = info["refund"] = dict(at=as_vietnam_time(row.NGAY_HOAN), amount=row.SO_TIEN, method=row.PHUONG_THUC)
             if staff and manager:
                 refund.update(by=row.NGUOI_HOAN, reference=row.CHUNG_TU)
             message = ("Đã mô phỏng hoàn tiền nội bộ." if row.PHUONG_THUC == "NOI_BO"

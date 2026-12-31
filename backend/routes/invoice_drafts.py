@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -13,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_now
 from backend.routes.invoices import (
     InvoiceCreate, MemberInput, resolve_member, PaymentMethod, _identity, _require_create, create_invoice, invoice_lookups,
 )
@@ -140,7 +140,7 @@ class Draft(SharedDraft[Start]):
                 items[edit.code] = quantity
             else:
                 del items[edit.code]
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = vietnam_now()
         self.notify()
 
 
@@ -259,7 +259,7 @@ async def select_member(handle: str, data: SelectMember, context: Staff, drafts:
         member = await run_in_threadpool(resolve_member, data.details, context) if data.details else None
         if data.details is None or member:
             draft.member = member
-            draft.updated_at = datetime.now(timezone.utc)
+            draft.updated_at = vietnam_now()
     finally:
         draft.saving = False
         drafts.touch(draft)

@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.session_store import SessionStore
-from backend.online_time import as_utc
+from backend.online_time import as_vietnam_time
 from backend.operational_logging import configure_file_log
 from backend.settings import Settings
 from backend.http_utils import secure_cookie_for_request
@@ -437,7 +437,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         if now is None:
             raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
         response.headers["Cache-Control"] = "no-store"
-        return {"server_time": as_utc(now)}
+        return {"server_time": as_vietnam_time(now)}
 
     @app.post("/api/v1/auth/change-password", tags=["authentication"])
     def change_password(payload: ChangePasswordRequest, context: AuthenticatedContext = Depends(get_authenticated_context)):

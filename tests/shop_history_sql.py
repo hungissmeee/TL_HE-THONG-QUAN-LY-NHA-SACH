@@ -8,12 +8,12 @@ from backend.routes.storefront import list_customer_orders
 
 
 def verify_shop_history(case, db):
-    # Force a collision in both identifier and UTC time with the online purchase.
+    # Force a collision in both identifier and Vietnam time with the online purchase.
     db.execute("""
         INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
             VALUES ('CM-SP2',N'Bút chì',N'Cây',20000,0,100,10000);
         INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MAKH,PHUONG_THUC)
-            SELECT MADH,DATEADD(HOUR,7,NGAYDAT),140000,1,MAKH,'CHUYEN_KHOAN'
+            SELECT MADH,NGAYDAT,140000,1,MAKH,'CHUYEN_KHOAN'
             FROM dbo.DON_HANG_ONLINE WHERE MADH='CM-A';
         INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
             VALUES ('CM-A','CM-SP',100000,1,0,10000),('CM-A','CM-SP2',20000,2,0,10000);

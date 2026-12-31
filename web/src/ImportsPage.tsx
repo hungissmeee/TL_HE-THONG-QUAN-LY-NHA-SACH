@@ -1,3 +1,4 @@
+import { parseVietnamDate, vietnamDate } from "./vietnamDates";
 import { VoucherPrint } from "./VoucherPrint";
 import { Pagination, usePagedRows } from "./Pagination";
 import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
@@ -29,7 +30,7 @@ function detailAttributes(item:Pick<DetailLine,"isbn"|"publication_year"|"publis
 
 
 function money(value:number|string|null|undefined){return Number(value||0).toLocaleString("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});}
-function dateOnly(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString("vi-VN");}
+function dateOnly(value:string){const d=parseVietnamDate(value);return Number.isNaN(d.getTime())?String(value):vietnamDate.format(d);}
 function Modal({title,children,onClose,wide=false,pos=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean;pos?:boolean}){if(pos)return <section className="pos-page-shell import-pos-page" aria-label={title}><div className="pos-page-header"><div><h2>{title}</h2><p>Chọn hàng nhập kho và kiểm tra thông tin chứng từ</p></div><button type="button" className="secondary-button" onClick={onClose}><ArrowLeft size={16}/> Quay lại</button></div><div className="pos-page-content">{children}</div></section>;return <ModalBackdrop onDismiss={onClose}><section className={"business-modal "+(wide?"business-modal-wide ":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></ModalBackdrop>;}
 function ErrorText({message}:{message:string}){return message?<div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div>:null;}
 

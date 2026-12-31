@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend import product_groups, shop_highlights
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import as_vietnam_time, vietnam_fields
 from backend.product_urls import build_product_url
 from backend.routes.common import require_page, service_error
 from core.san_pham.repository import ProductHasStockError, SanPhamRepository
@@ -168,7 +169,7 @@ def _service(context: AuthenticatedContext) -> SanPhamService:
 def _json_product(product: dict | None) -> dict | None:
     if product is None:
         return None
-    result = dict(product)
+    result = vietnam_fields(product, "web_updated_at")
     if result.get("masp") and result.get("tensp"):
         result["url"] = build_product_url(result["masp"], result["tensp"])
     for key in ("selected_author_codes", "selected_genre_codes", "selected_book_category_codes"):
@@ -184,7 +185,8 @@ def list_products(
 ):
     require_page(context, "products")
     try:
-        return {"items": _service(context).list_products(keyword), "keyword": keyword.strip()}
+        products = _service(context).list_products(keyword)
+        return {"items": [vietnam_fields(p, "web_updated_at") for p in products], "keyword": keyword.strip()}
     except Exception as exc:
         logger.exception("Không thể tải danh sách sản phẩm")
         raise service_error(exc) from exc
@@ -382,7 +384,7 @@ def list_product_images(
             "alt": row[2] or "",
             "sort_order": int(row[3]),
             "is_primary": bool(row[4]),
-            "created_at": row[5],
+            "created_at": as_vietnam_time(row[5]),
         } for row in cursor.fetchall()]
         return {"items": items, "max_images": MAX_PRODUCT_IMAGES}
     except Exception as exc:
@@ -705,7 +707,7 @@ def get_product_detail(
         product = _service(context).get_product_detail(product_code)
         if product is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
-        return {"item": product, "permissions": _service(context).get_permissions()}
+        return {"item": vietnam_fields(product, "web_updated_at"), "permissions": _service(context).get_permissions()}
     except HTTPException:
         raise
     except Exception as exc:

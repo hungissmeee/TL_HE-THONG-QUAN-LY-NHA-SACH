@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import vietnam_fields
 from backend.routes.common import require_page, service_error
 from core.hoa_don.repository import HoaDonRepository
 from core.hoa_don.service import HoaDonService
@@ -69,11 +70,12 @@ def _require_create(context: AuthenticatedContext) -> None:
 
 
 def _json_row(row) -> dict:
-    return {
+    record = {
         "mahd": row[0], "ngaylap": row[1], "manv": row[2], "tennv": row[3],
         "maca": row[4], "soca": row[5], "cash": row[6], "total": row[7],
         "status": int(row[8] or 0), "payment_method": row[9], "transaction_no": row[10],
     }
+    return vietnam_fields(record, "ngaylap")
 
 
 class MemberInput(BaseModel):
@@ -235,7 +237,7 @@ def get_invoice_detail(
         # pyodbc returns BIT as bool. Both detail and list expose 0/1 to the receipt.
         status = int(data["header"]["status"])
         return {
-            "header": {**data["header"], "status": status},
+            "header": {**vietnam_fields(data["header"], "ngaylap"), "status": status},
             "items": data["items"],
             "permissions": {"can_cancel": _can_cancel(context) and status == 1},
         }

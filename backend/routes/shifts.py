@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import as_vietnam_time, vietnam_fields
 from backend.routes.common import require_page, service_error
 from core.ca_lam_viec.repository import CaLamViecRepository
 from core.ca_lam_viec.service import CaLamViecService
@@ -125,7 +126,7 @@ def list_my_shifts(
         can_close = _can_close(username, role)
         rows = service.list_employee_shifts(username, can_close)
         return {
-            "server_time": server_time,
+            "server_time": as_vietnam_time(server_time),
             "items": [_employee_shift(row) for row in rows],
             "permissions": {
                 "can_register": True,
@@ -203,7 +204,7 @@ def manager_summary(
 ):
     _require_manager(context)
     try:
-        return _service(context).get_manager_summary()
+        return vietnam_fields(_service(context).get_manager_summary(), "server_time")
     except Exception as exc:
         logger.exception("Không thể tải tổng quan ca làm việc")
         raise service_error(exc) from exc

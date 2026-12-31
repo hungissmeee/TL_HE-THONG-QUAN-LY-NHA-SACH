@@ -24,7 +24,8 @@ if (-not $sqlcmd) {
 $BackupFile = [System.IO.Path]::GetFullPath($BackupFile)
 $RestoreDirectory = [System.IO.Path]::GetFullPath($RestoreDirectory).TrimEnd('\')
 $runId = [System.Guid]::NewGuid().ToString("N").Substring(0, 8)
-$targetDatabase = "BookHub_RestoreVerify_$(Get-Date -Format 'yyyyMMdd_HHmmss')_$($PID)_$runId"
+$timestamp = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(7)).ToString("yyyyMMdd_HHmmss")
+$targetDatabase = "BookHub_RestoreVerify_${timestamp}_$($PID)_$runId"
 $restoreDatabaseDirectory = Join-Path $RestoreDirectory $targetDatabase
 
 New-Item -ItemType Directory -Path $restoreDatabaseDirectory -Force | Out-Null

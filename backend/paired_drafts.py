@@ -5,7 +5,7 @@ import asyncio
 import secrets
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Generic, TypeVar
 
 from fastapi import HTTPException
@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext
+from backend.online_time import vietnam_now
 
 MAX_DRAFTS = 5
 IDLE_SECONDS = 30 * 60
@@ -44,10 +45,10 @@ class SharedDraft(Generic[T]):
     lookups: dict
     slot: int
     recovery_id: str = field(default_factory=_new_selection)
-    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=vietnam_now)
     connected_once: bool = False
     first_product: str | None = None
-    opened_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    opened_at: datetime = field(default_factory=vietnam_now)
     members: dict[str, str] = field(default_factory=dict)  # browser handle -> employee session
     listeners: Counter[str] = field(default_factory=Counter)
     selection: str | None = field(default_factory=_new_selection)

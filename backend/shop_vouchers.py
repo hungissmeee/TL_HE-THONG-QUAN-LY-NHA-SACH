@@ -7,6 +7,8 @@ from math import ceil
 
 from fastapi import HTTPException
 
+from backend.online_time import as_vietnam_time
+
 
 @dataclass(frozen=True)
 class Discount:
@@ -159,7 +161,7 @@ def public_vouchers(cursor, lines, customer, *, member_only=False):
             reason = error.detail
             discount = Discount(None, {})
         offers.append({
-            "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
+            "code": row[0], "name": row[15], "end_at": as_vietnam_time(row[16]), "scope": scope,
             "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
             "member_tiers": tiers, "per_account_limit": row[10], "minimum_tier": row[18] if len(row) > 18 else 0,
             "account_uses_left": max(0, row[10] - row[11]) if customer and row[10] else None,
