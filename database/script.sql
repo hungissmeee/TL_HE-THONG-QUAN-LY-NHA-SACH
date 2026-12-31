@@ -7050,13 +7050,23 @@ BEGIN
     IF @TuNgay IS NULL OR @NgayChot IS NULL OR DATEDIFF(DAY,@TuNgay,@NgayChot) NOT BETWEEN 0 AND 364
         THROW 54035, N'Kỳ bán ròng theo giờ không hợp lệ.', 1;
 
-    -- Số giờ tính từ 00:00 ngày đầu kỳ, không gộp giờ trùng nhau của các ngày khác nhau.
-    SELECT M.MASP, DATEDIFF(HOUR,@TuNgay,B.THOI_DIEM) AS GIO, SUM(B.SL) AS SL
-    FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot) B
-    JOIN OPENJSON(@MaSanPham) WITH (MASP VARCHAR(20) '$') M ON M.MASP = B.MASP
-    GROUP BY M.MASP, DATEDIFF(HOUR,@TuNgay,B.THOI_DIEM)
-    HAVING SUM(B.SL) <> 0
-    ORDER BY M.MASP, GIO;
+    -- Lấy cả hai nhóm trong một lần đọc. Mỗi mã chỉ xuất hiện một lần mỗi giờ
+    -- dù thuộc cả nhóm bán chạy toàn cửa hàng và nhóm có nguy cơ hết hàng.
+    ;WITH TheoGio AS (
+        SELECT MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM) AS GIO, SUM(SL) AS SL
+        FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot)
+        GROUP BY MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM)
+        HAVING SUM(SL) <> 0
+    ), CaKy AS (
+        SELECT *, SUM(SL) OVER (PARTITION BY MASP) AS TONG FROM TheoGio
+    ), XepHang AS (
+        SELECT *, DENSE_RANK() OVER (ORDER BY TONG DESC, MASP) AS HANG
+        FROM CaKy WHERE TONG > 0
+    )
+    SELECT S.MASP, S.TENSP, S.DVT, B.TONG, B.GIO, B.SL
+    FROM XepHang B JOIN dbo.SAN_PHAM S ON S.MASP = B.MASP
+    WHERE B.HANG <= 5 OR B.MASP IN (SELECT MASP FROM OPENJSON(@MaSanPham) WITH (MASP VARCHAR(20) '$'))
+    ORDER BY B.HANG, B.GIO;
 END;
 GO
 GRANT EXECUTE ON dbo.sp_BanRongTheoGio TO rl_QuanLy, rl_KeToan;

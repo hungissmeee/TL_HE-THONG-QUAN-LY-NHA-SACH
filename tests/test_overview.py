@@ -165,25 +165,33 @@ class SalesOverviewTests(unittest.TestCase):
                                        ("D", 8, 1), ("E", 7, 2), ("F", -2, 1)]
         ] + [("OLD", "Tồn lâu", "Cuốn", 500, 0, 500, 90, 0, date(2025, 1, 1), 0, 90, 30)]
         self.repo.stock_sales_by_hour.return_value = [
-            ("A", 0, 6), ("A", 719, -1), ("B", 12, 5), ("C", 25, 6), ("D", 24, 8), ("E", 50, 7),
+            ("OLD", "Tồn lâu", "Cuốn", 90, 1, 90),
+            ("D", "D", "Cuốn", 8, 24, 8), ("E", "E", "Cuốn", 7, 50, 7),
+            ("C", "C", "Cuốn", 6, 25, 6), ("A", "A", "Cuốn", 5, 0, 6),
+            ("A", "A", "Cuốn", 5, 719, -1), ("B", "B", "Cuốn", 5, 12, 5),
         ]
         result = self.client.get("/api/v1/overview/stock-alerts?history=30").json()
         codes = ["D", "E", "C", "A", "B"]
         self.repo.stock_sales_by_hour.assert_called_once_with(date(2026,4,2), date(2026,5,1), codes)
-        self.assertEqual([item["code"] for item in result["top_sales"]], codes)
-        self.assertEqual(result["top_sales"][3]["hours"], [[0, 6], [719, -1]])
-        self.assertEqual(result["top_sales"][3]["sold"], 5)
+        series = result["sales_series"]
+        self.assertEqual([item["code"] for item in series if item["risk"]], codes)
+        self.assertEqual([item["code"] for item in series[:5]], ["OLD", "D", "E", "C", "A"])
+        self.assertEqual(series[4]["hours"], [[0, 6], [719, -1]])
+        self.assertEqual(series[4]["sold"], 5)
+        self.assertEqual(len([item for item in result["items"] if item["reorder"]]), 7)
 
-    def test_empty_chart_skips_query_and_chart_failure_preserves_alerts(self):
+    def test_store_sales_available_without_risks_and_chart_failure_preserves_alerts(self):
         path = "/api/v1/overview/stock-alerts"
-        self.repo.stock_alerts.return_value = [("A", "Bút", "Cây", 0, 0, 0, -1, 7, None, 0, 1, 3)]
-        self.assertEqual(self.client.get(path).json()["top_sales"], [])
-        self.repo.stock_sales_by_hour.assert_not_called()
+        self.repo.stock_alerts.return_value = []
+        self.repo.stock_sales_by_hour.return_value = [("B", "Vở", "Cuốn", 3, 1, 3)]
+        series = self.client.get(path).json()["sales_series"]
+        self.assertEqual(series[0]["code"], "B")
+        self.assertFalse(series[0]["risk"])
         self.repo.stock_alerts.return_value = [("A", "Bút", "Cây", 0, 0, 0, 5, 10, None, 0, 5, 7)]
         self.repo.stock_sales_by_hour.side_effect = RuntimeError("sql")
         with self.assertLogs("bookstore.web.overview", level="ERROR"):
             result = self.client.get(path).json()
-        self.assertIsNone(result["top_sales"])
+        self.assertIsNone(result["sales_series"])
         self.assertEqual(result["items"][0]["reorder"], 10)
 
     def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):

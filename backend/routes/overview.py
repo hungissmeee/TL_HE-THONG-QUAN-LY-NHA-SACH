@@ -156,16 +156,16 @@ def _top_stock_sales(repo, items, start, through):
     # Rank once for the entire window, independently of forecast rate and pagination.
     candidates = (item for item in items if item["reorder"] > 0 and item["sold"] > 0)
     leaders = sorted(candidates, key=lambda item: (-item["sold"], item["code"]))[:5]
-    if not leaders:
-        return []
-    hours = {item["code"]: [] for item in leaders}
-    for code, hour, sold in repo.stock_sales_by_hour(start, through, list(hours)):
-        hours[code].append((hour, sold))
-    return [
-        {"code": item["code"], "name": item["name"], "unit": item["unit"],
-         "sold": item["sold"], "hours": hours[item["code"]]}
-        for item in leaders
-    ]
+    codes = [item["code"] for item in leaders]
+    # SQL returns the store's five leaders plus any additional risk leaders,
+    # ordered by whole-period sales. Send overlapping series only once.
+    series = {}
+    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, codes):
+        if code not in series:
+            series[code] = {"code": code, "name": name, "unit": unit, "sold": total,
+                            "risk": code in codes, "hours": []}
+        series[code]["hours"].append((hour, sold))
+    return list(series.values())
 
 
 @router.get("/stock-alerts")
@@ -204,11 +204,11 @@ def stock_alerts(
         raise HTTPException(503, "Không thể tải cảnh báo tồn kho. Hãy thử làm mới.") from exc
     # Keep the reorder list usable if the chart query fails during a database upgrade.
     try:
-        top_sales = _top_stock_sales(repo, items, start, through)
+        sales_series = _top_stock_sales(repo, items, start, through)
     except Exception:
         logger.exception("Không thể tổng hợp số lượng bán theo giờ")
-        top_sales = None
-    return {"start": start, "end": through, "items": items, "top_sales": top_sales}
+        sales_series = None
+    return {"start": start, "end": through, "items": items, "sales_series": sales_series}
 
 
 @router.get("/orders")

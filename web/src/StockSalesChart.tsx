@@ -5,7 +5,7 @@ import { periodLabel, periodNames } from "./reportPeriods";
 import { usePersistentState } from "./usePersistentState";
 
 export type StockSales = {
-  code: string; name: string; unit: string; sold: number;
+  code: string; name: string; unit: string; sold: number; risk: boolean;
   hours: [number, number][]; // [hours since local midnight on the first day, net units]
 };
 const intervals = { hour: periodNames.hour, day: periodNames.day, week: "Tuần",
@@ -136,27 +136,30 @@ function SalesPlot({ start, end, products, interval }: {
   </div>;
 }
 
-export function StockSalesChart({ start, end, products }: {
-  start: string; end: string; products: StockSales[] | null;
+export function StockSalesChart({ start, end, series, scope, onScope }: {
+  start: string; end: string; series: StockSales[] | null;
+  scope: "risk" | "store"; onScope: (scope: "risk" | "store") => void;
 }) {
-  const [interval, setInterval] = usePersistentState<Interval>("bookhub.pageState.overview.stockInterval", "day");
-  const dates = <>Bán ròng từ {periodLabel(start,"day")} đến {periodLabel(end,"day")}.</>;
-  if (!products?.length) return <>
-    <p>{dates}</p>
-    {products == null && <p role="alert">Không tải được biểu đồ bán hàng. Hãy thử làm mới.</p>}
-  </>;
+  const [interval, setGrouping] = usePersistentState<Interval>("bookhub.pageState.overview.stockInterval", "day");
+  const products = useMemo(() => series?.filter(item => scope === "store" || item.risk).slice(0, 5), [series, scope]);
   return <section className="stock-sales" aria-label="Biểu đồ sản phẩm bán chạy nhất">
-    <div className="overview-panel-head">
-      <div>
-        <h3><ChartNoAxesCombined size={17}/>{products.length} sản phẩm bán chạy nhất</h3>
-        <small>{dates}</small>
-      </div>
+    <h3><ChartNoAxesCombined size={17}/>{products?.length ? products.length + " sản phẩm bán chạy nhất" : "Sản phẩm bán chạy nhất"}</h3>
+    <small>Bán ròng từ {periodLabel(start,"day")} đến {periodLabel(end,"day")}.</small>
+    <div className="overview-panel-head stock-sales-controls">
+      <label>Phạm vi
+        <select value={scope} onChange={e => onScope(e.target.value as "risk" | "store")}>
+          <option value="risk">Nhóm nguy cơ hết hàng</option>
+          <option value="store">Toàn nhà sách</option>
+        </select>
+      </label>
       <label>Chia theo
-        <select value={interval} onChange={e => setInterval(e.target.value as Interval)}>
+        <select value={interval} onChange={e => setGrouping(e.target.value as Interval)}>
           {Object.entries(intervals).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>
     </div>
-    <SalesPlot key={start + end + interval} products={products} start={start} end={end} interval={interval}/>
+    {!products ? <p role="alert">Không tải được biểu đồ bán hàng. Hãy thử làm mới.</p> :
+      !products.length ? <p role="status">Không có sản phẩm bán ròng dương trong phạm vi và kỳ đã chọn.</p> :
+      <SalesPlot key={start + end + interval} products={products} start={start} end={end} interval={interval}/>}
   </section>;
 }
