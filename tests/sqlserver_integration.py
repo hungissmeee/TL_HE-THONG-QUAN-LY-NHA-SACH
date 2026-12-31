@@ -2057,6 +2057,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(order[3:5], (10, 600))
         alerts = {r[0]: r for r in repo.stock_alerts(day, 2, 7, 2, 90)}
         self.assertEqual(alerts["RP1"][3:8], (8, 2, 6, 4, 10))
+        # 22:30 at the counter, midnight Shop delivery, then a sale and a refund.
+        hourly = repo.stock_sales_by_hour(first, day, ["RP1", "RP2"])
+        self.assertEqual([tuple(row) for row in hourly],
+                         [("RP1", 22, 2), ("RP1", 24, 2), ("RP1", 25, 1), ("RP1", 26, -1)])
+        self.assertEqual(sum(row[2] for row in hourly), alerts["RP1"][6])
+        self.assertFalse(repo.stock_sales_by_hour(first, day, ["RP2"]))
         recent = {r[0]: r for r in repo.stock_alerts(day, 30, 14, 2, 90)}["RP1"]
         self.assertGreaterEqual(recent[10] / recent[11], 4 / 3)
         self.assertEqual(recent[7], (recent[10] * 14 + recent[11] - 1) // recent[11] + 2 - 6)

@@ -101,7 +101,7 @@ Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"
 
 ### Cập nhật báo cáo và quầy cho CSDL đang dùng
 
-Bản cập nhật này gồm báo cáo hai kênh, tên khách trong gợi ý số điện thoại và quyền chốt ca của Quản lý. Cần cập nhật cả thủ tục sp_ChotCa và quyền thực thi của vai trò rl_QuanLy trước khi dùng giao diện mới. Nếu đã chạy bản cập nhật cũ, hãy tạo lại tệp từ mã nguồn hiện tại. Nếu CSDL đã có báo cáo tuổi tồn, đề xuất nhập và hội viên tại quầy, hãy sao lưu CSDL, sau đó chạy lệnh sau từ thư mục dự án.
+Bản cập nhật này gồm báo cáo hai kênh, biểu đồ sức bán của nhóm nguy cơ hết hàng, tên khách trong gợi ý số điện thoại và quyền chốt ca của Quản lý. Biểu đồ cần hàm `fn_BanRongSanPham` và thủ tục `sp_BanRongTheoGio`. Cần cập nhật cả thủ tục sp_ChotCa và quyền thực thi của vai trò rl_QuanLy trước khi dùng giao diện mới. Nếu đã chạy bản cập nhật cũ, hãy tạo lại tệp từ mã nguồn hiện tại. Nếu CSDL đã có báo cáo tuổi tồn, đề xuất nhập và hội viên tại quầy, hãy sao lưu CSDL, sau đó chạy lệnh sau từ thư mục dự án.
 
 ```powershell
 python -m scripts.export_report_update

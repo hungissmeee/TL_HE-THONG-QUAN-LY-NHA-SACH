@@ -90,7 +90,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/system/time", route => route.fulfill({ json: { server_time: new Date().toISOString() } }));
   await page.route("**/api/v1/overview/sales", route => route.fulfill({json:salesOverview}));
   await page.route("**/api/v1/overview/stock-alerts?*",route=>route.fulfill({json:{
-    start:"2026-11-12",end:"2026-12-11",items:[],
+    start:"2026-11-12",end:"2026-12-11",items:[],top_sales:[],
   }}));
   await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:bestOverview}));
   await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
@@ -5986,6 +5986,84 @@ test("delivered metric counts orders separately from units and switches axis lab
   await expect(page.locator(".chart-axis-y")).toHaveText("Số đơn giao thành công (đơn)");
 });
 
+test("dashboard plots the same at-risk best sellers across hours and calendar boundaries", async ({page}) => {
+  await mockManagerSession(page);
+  const names = ["Dế Mèn phiêu lưu ký", "Bút bi Thiên Long", "Nhà giả kim", "Vở ô ly 96 trang", "Đất rừng phương Nam"];
+  const daily = [[8,4,9,6,10,7,11], [4,6,4,8,6,9,6], [2,5,3,5,8,4,7], [4,2,6,2,4,5,3], [1,3,2,4,2,3,5]];
+  const requests: number[] = [];
+  await page.route("**/api/v1/overview/stock-alerts?*", route => {
+    const history = Number(new URL(route.request().url()).searchParams.get("history"));
+    requests.push(history);
+    const offset = (history - 7) * 24;
+    const top_sales = names.map((name, i) => ({
+      name, code: "SP00" + (i+1), unit: i === 1 ? "Cây" : "Cuốn",
+      sold: daily[i].reduce((a,b) => a+b),
+      hours: daily[i].flatMap((quantity,day) => day === 0 && i === 0
+        ? [[offset+8,9],[offset+17,-1]] : [[offset+day*24+8,quantity]]),
+    }));
+    const items = top_sales.map(({hours,...item},i) => ({ ...item, on_hand:i+1, available:i+1, held:0,
+      reorder:2*item.sold+10-i-1, forecast_days:7, forecast_sold:item.sold, days_left:(i+1)*7/item.sold }));
+    const start = new Date(Date.UTC(2027,0,6-history)).toISOString().slice(0,10);
+    return route.fulfill({json:{start,end:"2027-01-05",items,top_sales}});
+  });
+  await page.goto("/");
+  const panel = page.getByRole("region", {name:"Cảnh báo và gợi ý nhập hàng"});
+  const chart = panel.getByRole("region", {name:"Biểu đồ sản phẩm bán chạy nhất"});
+  const plot = chart.getByRole("slider");
+  const interval = chart.getByLabel("Chia theo");
+  const values = chart.locator(".stock-sales-row b");
+  const totals = chart.locator(".stock-sales-row strong");
+  await expect(chart.locator("polyline")).toHaveCount(5);
+  const initialRequests = requests.length;
+  await expect(totals).toHaveText(["55","43","34","26","20"]);
+  await expect(values).toHaveText(["11","6","7","3","5"]);
+  await plot.press("Home");
+  await expect(values.first()).toHaveText("8");
+  await interval.selectOption("hour");
+  await expect(plot).toHaveAttribute("aria-valuemax","168");
+  await plot.press("Home");
+  await expect(values.first()).toHaveText("0");
+  for (let i=0; i<17; i++) await plot.press("ArrowRight");
+  await expect(chart).toContainText("17:00 · 30/12/2026");
+  await expect(values.first()).toHaveText("-1");
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:800});
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await interval.selectOption("week");
+  await expect(chart).toContainText("04/01 – 05/01/2027");
+  await expect(values.first()).toHaveText("18");
+  await chart.getByRole("button",{name:"Mốc trước"}).click();
+  await expect(chart).toContainText("30/12 – 03/01/2027");
+  await expect(values.first()).toHaveText("37");
+  for (const unit of ["month", "quarter"]) {
+    await interval.selectOption(unit);
+    await expect(plot).toHaveAttribute("aria-valuemax","2");
+    await expect(values.first()).toHaveText("43");
+    await plot.press("Home");
+    await expect(values.first()).toHaveText("12");
+  }
+  await expect(chart).toContainText("Quý 4/2026");
+  await expect(totals).toHaveText(["55","43","34","26","20"]);
+  expect(requests).toHaveLength(initialRequests);
+  await panel.getByLabel("Sức bán").selectOption("14");
+  await expect(chart).toContainText("23/12/2026");
+  await expect(interval).toHaveValue("quarter");
+  await interval.selectOption("day");
+  await expect(plot).toHaveAttribute("aria-valuemax","14");
+  await panel.getByLabel("Sức bán").selectOption("365");
+  await expect(chart).toContainText("06/01/2026");
+  await interval.selectOption("hour");
+  await expect(plot).toHaveAttribute("aria-valuemax","8760");
+  await plot.press("PageDown");
+  await expect(chart).toContainText("23:00 · 04/01/2027");
+  await interval.selectOption("quarter");
+  await expect(plot).toHaveAttribute("aria-valuemax","5");
+  await expect(values.first()).toHaveText("43");
+  await panel.getByRole("button", {name:/tồn lâu/}).click();
+  await expect(chart).toHaveCount(0);
+});
+
 test("dashboard flags fast depletion and aging lots with independent actions on mobile",async({page})=>{
   await mockManagerSession(page);
   await mockProductNavigation(page);
@@ -5995,7 +6073,11 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
     queries.push(query);
     const coverage=Number(query.get("coverage"));
     const stock={unit:"Cuốn",on_hand:8,held:2,available:6,oldest:null,days_old:null,unknown:0};
-    return route.fulfill({json:{start:"2026-12-05",end:"2026-12-11",items:[
+    return route.fulfill({json:{start:"2026-12-05",end:"2026-12-11",top_sales:[
+      {code:"BK1", name:"Sách bán nhanh", unit:"Cuốn", sold:12, hours:[[150,12]]},
+      {code:"BK4", name:"Còn ít", unit:"Cuốn", sold:7, hours:[[42,7]]},
+      {code:"BK5", name:"Đã bán hết", unit:"Cuốn", sold:7, hours:[[81,7]]},
+    ],items:[
       {...stock,code:"BK1",name:"Sách bán nhanh",sold:12,forecast_days:3,forecast_sold:12,available:24,on_hand:26,days_left:6,reorder:4*coverage+10-24},
       {...stock,code:"BK4",name:"Còn ít",on_hand:5,sold:7,forecast_days:7,forecast_sold:7,available:3,days_left:3,reorder:coverage+10-3},
       {...stock,code:"BK5",name:"Đã bán hết",on_hand:2,sold:7,forecast_days:7,forecast_sold:7,available:0,days_left:0,reorder:coverage+10},
@@ -6006,6 +6088,11 @@ test("dashboard flags fast depletion and aging lots with independent actions on 
   await page.goto("/");
   const panel=page.getByRole("region",{name:"Cảnh báo và gợi ý nhập hàng"});
   await expect(panel.getByLabel("Dự trữ")).toHaveValue("14");
+  const chart = panel.getByRole("region", {name:"Biểu đồ sản phẩm bán chạy nhất"});
+  await chart.getByLabel("Chia theo").selectOption("month");
+  await expect(chart.getByRole("slider")).toHaveAttribute("aria-valuemax","1");
+  await expect(chart.locator("rect")).toHaveCount(3);
+  await expect(chart.locator(".stock-sales-row b")).toHaveText(["12","7","7"]);
   await expect(panel).toContainText("Nhập thêm 42 cuốn");
   await expect(panel).toContainText("Cả kỳ 12 cuốn / 7 ngày");
   await expect(panel.locator(".days-left")).toHaveText(["0 ngày","Khoảng 3 ngày","Khoảng 6 ngày"]);

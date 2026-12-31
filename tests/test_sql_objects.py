@@ -52,7 +52,9 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertEqual(update.count("EXEC sys.sp_executesql"), len(OBJECTS))
         for name in OBJECTS:
             self.assertIn("dbo." + name, update)
-        self.assertEqual(update.count("GRANT EXECUTE ON"), 3)
+        self.assertEqual(update.count("GRANT EXECUTE ON"), 4)
+        self.assertIn("GRANT EXECUTE ON dbo.sp_BanRongTheoGio TO rl_QuanLy, rl_KeToan;", update)
+        self.assertLess(update.index("dbo.fn_BanRongSanPham"), update.index("dbo.fn_KeHoachNhapHang"))
         grant = "GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan, rl_QuanLy;"
         self.assertIn(grant, update)
         self.assertIn(grant, self.sql)

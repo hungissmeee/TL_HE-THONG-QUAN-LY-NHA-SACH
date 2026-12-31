@@ -157,6 +157,35 @@ class SalesOverviewTests(unittest.TestCase):
                 self.assertEqual(result.status_code, 503)
                 self.assertNotIn("sql", result.text)
 
+    def test_chart_ranks_all_at_risk_products_by_period_net_sales(self):
+        self.login("Kế toán")
+        self.repo.stock_alerts.return_value = [
+            (code, code, "Cuốn", 1, 0, 1, sold, 10, None, 0, demand, 3)
+            for code, sold, demand in [("Z", 2, 100), ("B", 5, 5), ("A", 5, 3), ("C", 6, 3),
+                                       ("D", 8, 1), ("E", 7, 2), ("F", -2, 1)]
+        ] + [("OLD", "Tồn lâu", "Cuốn", 500, 0, 500, 90, 0, date(2025, 1, 1), 0, 90, 30)]
+        self.repo.stock_sales_by_hour.return_value = [
+            ("A", 0, 6), ("A", 719, -1), ("B", 12, 5), ("C", 25, 6), ("D", 24, 8), ("E", 50, 7),
+        ]
+        result = self.client.get("/api/v1/overview/stock-alerts?history=30").json()
+        codes = ["D", "E", "C", "A", "B"]
+        self.repo.stock_sales_by_hour.assert_called_once_with(date(2026,4,2), date(2026,5,1), codes)
+        self.assertEqual([item["code"] for item in result["top_sales"]], codes)
+        self.assertEqual(result["top_sales"][3]["hours"], [[0, 6], [719, -1]])
+        self.assertEqual(result["top_sales"][3]["sold"], 5)
+
+    def test_empty_chart_skips_query_and_chart_failure_preserves_alerts(self):
+        path = "/api/v1/overview/stock-alerts"
+        self.repo.stock_alerts.return_value = [("A", "Bút", "Cây", 0, 0, 0, -1, 7, None, 0, 1, 3)]
+        self.assertEqual(self.client.get(path).json()["top_sales"], [])
+        self.repo.stock_sales_by_hour.assert_not_called()
+        self.repo.stock_alerts.return_value = [("A", "Bút", "Cây", 0, 0, 0, 5, 10, None, 0, 5, 7)]
+        self.repo.stock_sales_by_hour.side_effect = RuntimeError("sql")
+        with self.assertLogs("bookstore.web.overview", level="ERROR"):
+            result = self.client.get(path).json()
+        self.assertIsNone(result["top_sales"])
+        self.assertEqual(result["items"][0]["reorder"], 10)
+
     def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):
         rows = [
             ("P1","Sách","Cuốn",8,2,6,7,18,date(2026,4,30),0),

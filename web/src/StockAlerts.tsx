@@ -4,17 +4,18 @@ import { useOverview } from "./useOverview";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 import { periodLabel } from "./reportPeriods";
+import { StockSalesChart, type StockSales } from "./StockSalesChart";
 
 type Item = {
   code: string; name: string; unit: string; on_hand: number; held: number; available: number;
   sold: number; forecast_sold: number; forecast_days: number; days_left: number | null; reorder: number; oldest: string | null;
   days_old: number | null;
 };
-type Alerts = { start: string; end: string; items: Item[] };
+type Alerts = { start: string; end: string; items: Item[]; top_sales: StockSales[] | null };
 const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu" };
 type Category = keyof typeof categories;
 const options = [
-  ["history", "Sức bán", [7,14,30,60,90]],
+  ["history", "Sức bán", [7,14,30,60,90,180,365]],
   ["coverage", "Dự trữ", [7,14,21,30,60]],
   ["reserve", "Dự phòng", [0,1,2,5,10]],
   ["age", "Tồn từ", [30,60,90,180,365,730]],
@@ -162,9 +163,8 @@ export function StockAlerts({stock, canSeeSales, refresh, openProduct}: StockPro
     {stock.error && <p role="alert">{stock.error}</p>}
     {error && <p role="alert">{error}</p>}
     {showStock ? <StockList stock={stock} openProduct={openProduct}/> : error ? null : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
-      <p aria-live="polite">{category==="risk" ?
-        <>Bán ròng từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}.</> :
-        <>Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</>}</p>
+      {category==="risk" ? <StockSalesChart start={data.start} end={data.end} products={data.top_sales}/> :
+        <p aria-live="polite">Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</p>}
       {items.length ? <div className="plan-list">
         <div className="plan-columns">
           <span>Sản phẩm</span><span>{category==="risk" ? "Sức bán" : "Tồn thực tế"}</span>

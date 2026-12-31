@@ -1,5 +1,7 @@
 """Read-model truy vấn cho trung tâm báo cáo POS nhà sách."""
 
+import json
+
 from core.sql_support import resolve_connection
 
 
@@ -225,6 +227,12 @@ class BaoCaoRepository:
         return self._fetch_all(
             "EXEC dbo.sp_CanhBaoTonKho ?, ?, ?, ?, ?",
             (through, history, coverage, reserve, age),
+        )
+
+    def stock_sales_by_hour(self, start, through, codes):
+        return self._fetch_all(
+            "EXEC dbo.sp_BanRongTheoGio ?, ?, ?",
+            (start, through, json.dumps(codes)),
         )
 
     def actual_profit_report(self, start_date, end_date, period="day"):
