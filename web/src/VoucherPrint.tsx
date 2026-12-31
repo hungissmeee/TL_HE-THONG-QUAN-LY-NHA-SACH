@@ -185,7 +185,7 @@ function VoucherPreview({doc, kind, pages, close}: PreviewProps) {
 
   return <ModalDialog label={title} className="invoice-preview-dialog voucher-preview" onDismiss={close}>
     <header className="invoice-preview-header">
-      <div><h2>{title}</h2><p>{doc.code} · A4 dọc · {doc.rows.length} dòng</p></div>
+      <div><h2>{title}</h2><p>{doc.code} · {doc.rows.length} dòng · Nên in A4 dọc ở tỷ lệ 100%</p></div>
       <button type="button" className="icon-button" aria-label="Đóng xem trước" onClick={close}><X size={18}/></button>
     </header>
     <div className="voucher-tools">

@@ -2837,6 +2837,31 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT DIEM FROM dbo.vw_HoiVien WHERE MAKH=?",code).fetchval(),60)
             db.rollback()
 
+    def test_counter_credit_at_the_recorded_instant(self):
+        # Freeze the clock in a transactional copy of the installed view. At .0084s,
+        # DATETIME rounds to .010s, while a detour through DATETIME2(3) gives .007s.
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            definition = db.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.vw_HoiVien'))").fetchval()
+            moment = "CONVERT(datetime2(7),'2026-12-31T17:00:00.0084000')"
+            db.execute(definition.replace("dbo.vw_HoiVien", "dbo.ci_HoiVien")
+                       .replace("SYSUTCDATETIME()", moment))
+            db.execute("""
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
+                    VALUES ('CI-TIME',N'An','clock@example.test',1);
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
+                    VALUES ('CI-TIME',N'Bút',N'Cây',100000,0,10,10000);
+                DECLARE @Now datetime2(7)='2027-01-01T00:00:00.0084000';
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MAKH) VALUES
+                    ('CI-OLD',DATEADD(SECOND,-1,@Now),100000,1,'CI-TIME'),
+                    ('CI-NOW',@Now,200000,1,'CI-TIME'),
+                    ('CI-NEXT',DATEADD(MILLISECOND,5,@Now),300000,1,'CI-TIME');
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                    SELECT MAHD,'CI-TIME',TIENKHACHDUA,1,0,10000 FROM dbo.HOA_DON WHERE MAKH='CI-TIME';
+            """)
+            row = db.execute("SELECT NAM,SO_DON,CHI_TIEU FROM dbo.ci_HoiVien WHERE MAKH='CI-TIME'").fetchone()
+            self.assertEqual(tuple(row), (2027, 1, 200000))
+            db.rollback()
+
     def test_annual_membership_boundaries_and_disjoint_voucher_tiers(self):
         from backend.shop_vouchers import public_vouchers, apply_voucher
         from fastapi import HTTPException

@@ -2197,9 +2197,12 @@ GO
 -- Mỗi tài khoản hoạt động là một hội viên. Không cộng lại điểm khi nhận lại callback.
 CREATE OR ALTER VIEW dbo.vw_HoiVien AS
 WITH Ky AS (
-    -- So sánh theo cùng độ chính xác mili giây với VAN_DON, kể cả ngay sau khi giao.
-    SELECT YEAR(DATEADD(HOUR,7,T.HIEN_TAI)) AS NAM, T.HIEN_TAI
-    FROM (VALUES (CONVERT(datetime2(3),SYSUTCDATETIME()))) T(HIEN_TAI)
+    -- Làm tròn trực tiếp từ cùng một thời điểm theo kiểu dữ liệu của từng kênh.
+    -- Qua datetime2(3) trước khi đổi sang datetime có thể bỏ sót hóa đơn vừa lập.
+    SELECT YEAR(DATEADD(HOUR,7,T.UTC_NOW)) AS NAM,
+           CONVERT(datetime2(3),T.UTC_NOW) AS HIEN_TAI,
+           CONVERT(datetime,DATEADD(HOUR,7,T.UTC_NOW)) AS GIO_QUAY
+    FROM (VALUES (SYSUTCDATETIME())) T(UTC_NOW)
 ), TheoKenh AS (
     -- Mốc giao thành công tính theo năm dương lịch ở Việt Nam, đơn hàng lưu UTC.
     SELECT D.MAKH, COUNT_BIG(DISTINCT D.MADH) AS SO_DON, MAX(V.NGAY_GIAO_THANH_CONG) AS LAN_CUOI,
@@ -2227,7 +2230,7 @@ WITH Ky AS (
     OUTER APPLY (SELECT SUM(D.TONG_TIEN_HOAN) AS HOAN FROM dbo.PHIEU_DOI_TRA D WHERE D.MAHD=H.MAHD) R
     CROSS APPLY (VALUES (CONVERT(decimal(28,2),H.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(TIEN)
     WHERE H.MAKH IS NOT NULL AND H.TRANGTHAI=1 AND T.TIEN>0 AND H.NGAYLAP>=DATEFROMPARTS(Ky.NAM,1,1)
-      AND H.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,Ky.HIEN_TAI))
+      AND H.NGAYLAP<=Ky.GIO_QUAY
     GROUP BY H.MAKH
 ), Mua AS (
     SELECT MAKH,SUM(SO_DON) AS SO_DON,MAX(LAN_CUOI) AS LAN_CUOI,SUM(CHI_TIEU) AS CHI_TIEU

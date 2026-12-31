@@ -1,4 +1,8 @@
 .voucher-print {
+  --paper-width:210mm;
+  --paper-height:297mm;
+  --paper-x:10.5mm;
+  --paper-y:12mm;
   color:#000; background:white; font:10pt/1.35 Arial, sans-serif;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
 }
@@ -76,7 +80,8 @@
   body > .voucher-print { display:none; }
   body > .voucher-print[data-measuring] {
     display:block; position:fixed; top:0; left:0; visibility:hidden; overflow:hidden;
-    width:189mm; height:273mm;
+    width:calc(var(--paper-width) - 2 * var(--paper-x));
+    height:calc(var(--paper-height) - 2 * var(--paper-y));
   }
   .invoice-preview-dialog.voucher-preview {
     width:min(210mm + 72px, 100vw - 24px); height:calc(100dvh - 24px);
@@ -100,7 +105,8 @@
     margin-inline:auto; overflow:clip; box-shadow:0 2px 8px #30141424;
   }
   .voucher-frame .voucher-print {
-    width:210mm; height:297mm; padding:12mm 10.5mm; transform-origin:top left;
+    width:var(--paper-width); height:var(--paper-height);
+    padding:var(--paper-y) var(--paper-x); transform-origin:top left;
   }
   @media (max-width:560px) {
     .invoice-preview-dialog.voucher-preview { width:calc(100vw - 12px); height:calc(100dvh - 12px); }
@@ -114,10 +120,9 @@
   }
 }
 
-@page stock-voucher {
-  size: A4 portrait;
-  margin: 12mm 10mm;
-}
+/* Use the selected paper. Forcing an A4 page inside A2 at 200% makes
+   Chromium lay out the table in half of the preview's content width. */
+@page stock-voucher { size:auto; margin:0; }
 @media print {
   html:has(.voucher-print), body:has(> .voucher-print) {
     page: stock-voucher;
@@ -126,6 +131,15 @@
   }
   body:has(> .voucher-print) > :not(.voucher-print) { display:none !important; }
   body > .voucher-print, body > .voucher-print * { visibility:visible !important; }
-  body > .voucher-print { margin-inline:.5mm; }
+  /* Preserve the measured column widths and fit the whole sheet as a unit. */
+  body > .voucher-print {
+    width:var(--paper-width); margin:0 auto;
+    zoom:min(1, 100vw / var(--paper-width), 100vh / var(--paper-height));
+  }
+  body > .voucher-print .voucher-sheet {
+    padding:var(--paper-y) var(--paper-x);
+    box-decoration-break:clone;
+  }
+  .voucher-sheet[data-first] .voucher-folio { top:var(--paper-y); right:var(--paper-x); }
   .voucher-sheet + .voucher-sheet { break-before:page; }
 }
