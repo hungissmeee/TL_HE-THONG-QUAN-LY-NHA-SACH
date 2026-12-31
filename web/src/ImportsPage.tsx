@@ -1,3 +1,4 @@
+import { VoucherPrint } from "./VoucherPrint";
 import { Pagination, usePagedRows } from "./Pagination";
 import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
 import { joinReceipt, useSharedReceipt } from "./ImportSharing";
@@ -8,16 +9,17 @@ import { SupplierPicker, type Supplier } from "./SupplierPicker";
 import { JoinScanner } from "./ScanLink";
 import { QuantityInput } from "./QuantityInput";
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, ArrowLeft, FileClock, FilePlus2, Link2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, FileClock, FilePlus2, Link2, LoaderCircle, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
 type ImportRow={mapn:string;ngaynhap:string;manv:string|null;tennv:string|null;mancc:string;tenncc:string;loai:string;shdncc:string|null;total:number|string;status:number};
 export type Line={product_code:string;quantity:number;price:string;vat:string};
-type Header={mapn:string;ngaynhap:string;loai:string;shdncc:string|null;total:number|string;manv:string|null;tennv:string|null;mancc:string;tenncc:string;status:number;has_later_stock_movement?:boolean;history_check_incomplete?:boolean};
+type Header={mapn:string;ngaynhap:string;loai:string;shdncc:string|null;total:number|string|null;manv:string|null;tennv:string|null;mancc:string;tenncc:string;sdt?:string|null;diachi?:string|null;mst?:string|null;status:number|boolean;has_later_stock_movement?:boolean;history_check_incomplete?:boolean};
 type DetailLine={masp:string;tensp:string;dvt:string;quantity:number;price:number|string;vat:number|string;has_later_movement?:boolean;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null};
 type Permissions={can_edit_header:boolean;can_edit_details:boolean;can_cancel:boolean;has_later_stock_movement:boolean;history_check_incomplete:boolean};
+export type ImportDetail={header:Header;items:DetailLine[];permissions:Permissions};
 export type Lookups={employee:{manv:string|null;tennv:string;vaitro:string};suppliers:Supplier[];products:Product[];import_types:string[]};
 type SortKey=keyof ImportRow;type Direction="asc"|"desc";
 function detailAttributes(item:Pick<DetailLine,"isbn"|"publication_year"|"publisher"|"manufactured_at"|"brand"|"brand_origin"|"authors"|"genres">){
@@ -32,7 +34,7 @@ function Modal({title,children,onClose,wide=false,pos=false}:{title:string;child
 function ErrorText({message}:{message:string}){return message?<div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div>:null;}
 
 function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,username}:{
- lookups:Lookups;initial?:{header:Header;items:DetailLine[];permissions:Permissions};
+ lookups:Lookups;initial?:ImportDetail;
  onClose:(parked:boolean)=>void;onSaved:(code?:string)=>void;canEditDetails:boolean;receipt:Receipt|null;username:string
 }){
  const shared=useSharedReceipt(receipt,onSaved);
@@ -205,8 +207,8 @@ export function ImportsPage({username}:{username:string}){
  const items=data?.items??[];
  const [sortKey,setSortKey]=usePersistentState<SortKey>("bookhub.pageState.imports.sortKey","ngaynhap");const [direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.imports.direction","desc");
  const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
- const [detail,setDetail]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
- const [editor,setEditor]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
+ const [detail,setDetail]=useState<ImportDetail|null>(null);
+ const [editor,setEditor]=useState<ImportDetail|null>(null);
  const [confirmCancel,setConfirmCancel]=useState<string|null>(null);const [busy,setBusy]=useState(false);
  const sorted=useMemo(()=>[...items].sort((a,b)=>compare(a[sortKey],b[sortKey])*(direction==="asc"?1:-1)),[items,sortKey,direction]);
  const pages = usePagedRows(sorted, [appliedFilters,sortKey,direction]);
@@ -225,7 +227,7 @@ export function ImportsPage({username}:{username:string}){
   catch(reason){setChoices([]);setScanOnly(join&&!selection&&(reason as {status?:number}).status===404);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}
   finally{setBusy(false);}
  }
- async function openDetail(code:string){setError("");try{const result=await apiRequest<{header:Header;items:DetailLine[];permissions:Permissions}>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
+ async function openDetail(code:string){setError("");try{const result=await apiRequest<ImportDetail>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
  async function openEdit(){if(!detail)return;try{const data=lookups||await loadLookups();setLookups(data);setEditor(detail);setDetail(null);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu chỉnh sửa.");}}
  async function cancel(){if(!confirmCancel)return;setBusy(true);setError("");try{await apiRequest("/api/v1/imports/"+encodeURIComponent(confirmCancel)+"/cancel",{method:"POST"});setConfirmCancel(null);setDetail(null);refresh();}catch(reason){setError(reason instanceof Error?reason.message:"Không thể hủy phiếu nhập.");}finally{setBusy(false);}}
  function sort(key:SortKey){if(sortKey===key)setDirection(v=>v==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc");}}
@@ -258,11 +260,11 @@ export function ImportsPage({username}:{username:string}){
    <th><SortHead label="Tổng giá trị" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><SortHead label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th>
   </tr></thead><tbody>{pages.visible.map(x=><tr key={x.mapn} onClick={()=>void openDetail(x.mapn)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(x.mapn);}}>{x.mapn}</button></td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td></tr>)}{!items.length&&<tr><td colSpan={8} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}</Pagination><footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
   {detail&&<Modal title={"Chi tiết phiếu nhập "+detail.header.mapn} onClose={()=>setDetail(null)} wide><div className="detail-content">
-   <div className="detail-grid">{[["Ngày nhập",dateOnly(detail.header.ngaynhap)],["Loại phiếu",detail.header.loai],["Nhà cung cấp",detail.header.tenncc+" ("+detail.header.mancc+")"],["Số HĐ NCC",detail.header.shdncc||"—"],["Nhân viên lập",detail.header.tennv||detail.header.manv||"Admin"],["Trạng thái",detail.header.status===1?"Có hiệu lực":"Đã hủy"],["Tổng giá trị",money(detail.header.total)+" đ"]].map(([k,v])=><div className="detail-field" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
+   <div className="detail-grid">{[["Ngày nhập",dateOnly(detail.header.ngaynhap)],["Loại phiếu",detail.header.loai],["Nhà cung cấp",detail.header.tenncc+" ("+detail.header.mancc+")"],["Số HĐ NCC",detail.header.shdncc||"—"],["Nhân viên lập",detail.header.tennv||detail.header.manv||"Admin"],["Trạng thái",Number(detail.header.status)===1?"Có hiệu lực":"Đã hủy"],["Tổng giá trị",money(detail.header.total)+" đ"]].map(([k,v])=><div className="detail-field" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
    {detail.permissions.history_check_incomplete&&<div className="inline-notice" role="status">Không đủ quyền đọc lịch sử đổi trả để xác minh việc sửa/hủy chi tiết; hệ thống đã khóa an toàn các thao tác này.</div>}
    {detail.permissions.has_later_stock_movement&&<div className="inline-notice" role="status">Sản phẩm trong phiếu đã phát sinh giao dịch kho tiếp theo. Không thể sửa chi tiết hoặc hủy phiếu này.</div>}
    <div className="table-scroll"><table className="data-table import-detail-table"><thead><tr><th>Mã SP</th><th>Tên sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá đã gồm VAT</th><th>VAT (%)</th><th>Thành tiền</th></tr></thead><tbody>{detail.items.map(x=><tr key={x.masp}><td>{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={productImageFallback}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt}</td><td>{x.quantity}</td><td>{money(x.price)}</td><td>{money(x.vat)}</td><td>{money(Number(x.price)*x.quantity)}</td></tr>)}</tbody></table></div>
-   <div className="modal-actions">{detail.permissions.can_edit_header&&<button className="secondary-button" onClick={()=>void openEdit()}><Pencil size={15}/>Chỉnh sửa</button>}{detail.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirmCancel(detail.header.mapn)}><Trash2 size={15}/>Hủy phiếu nhập</button>}<button className="secondary-button" onClick={()=>window.print()}><Printer size={15}/>In</button><button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div>
+   <div className="modal-actions">{detail.permissions.can_edit_header&&<button className="secondary-button" onClick={()=>void openEdit()}><Pencil size={15}/>Chỉnh sửa</button>}{detail.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirmCancel(detail.header.mapn)}><Trash2 size={15}/>Hủy phiếu nhập</button>}<VoucherPrint kind="import" data={detail} disabled={busy}/><button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div>
   </div></Modal>}
   
   {confirmCancel&&<Modal title="Xác nhận hủy phiếu nhập" onClose={()=>setConfirmCancel(null)}><div className="confirm-content"><p>Bạn có chắc muốn hủy phiếu nhập <strong>{confirmCancel}</strong>?</p><p>SQL Server sẽ kiểm tra lịch sử giao dịch và hoàn tác tồn kho/giá nhập trong một giao dịch. Nếu không đủ điều kiện, toàn bộ thao tác sẽ bị từ chối.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmCancel(null)}>Không hủy</button><button className="danger-button" disabled={busy} onClick={()=>void cancel()}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></Modal>}

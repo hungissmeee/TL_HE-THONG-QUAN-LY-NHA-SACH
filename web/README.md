@@ -47,6 +47,14 @@ Nếu mất kết nối, mở **Hóa đơn** và chọn giao dịch VNPAY đang 
 - Tiền hoàn được ghi riêng theo ngày xử lý vì phiếu đổi trả chưa lưu cách hoàn tiền.
 - Vào **Trung tâm báo cáo → Báo cáo doanh thu → Đối soát VNPAY tại quầy** để kiểm tra từng yêu cầu, gồm cả giao dịch không có hóa đơn. Chọn khoảng ngày tạo yêu cầu theo giờ Việt Nam. Số tiền VNPAY đã thu căn cứ vào thông báo thành công, chưa trừ phí hoặc tiền hoàn qua ngân hàng. Các khoản đã thu thiếu hóa đơn hợp lệ vẫn được liệt kê để đối chiếu, kể cả sau khi xử lý hoàn bên ngoài BookHub.
 
+### In phiếu nhập, xuất và đổi trả
+
+Mở chi tiết phiếu và chọn **In**. Chọn giấy A4 dọc, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt. Phiếu dài lặp lại tiêu đề bảng ở mỗi trang. Tổng tiền bằng chữ và năm ô ký nằm ở cuối phiếu.
+
+Ô **Người lập chứng từ** in tên nhân viên trên phiếu gốc. Nếu thiếu họ tên, bản in dùng mã nhân viên. Phiếu nhập do Admin lập khi chưa có mã nhân viên hiển thị **Admin**. Bốn ô còn lại dành cho thủ kho, người giao, người nhận và thủ trưởng đơn vị.
+
+Phiếu nhập tách thuế theo từng mức VAT từ giá đã gồm thuế. Dấu **—** ở cột chiết khấu cho biết phiếu không lưu thông tin này. Phiếu xuất ghi giá vốn, phiếu đổi trả ghi cách xử lý từng dòng và số tiền hoàn đã lưu.
+
 ### In hóa đơn tại quầy
 
 Vào **Hóa đơn**, chọn số hóa đơn rồi chọn **Xem trước hóa đơn → In hóa đơn**. Chọn khổ giấy nhiệt 80 mm, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt. Phiếu tính tiền Nhà sách Lạc Việt hiện số ca theo ngày làm việc nếu hóa đơn có ca. Mã hàng ưu tiên mã vạch, tiếp theo là ISBN rồi đến mã sản phẩm. Trên hóa đơn có khuyến mãi, thành tiền từng dòng đã trừ phần giảm giá tương ứng.

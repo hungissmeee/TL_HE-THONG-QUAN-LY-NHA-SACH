@@ -1,7 +1,8 @@
+import { VoucherPrint } from "./VoucherPrint";
 import { Pagination, usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { useEffect, useMemo, useState } from "react";
-import { FileClock, Link2, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { FileClock, Link2, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
 import { issueUrl, IssueRecovery, joinIssue, kinds, localIssue, startIssue, type Session } from "./IssueDraft";
@@ -75,7 +76,7 @@ function IssueDetails({code,canCancel,close,cancelled,edit}:{
       {reason===null?<div className="modal-actions">
         {data.permissions?.can_edit_header&&<button className="secondary-button" disabled={busy} onClick={openEdit}><Pencil size={15}/>Chỉnh sửa</button>}
         {(data.permissions?.can_cancel??canCancel)&&!data.cancelled_at&&<button disabled={busy} onClick={()=>setReason("")} className="danger-button"><Trash2 size={15}/>Hủy phiếu xuất</button>}
-        <button className="secondary-button" disabled={busy} onClick={()=>window.print()}><Printer size={15}/>In</button>
+        <VoucherPrint kind="issue" data={data} operation={kinds[data.kind]} disabled={busy}/>
         <button className="secondary-button" disabled={busy} onClick={close}>Đóng</button>
       </div>:<div className="issue-cancel">
         <label>Lý do hủy phiếu<textarea autoFocus required rows={2} disabled={busy} maxLength={255} value={reason} onChange={e=>setReason(e.target.value)}/></label>

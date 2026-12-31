@@ -478,6 +478,52 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
   }
 });
 
+async function printVoucher(page: import("@playwright/test").Page, heading: string, creator: string) {
+  const paper = page.locator("body > .voucher-print");
+  await expect(paper).toBeHidden();
+  await page.evaluate(() => { window.print = () => { document.title = "Đang in"; }; });
+  await page.getByRole("dialog").getByRole("button",{name:"In",exact:true}).click();
+  await expect(page).toHaveTitle("Đang in");
+  await page.emulateMedia({media:"print"});
+  await expect(page.locator("#root")).toBeHidden();
+  await expect(paper.locator("h1")).toHaveText(heading);
+  await expect(paper.locator("h1")).toBeVisible();
+  await expect(paper.locator(".voucher-signatures b")).toHaveText(
+    ["Người lập chứng từ","Thủ kho","Người giao","Người nhận","Thủ trưởng đơn vị"]);
+  await expect(paper.locator(".voucher-signatures strong")).toHaveCount(1);
+  await expect(paper.locator(".voucher-signatures > div:first-child strong")).toHaveText(creator);
+  await expect(paper.locator("button, img, .modal-actions")).toHaveCount(0);
+  return paper;
+}
+
+test("import voucher prints the original creator, VAT-inclusive amounts and all rows on A4",async ({page})=>{
+  await mockManagerSession(page);
+  const header = {mapn:"PN000307",ngaynhap:"2026-10-15T09:00:00",manv:"NV07",tennv:"Nguyễn Minh An",
+    mancc:"NCC19",tenncc:"Nhà cung cấp mẫu",diachi:"Huế",loai:"Nhập mua",shdncc:"HD-307",status:1,total:"888000.00"};
+  const items = Array.from({length:80},(_,i)=>({masp:"SP"+(i+1),tensp:"Vở bài tập",dvt:"Cuốn",quantity:1,
+    price:i<40 ? "11000.00" : "11200.00", vat:i<40 ? 10 : 0}));
+  await page.route("**/api/v1/imports/lookups",r=>r.fulfill({json:{employee:{},suppliers:[],products:[],import_types:[]}}));
+  await page.route("**/api/v1/imports?*",r=>r.fulfill({json:{items:[header]}}));
+  await page.route("**/api/v1/imports/PN000307",r=>r.fulfill({json:{
+    header:{...header,status:true},items,permissions:{has_later_stock_movement:true},
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
+  await page.getByRole("button",{name:header.mapn}).click();
+  await expect(page.getByRole("dialog").getByText("Có hiệu lực")).toBeVisible();
+  const paper = await printVoucher(page,"PHIẾU NHẬP KHO",header.tennv);
+  await expect(paper).not.toContainText("PHIẾU ĐÃ HỦY");
+  await expect(paper).toContainText("Ngày 15 tháng 10 năm 2026");
+  await expect(paper.locator("tbody tr")).toHaveCount(80);
+  await expect(paper.locator("tbody tr").last()).toContainText("SP80");
+  await expect(paper.locator(".voucher-totals dd")).toHaveText(["848,000","40,000","888,000"]);
+  await expect(paper.locator("footer em")).toHaveText("Tám trăm tám mươi tám nghìn đồng.");
+  expect(await paper.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.emulateMedia({media:"screen"});
+  await expect(paper).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("import list opens detail with one click and keeps the original supplier locked until changed", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
@@ -2312,6 +2358,9 @@ test("invoice creation still works on one device when the draft limit is reached
   await expect(thermalReceipt.locator(".receipt-summary .receipt-total td").last()).toHaveText("10,000");
   const previewFont = await thermalReceipt.evaluate(element => getComputedStyle(element).fontFamily);
   expect(previewFont).toContain("Tahoma");
+  await page.evaluate(() => { window.print = () => { document.title = "Đang in hóa đơn"; }; });
+  await preview.getByRole("button",{name:"In hóa đơn"}).click();
+  await expect(page).toHaveTitle("Đang in hóa đơn");
 
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
@@ -2345,6 +2394,25 @@ test("invoice creation still works on one device when the draft limit is reached
   await detail.getByLabel("Đóng",{exact:true}).click();
   await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
+test("return voucher prints exchange decisions and the recorded refund for a read-only user", async ({ page }) => {
+  await mockManagerSession(page);
+  const header={mapdt:"DT000777",ngay:"2026-12-02T08:00:00",mahd:"HD01",ngay_hd:"2026-12-01T11:15:00",
+    tennv:"Trần Minh",manv:"NV12",reason:"Lỗi in",refund:0,quantity:1};
+  const permissions={can_create:false,can_delete:false};
+  await page.route("**/api/v1/returns?*",r=>r.fulfill({json:{items:[header],permissions}}));
+  await page.route("**/api/v1/returns/DT000777",r=>r.fulfill({json:{header,permissions,items:[
+    {masp:"SP01",tensp:"Sách mẫu",quantity:1,condition:"Đã hỏng",action:"Đổi sản phẩm cùng mã"},
+  ]}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Đổi trả",exact:true}).click();
+  await page.getByRole("button",{name:header.mapdt}).click();
+  const paper=await printVoucher(page,"PHIẾU ĐỔI TRẢ",header.tennv);
+  await expect(paper).toContainText("HD01");
+  await expect(paper).toContainText("Đổi sản phẩm cùng mã");
+  await expect(paper.locator("footer em")).toHaveText("Không đồng.");
+  await expect(paper.locator(".voucher-totals dd")).toHaveText("0");
 });
 
 test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
@@ -3461,8 +3529,11 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
     header.status="DANG_CHUAN_BI";
     return route.fulfill({json:{status:header.status,shipment}});
   });
+  const labelURL = "https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=test";
+  await page.context().route(labelURL,r=>r.fulfill({contentType:"text/html",body:"Nhãn GHN mẫu"}));
   await page.route("**"+base+"/"+code+"/ghn/42/*",route=>{
     const action=route.request().url().split("/").pop()!;
+    if(action==="label")return route.fulfill({json:{url:labelURL}});
     actions.push(action);
     if(action==="sync"){
       shipment.ghn_status="waiting_to_return";shipment.status="GIAO_THAT_BAI";
@@ -3482,7 +3553,11 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-AUTO")).toBeVisible();
   await expect(dialog.getByRole("button",{name:"Tạo vận đơn GHN"})).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Bàn giao vận chuyển"})).toHaveCount(0);
-  await expect(dialog.getByRole("button",{name:"In nhãn A5"})).toBeVisible();
+  const popup=page.waitForEvent("popup");
+  await dialog.getByRole("button",{name:"In nhãn A5"}).click();
+  const label=await popup;
+  await expect(label).toHaveURL(labelURL);
+  await label.close();
   await expect(dialog.getByText(/Mô phỏng giao hàng/)).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Đã lấy hàng"})).toHaveCount(0);
   const again=dialog.getByRole("button",{name:"Yêu cầu GHN giao lại"});
@@ -5293,12 +5368,11 @@ test("stock issues filter, sort, print and edit with the original quantity and c
   await expect(page.locator(".issue-list tbody tr").first()).toContainText("PX01");
   await page.getByRole("button",{name:"PX02"}).click();
   const modal=page.locator(".issue-details");
-  await page.evaluate(()=>{window.print=()=>{document.title="Đang in";};});
-  await modal.getByRole("button",{name:"In",exact:true}).click();
-  await expect(page).toHaveTitle("Đang in");
-  await page.emulateMedia({media:"print"});
-  await expect(modal.getByText("SP01")).toBeVisible();
-  await expect(modal.getByRole("button",{name:"Chỉnh sửa"})).toHaveCount(0);
+  const paper=await printVoucher(page,"PHIẾU XUẤT KHO",row.employee_name);
+  await expect(modal).toBeHidden();
+  await expect(paper.getByText("SP01")).toBeVisible();
+  await expect(paper.locator(".voucher-totals dd")).toHaveText("40,000");
+  await expect(paper.locator("footer em")).toHaveText("Bốn mươi nghìn đồng.");
   await page.emulateMedia({media:"screen"});
   await modal.getByRole("button",{name:"Chỉnh sửa"}).click();
   const form=page.locator(".stock-issue");

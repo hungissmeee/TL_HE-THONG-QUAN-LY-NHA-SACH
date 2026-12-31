@@ -1,3 +1,4 @@
+import { VoucherPrint } from "./VoucherPrint";
 import { Pagination, usePagedRows } from "./Pagination";
 import { formatVietnamDateTime } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
@@ -64,7 +65,7 @@ type ReturnHeader = {
   tennv: string;
   ngay_hd: string | null;
 };
-type ReturnDetailData = { header: ReturnHeader; items: Array<{
+export type ReturnDetailData = { header: ReturnHeader; items: Array<{
   masp: string; tensp: string; quantity: number; condition: string; action: string;
   isbn?: string | null; publication_year?: number | null; publisher?: string | null;
   authors?: string | null; genres?: string | null; brand?: string | null;
@@ -404,6 +405,7 @@ function ReturnDetail({ data, error, onClose, onDelete }: {
         </table>
       </div>
       <div className="modal-actions">
+        <VoucherPrint kind="return" data={data}/>
         {data.permissions.can_delete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa phiếu và đảo tồn kho</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
       </div>
