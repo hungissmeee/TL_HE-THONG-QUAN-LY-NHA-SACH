@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
@@ -194,8 +195,8 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       <label>Tên chương trình *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
       {scope !== "items" && <label>{scope === "shipping" ? "Giảm phí vận chuyển (%) *" : "Tỷ lệ giảm (%) *"}<input type="number" min={scope === "pos" ? 0 : 0.01} max={scope === "pos" || scope === "shipping" ? 100 : 99.99} step="0.01" value={rate} onChange={event => setRate(event.target.value)} required/></label>}
       {!automatic && <label>Giá trị đơn tối thiểu (đ)
-        <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={minimum}
-          placeholder="Để trống nếu không giới hạn" onChange={e => setMinimum(e.target.value)}/>
+        <MoneyInput value={minimum}
+          placeholder="Để trống nếu không giới hạn" onChange={setMinimum}/>
         <small>{Number(minimum) > 0 ? "Áp dụng từ " + Number(minimum).toLocaleString("vi-VN") + " đ tiền hàng trước giảm, chưa tính phí giao." : "Để trống hoặc nhập 0 để áp dụng cho mọi giá trị đơn."}</small>
       </label>}
       {!automatic && scope !== "pos" && <label className="voucher-option"><input type="checkbox" checked={isPublic} onChange={e => setIsPublic(e.target.checked)}/>Công khai trong kho voucher Shop</label>}
@@ -214,16 +215,16 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
             {!isPublic && " Mã chưa công khai, khách cần tự nhập mã."}</small>
         </div>
         <label>Giảm tối đa mỗi đơn (đ)
-          <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={maximum}
-            placeholder="Không giới hạn" onChange={e => setMaximum(e.target.value)}/>
+          <MoneyInput value={maximum}
+            placeholder="Không giới hạn" onChange={setMaximum}/>
         </label>
         <label>Tổng số lượt dùng
           <input type="number" min={0} step={1} max={2147483647} inputMode="numeric" value={limit}
             placeholder="Không giới hạn" onChange={e => setLimit(e.target.value)}/>
         </label>
         <label>Ngân sách chương trình (đ)
-          <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={budget}
-            placeholder="Không giới hạn" onChange={e => setBudget(e.target.value)}/>
+          <MoneyInput value={budget}
+            placeholder="Không giới hạn" onChange={setBudget}/>
         </label>
         <label>Lượt mỗi tài khoản
           <input type="number" min={0} step={1} max={2147483647} inputMode="numeric" value={accountLimit}

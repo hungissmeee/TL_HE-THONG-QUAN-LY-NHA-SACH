@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { Pagination, usePagedRows } from "./Pagination";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
@@ -135,7 +136,7 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
       <TimeInput label="Giờ bắt đầu" showLabel value={startTime} onChange={setStartTime}/>
       <TimeInput label="Giờ kết thúc" showLabel value={endTime} onChange={setEndTime}/>
       <label>Tiền đầu ca (VNĐ) *
-        <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
+        <MoneyInput value={openingCash} onChange={setOpeningCash} required/>
       </label>
       <p className="muted">Giờ kết thúc sớm hơn giờ bắt đầu được tính sang hôm sau. Ca mới có thể bắt đầu đúng lúc ca trước kết thúc.</p>
       <ErrorText message={error}/>
@@ -175,7 +176,7 @@ function ClosingCash({ shift, onClose, onSaved }: {
     <form className="business-form" onSubmit={submit}>
       <div className="inline-notice">Ca {shift.soca} · {formatDate(shift.ngaylam)} · {formatTime(shift.tgmo)} – {formatTime(shift.tgdong)}</div>
       <label>Tổng tiền mặt cuối ca (VNĐ) *
-        <input type="number" min="0" step="0.01" autoFocus value={amount} onChange={event => setAmount(event.target.value)} placeholder="Nhập tổng tiền mặt"/>
+        <MoneyInput autoFocus value={amount} onChange={setAmount} placeholder="Nhập tổng tiền mặt" required/>
       </label>
       <p className="muted">Số tiền được ghi cho toàn bộ ca, không phải riêng một nhân viên. Sau khi lưu sẽ không thể ghi lại ca này.</p>
       <ErrorText message={error}/>

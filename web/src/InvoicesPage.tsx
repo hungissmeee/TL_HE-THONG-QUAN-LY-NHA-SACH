@@ -1,3 +1,4 @@
+import { MoneyInput, parseMoney } from "./MoneyInput";
 import { Pagination, usePagedRows } from "./Pagination";
 import { InvoiceCamera } from "./InvoiceCamera";
 import { formatVietnamDateTime as dateText, parseVietnamDate, vietnamDate, vietnamTime } from "./vietnamDates";
@@ -109,18 +110,6 @@ function PromotionField({promotions,value,grossCents,disabled,change,camera,setC
 function num(v:unknown){return Number(v||0)}
 function money(v:unknown){return new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:2}).format(num(v))}
 
-function parseCash(raw:string){
- const value=raw.trim();
- // Accept both 10.000,50 and 10,000.50. Never discard arbitrary separators.
- let normalized:string;
- if(/^\d+(?:[.,]\d{1,2})?$/.test(value))normalized=value.replace(",",".");
- else if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(value))normalized=value.replace(/\./g,"").replace(",",".");
- else if(/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(value))normalized=value.replace(/,/g,"");
- else if(/^\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,2})?$/.test(value))normalized=value.replace(/\s/g,"").replace(",",".");
- else return NaN;
- const amount=Number(normalized);
- return amount<1e13?amount:NaN;
-}
 function lineCents(price:unknown,quantity:number){
  return Math.round(num(price)*100)*quantity;
 }
@@ -244,7 +233,8 @@ function CreateInvoice({close,saved,initial,local,username}:{
  const missing=Math.max(0,Math.round(num(selectedPromotion?.minimum_subtotal)*100)-grossCents)/100;
  const rate=missing?0:num(selectedPromotion?.discount_rate);
  const {subtotal,discount,total}=invoiceTotals(grossLines,rate);
- const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
+ const cashValue=parseMoney(cash);
+ const cashNum=cashValue===null?NaN:Number(cashValue),change=Math.max(0,cashNum-total);
  function add(p:Product){
   const quantity=num(cart[p.masp]?.quantity)+1;
   if(locked || quantity>Math.min(p.stock,999999))return 0;
@@ -281,7 +271,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
   if(!validateCart()||invalidPromotion||missing>0)return;
   if(transfer&&total<=0){setError("Chỉ chuyển khoản khi tổng thanh toán lớn hơn 0.");return}
   if(transfer&&!gateway&&!window.confirm("Bạn đã kiểm tra tài khoản cửa hàng và nhận đủ "+money(total)+" chuyển khoản?"))return;
-  if(!transfer&&(!Number.isFinite(cashNum)||cashNum<total)){
+  if(!transfer&&(!Number.isFinite(cashNum)||cashNum>=1e13||cashNum<total)){
    setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
    return;
   }
@@ -362,7 +352,8 @@ function CreateInvoice({close,saved,initial,local,username}:{
     <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
    </div>
    <PaymentPicker method={method} mode={mode} disabled={locked||shared.busy} change={chooseMethod}/>
-   {!transfer&&<><label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" disabled={locked} maxLength={40} value={cash} onChange={e=>(draft?shared.cash.set:setCash)(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
+   {!transfer&&<><label className="pos-cash-field">Tiền khách đưa<MoneyInput aria-label="Tiền khách đưa" disabled={locked} allowFractionalPaste
+     value={cashValue??""} onChange={draft?shared.cash.set:setCash} placeholder="Nhập số tiền khách đưa"/></label>
    <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div></>}
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
    <div className="pos-actions">

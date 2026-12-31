@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "./api";
@@ -17,10 +18,11 @@ function DiscountFields({ rule, label, onChange, bulk = false }: {
   rule: Rule; label: string; onChange: (rule: Rule) => void; bulk?: boolean;
 }) {
   return <div className="voucher-discount">
-    <input aria-label={"Mức giảm " + label} type="number" value={rule.value} required={!bulk}
-      min={rule.kind === "percent" ? 0.01 : 1} step={rule.kind === "percent" ? 0.01 : 1}
-      max={rule.kind === "percent" ? 99.99 : undefined}
-      onChange={e => onChange({ ...rule, value: e.target.value })}/>
+    {rule.kind === "amount"
+      ? <MoneyInput aria-label={"Mức giảm " + label} value={rule.value} min={1} required={!bulk}
+          onChange={value => onChange({ ...rule, value })}/>
+      : <input aria-label={"Mức giảm " + label} type="number" value={rule.value} required={!bulk}
+          min={0.01} step={0.01} max={99.99} onChange={e => onChange({ ...rule, value: e.target.value })}/>}
     <select aria-label={"Kiểu giảm " + label} value={rule.kind}
       onChange={e => onChange({ kind: e.target.value as Kind, value: e.target.value === "amount" ? "10000" : "10" })}>
       <option value="percent">%</option><option value="amount">đ/món</option>

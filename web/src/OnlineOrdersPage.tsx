@@ -1,3 +1,4 @@
+import { MoneyInput } from "./MoneyInput";
 import { defaultPageSize, fetchPage, type PageSize, Pagination } from "./Pagination";
 import { vietnamTimeOptions } from "./vietnamDates";
 import { productDiscount } from "./productDiscount";
@@ -393,8 +394,8 @@ function InternalShippingControl() {
           : "Đang tắt · Bật để thử đặt đơn với phí cố định thay cho GHN."}</small>}
       </div>
       {settings?.available && !settings.enabled && <label>Phí mỗi đơn (đ)
-        <input type="number" min={1} max={5000000} required disabled={saving}
-          value={settings.fee || ""} onChange={event => setSettings({ ...settings, fee: Number(event.target.value) })} />
+        <MoneyInput min={1} max={5000000} required disabled={saving}
+          value={settings.fee || ""} onChange={fee => setSettings({ ...settings, fee: Number(fee) })} />
       </label>}
       <button className={active ? "secondary-button" : "primary-button"} disabled={!settings?.available || saving}>
         {saving ? "Đang lưu…" : active ? "Tắt giao nội bộ" : "Bật giao nội bộ"}
