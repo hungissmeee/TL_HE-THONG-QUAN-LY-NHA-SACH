@@ -125,7 +125,22 @@ class CaddyHttpsTests(unittest.TestCase):
             self.assertEqual(page.content, client.get(fallback).content)
             script = re.search(r'src="([^"]+\.js)"', page.text).group(1)
             self.assertTrue(script.startswith(prefix))
-            self.assertIn("javascript", client.get(script).headers["content-type"])
+            self.assertEqual(page.headers["x-content-type-options"], "nosniff")
+            self.assertEqual(page.headers["x-frame-options"], "DENY")
+            self.assertEqual(page.headers["referrer-policy"], "strict-origin-when-cross-origin")
+            self.assertEqual(client.head(fallback).headers["cache-control"], "no-store")
+            asset = client.get(script, headers={"Accept-Encoding": "identity"})
+            self.assertIn("javascript", asset.headers["content-type"])
+            self.assertIn("immutable", asset.headers["cache-control"])
+            meta = client.head(script, headers={"Accept-Encoding": "identity"})
+            self.assertEqual(meta.content, b"")
+            self.assertEqual(int(meta.headers["content-length"]), len(asset.content))
+            self.assertEqual(meta.headers["etag"], asset.headers["etag"])
+            check = client.get(script, headers={"If-None-Match": asset.headers["etag"], "Accept-Encoding": "identity"})
+            self.assertEqual(check.status_code, 304)
+            compressed = client.get(script, headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(compressed.headers["content-encoding"], "gzip")
+            self.assertEqual(compressed.content, asset.content)
         image = images / "SP502.webp"
         for prefix in ("/", "/admin/"):
             for asset in ("assets/missing-A1B2C3D4.js", "missing.css", "assets/products/missing.jpg"):
@@ -137,9 +152,12 @@ class CaddyHttpsTests(unittest.TestCase):
         self.assertEqual(client.get("/api").status_code, 404)
         path = "/assets/products/SP502.webp"
         self.assertEqual(client.get(path).status_code, 404)
+        validators = {}
         for content in (b"first", b"other"):
             image.write_bytes(content)
-            result = client.get(path)
+            result = client.get(path, headers=validators)
+            validators = {"If-None-Match": result.headers["etag"], "If-Modified-Since": result.headers["last-modified"]}
+            self.assertEqual(client.get("/admin" + path, headers=validators).content, content)
             self.assertEqual(result.status_code, 200)
             self.assertEqual(result.headers["content-type"], "image/webp")
             self.assertEqual(result.headers["cache-control"], "no-store")
