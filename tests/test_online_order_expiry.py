@@ -104,6 +104,17 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         self.assertIn("sau 24 giờ", statements)
         self.assertEqual(connection.fake_cursor.statements[1][1], (500,))
 
+    def test_completion_uses_only_updated_orders_for_history_in_one_batch(self):
+        connection = FakeConnection([(str(i),) for i in range(100)])
+        self.assertEqual(complete_delivered_online_orders(lambda: connection), 100)
+        self.assertEqual(len(connection.fake_cursor.statements), 2)
+        batch, args = connection.fake_cursor.statements[1]
+        self.assertIn("OUTPUT INSERTED.MADH INTO @completed", batch)
+        self.assertIn("FROM @completed", batch)
+        self.assertIn("ORDER BY D.NGAYCAPNHAT, D.MADH", batch)
+        self.assertIn("vw_TrangThaiTraOnline", batch)
+        self.assertEqual(args, (100,))
+
     def test_auto_completion_returns_zero_when_no_delivered_orders_are_due(self):
         connection = FakeConnection([])
 

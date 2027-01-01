@@ -148,52 +148,37 @@ def complete_delivered_online_orders(
             raise RuntimeError("Không lấy được khóa hoàn tất đơn hàng online.")
 
         cursor.execute("""
-            SELECT TOP (?)
-                D.MADH
-            FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
-            WHERE D.TRANGTHAI = 'DA_GIAO'
-              AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH=D.MADH)
-              AND EXISTS (
-                  SELECT 1
-                  FROM dbo.VAN_DON AS V WITH (UPDLOCK, HOLDLOCK)
-                  WHERE V.MADH = D.MADH
-                    AND V.TRANGTHAI = 'GIAO_THANH_CONG'
-                    AND V.NGAY_GIAO_THANH_CONG IS NOT NULL
-                    AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, DATEADD(HOUR, 7, SYSUTCDATETIME()))
-              )
-            ORDER BY D.NGAYCAPNHAT, D.MADH;
-        """, batch_size)
-        delivered_orders = [str(row[0]) for row in cursor.fetchall()]
-
-        completed_count = 0
-        for order_code in delivered_orders:
-            cursor.execute("""
-                UPDATE dbo.DON_HANG_ONLINE
-                SET TRANGTHAI = 'DA_HOAN_TAT',
-                    NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
-                WHERE MADH = ?
-                  AND TRANGTHAI = 'DA_GIAO'
-                  AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH=dbo.DON_HANG_ONLINE.MADH)
+            SET NOCOUNT ON;
+            DECLARE @completed TABLE (MADH VARCHAR(24) PRIMARY KEY);
+            ;WITH Due AS (
+                SELECT TOP (?) D.MADH, D.TRANGTHAI, D.NGAYCAPNHAT
+                FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
+                WHERE D.TRANGTHAI = 'DA_GIAO'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH = D.MADH)
                   AND EXISTS (
                       SELECT 1
-                      FROM dbo.VAN_DON AS V
-                      WHERE V.MADH = dbo.DON_HANG_ONLINE.MADH
+                      FROM dbo.VAN_DON AS V WITH (UPDLOCK, HOLDLOCK)
+                      WHERE V.MADH = D.MADH
                         AND V.TRANGTHAI = 'GIAO_THANH_CONG'
                         AND V.NGAY_GIAO_THANH_CONG IS NOT NULL
                         AND V.NGAY_GIAO_THANH_CONG <= DATEADD(hour, -24, DATEADD(HOUR, 7, SYSUTCDATETIME()))
-                  );
-            """, order_code)
-            if cursor.rowcount == 1:
-                cursor.execute("""
-                    INSERT INTO dbo.LICH_SU_DON_HANG
-                        (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
-                         NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
-                    VALUES (?, 'DA_GIAO', 'DA_HOAN_TAT', 'HE_THONG',
-                            N'BOOKHUB_AUTO_COMPLETE',
-                            N'Hệ thống tự động hoàn tất đơn sau 24 giờ kể từ khi giao thành công.');
-                """, order_code)
-                completed_count += 1
+                  )
+                ORDER BY D.NGAYCAPNHAT, D.MADH
+            )
+            UPDATE Due
+            SET TRANGTHAI = 'DA_HOAN_TAT', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
+            OUTPUT INSERTED.MADH INTO @completed;
 
+            DECLARE @expected INT = @@ROWCOUNT;
+            INSERT INTO dbo.LICH_SU_DON_HANG
+                (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+            SELECT MADH, 'DA_GIAO', 'DA_HOAN_TAT', 'HE_THONG', N'BOOKHUB_AUTO_COMPLETE',
+                   N'Hệ thống tự động hoàn tất đơn sau 24 giờ kể từ khi giao thành công.'
+            FROM @completed;
+            IF @@ROWCOUNT <> @expected THROW 54098, N'Thiếu lịch sử hoàn tất đơn hàng.', 1;
+            SELECT @expected;
+        """, batch_size)
+        completed_count = cursor.fetchone()[0]
         connection.commit()
         return completed_count
     except Exception:
