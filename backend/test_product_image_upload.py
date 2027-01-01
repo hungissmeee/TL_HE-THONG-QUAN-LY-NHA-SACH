@@ -99,6 +99,7 @@ class ProductImageRevisionTests(unittest.TestCase):
         self.enterContext(patch.object(products, "require_page"))
         self.enterContext(patch.object(products, "_service"))
         self.enterContext(patch.object(products.SanPhamRepository, "_connection", return_value=db))
+        db.cursor.return_value.fetchone.return_value = (False,)
         db.commit.side_effect = RuntimeError("commit failed")
         with self.assertLogs(products.logger, level="ERROR"), self.assertRaises(HTTPException):
             products.make_product_image_primary("SP502", 1, Mock())
@@ -108,6 +109,20 @@ class ProductImageRevisionTests(unittest.TestCase):
         after = products.product_image_revision(Response())
         self.assertEqual(before["files"], after["files"])
         self.assertNotEqual(before["catalog"], after["catalog"])
+
+
+    def test_single_scan_on_concurrent_cold_requests(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        barrier = Barrier(16)
+        def read(_):
+            barrier.wait()
+            return products.product_image_revision(Response())
+        products._image_revision.cache_clear()
+        with patch.object(products.time, "monotonic", return_value=2), ThreadPoolExecutor(16) as pool:
+            snapshots = list(pool.map(read, range(16)))
+        self.assertEqual(snapshots, [snapshots[0]] * 16)
+        self.assertEqual(products._image_revision.cache_info().misses, 1)
 
 
 class ProductImageValidationTests(unittest.TestCase):

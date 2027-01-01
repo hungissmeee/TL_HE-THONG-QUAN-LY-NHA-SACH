@@ -2510,6 +2510,9 @@ test("a missing cover returns, changes in place and disappears without reloading
   await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{
     items:[{...product,product_code:"SP502",image_url:primary}],
   }}));
+  await page.route("**/api/v1/storefront/product-covers?*",route=>route.fulfill({json:{
+    items:[{product_code:"SP502",image_url:primary?"/assets/products/SP001.webp":null}],
+  }}));
   await page.route("**/assets/products/SP502.webp*",route=>width?route.fulfill({
     contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="40"/>',
   }):route.fulfill({status:404}));

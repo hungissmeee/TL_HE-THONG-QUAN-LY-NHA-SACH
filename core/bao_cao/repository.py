@@ -8,17 +8,31 @@ from core.sql_support import resolve_connection
 class BaoCaoRepository:
     """Chỉ truy vấn dữ liệu báo cáo; không chứa logic giao diện."""
 
-    def __init__(self, connection_source):
+    def __init__(self, connection_source, *, stream=False):
         self.connection_source = connection_source
+        self.stream = stream
+
+    @staticmethod
+    def _stream(cursor):
+        try:
+            while batch := cursor.fetchmany(256):
+                yield from batch
+        finally:
+            cursor.close()
 
     def _fetch_all(self, sql, params=()):
         connection = resolve_connection(self.connection_source)
         cursor = connection.cursor()
         try:
             cursor.execute(sql, params)
+            if self.stream:
+                rows = self._stream(cursor)
+                cursor = None  # the iterator now owns it
+                return rows
             return cursor.fetchall()
         finally:
-            cursor.close()
+            if cursor is not None:
+                cursor.close()
 
     def _fetch_one(self, sql, params=()):
         rows = self._fetch_all(sql, params)

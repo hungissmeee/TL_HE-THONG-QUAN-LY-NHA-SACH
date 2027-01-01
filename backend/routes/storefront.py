@@ -1256,6 +1256,18 @@ def list_store_products(
         cursor.close()
 
 
+@router.get("/product-covers")
+def get_product_covers(code: list[str] = Query(min_length=1, max_length=100), connection=Depends(get_online_db)):
+    from backend.storefront_catalog import product_covers
+    cursor = connection.cursor()
+    try:
+        return product_covers(cursor, code, public=True)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        cursor.close()
+
+
 @router.get("/products/{product_key}")
 def get_store_product(product_key: str, connection=Depends(get_online_db)):
     product_code = product_code_from_url_key(product_key)

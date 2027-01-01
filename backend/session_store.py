@@ -200,6 +200,12 @@ class SessionStore:
 
     def update_principal(self, session_id: str, record: dict[str, Any], principal: dict[str, Any]) -> None:
         if self.persistent:
+            # load(touch=True) already recorded activity. Still recheck revocation
+            # after SQL authentication, even for an unchanged principal.
+            if record.get("principal") == principal:
+                if not self.is_active(session_id):
+                    raise RuntimeError("Phiên đăng nhập đã hết hạn.")
+                return
             connection = self._connect()
             cursor = connection.cursor()
             try:

@@ -10,7 +10,7 @@ import { VoucherShelf, usePublicVouchers, type VoucherQuote } from "./VoucherShe
 import { QuantityInput } from "./QuantityInput";
 import { PasswordField } from "./PasswordField";
 import { useLatestRequest } from "./useLatestRequest";
-import { imageSource, useProductImageRevision } from "./productImages";
+import { imageSource, refreshCovers, useProductImageRevision } from "./productImages";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
 import { canSelfShip, ReturnHistory, SelfShipmentForm, type Returns } from "./OrderSupport";
@@ -1346,12 +1346,9 @@ function StorefrontApp(){
       setDetail(current=>current===detail?{...current,images:item.images,group:item.group,image_url:item.image_url}:current);
     }else if(isCatalog&&products.length){
       // Preserve the current filters, loaded pages and scroll position.
-      const covers=new Map<string,string|null>();
-      for(let offset=0;offset<products.length;offset+=PAGE_SIZE){
-        const {items}=await api<{items:Product[]}>("/products?"+catalogParams(offset),{signal});
-        if(signal.aborted)return;
-        for(const item of items)covers.set(item.product_code,item.image_url);
-      }
+      const covers=await refreshCovers(products.map(item=>item.product_code),params=>
+        api("/product-covers?"+params,{signal}));
+      if(signal.aborted)return;
       setProducts(current=>current===products?current.map(item=>covers.has(item.product_code)
         ?{...item,image_url:covers.get(item.product_code)??null}:item):current);
     }

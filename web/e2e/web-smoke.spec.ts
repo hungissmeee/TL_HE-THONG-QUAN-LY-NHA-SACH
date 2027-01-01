@@ -1245,6 +1245,9 @@ test("product list recovers a missing file and follows primary changes with sear
     masp:"SP502",tensp:"Komi",loai:"Sách",dvt:"Quyển",giaban:25000,slton:1,
     image_url:primary?"/assets/products/SP001.webp":null,
   }]}}));
+  await page.route("**/api/v1/products/product-covers?*",route=>route.fulfill({json:{
+    items:[{product_code:"SP502",image_url:primary?"/assets/products/SP001.webp":null}],
+  }}));
   await page.route("**/assets/products/SP502.webp*",route=>added?route.fulfill({
     contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="40"/>',
   }):route.fulfill({status:404}));

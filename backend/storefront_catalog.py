@@ -87,6 +87,20 @@ _PRODUCT_TYPE = """
 """
 
 
+def product_covers(cursor, codes, *, public):
+    if not codes or len(codes) > 100 or any(not code or len(code) > 20 for code in codes):
+        raise ValueError("Danh sách mã sản phẩm không hợp lệ.")
+    visibility = "AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0" if public else ""
+    cursor.execute(f"""
+        SELECT SP.MASP, A.URL_ANH
+        FROM dbo.SAN_PHAM SP
+        {_PRIMARY_IMAGE}
+        WHERE SP.IS_DELETED = 0 {visibility}
+          AND SP.MASP IN (SELECT MASP FROM OPENJSON(?) WITH (MASP VARCHAR(20) '$'))
+    """, json.dumps(codes))
+    return {"items": [{"product_code": code, "image_url": url} for code, url in cursor.fetchall()]}
+
+
 def available_stock(cursor, product_code: str) -> int | None:
     """Trả về None nếu sản phẩm không còn bán online."""
     cursor.execute(f"""

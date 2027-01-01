@@ -8,7 +8,7 @@ from backend.sql_identity import IdentityError, read_sql_principal
 
 class FakeCursor:
     def __init__(self, identity, employee):
-        self.rows = [identity, employee]
+        self.rows = [identity + (employee or (None,) * 4) if identity else None]
         self.index = -1
         self.close = Mock()
 

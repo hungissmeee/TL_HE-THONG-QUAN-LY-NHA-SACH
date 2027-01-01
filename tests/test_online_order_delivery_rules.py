@@ -44,7 +44,7 @@ class OrderDeliveryRulesTests(unittest.TestCase):
         cursor = ctx.db.get_connection.return_value.cursor.return_value
         cursor.fetchall.return_value = [
             ("DH01", datetime(2027, 1, 1, 0, 15), "Nguyen", "0912345678", 10000, "CHO_XAC_NHAN",
-             "COD_CHO_THU", "COD", 1, 1, None, None, None, None, None)
+             "COD_CHO_THU", "COD", 1, 1, None, None, None, None, None, 1)
         ]
         cursor.fetchone.return_value = (1,)
         app = FastAPI()
@@ -56,7 +56,9 @@ class OrderDeliveryRulesTests(unittest.TestCase):
         created = response.json()["items"][0]["created_at"]
         self.assertEqual(created, "2027-01-01T00:15:00+07:00")
         lower, upper = datetime(2027, 1, 1), datetime(2027, 1, 2)
-        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(cursor.execute.call_count, 1)
+        self.assertEqual(response.json()["total"], 1)
+        self.assertIn("COUNT_BIG(*) OVER ()", cursor.execute.call_args.args[0])
         for call in cursor.execute.call_args_list:
             self.assertEqual(call.args[7:11], (lower, lower, upper, upper))
             self.assertIn("D.NGAYDAT >= ?", call.args[0])

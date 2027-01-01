@@ -103,6 +103,22 @@ class HoaDonRepository:
         finally:
             cursor.close()
 
+    def sale_terms(self, codes):
+        """Read authoritative price, tax and availability only for this basket."""
+        cursor = self._connection().cursor()
+        try:
+            cursor.execute("""
+                SELECT V.MASP, V.GIABAN, V.SL_KHA_DUNG, V.VAT
+                FROM dbo.vw_ThongTinSanPham V
+                WHERE V.IS_DELETED = 0 AND V.SL_KHA_DUNG > 0 AND V.GIABAN > 0
+                  AND V.MASP IN (SELECT MASP FROM OPENJSON(?)
+                                 WITH (MASP VARCHAR(20) '$'))
+            """, json.dumps(list(dict.fromkeys(codes))))
+            return {str(code): {"price": price, "stock": stock, "vat": vat}
+                    for code, price, stock, vat in cursor.fetchall()}
+        finally:
+            cursor.close()
+
     def list_available_products(self):
         conn = self._connection()
         cursor = conn.cursor()

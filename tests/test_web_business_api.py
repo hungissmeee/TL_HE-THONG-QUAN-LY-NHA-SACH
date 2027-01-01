@@ -75,6 +75,10 @@ class FakeInvoiceService:
     def list_active_promotions(self):
         return [("KM01", "Khuyến mãi 10%", Decimal("10"), 200)]
 
+    def sale_terms(self, codes):
+        requested = set(codes)
+        return {item["masp"]: item for item in self.list_available_products() if item["masp"] in requested}
+
     def list_available_products(self):
         return [
             {"masp": "SP001", "tensp": "Sách A", "dvt": "Cuốn", "price": Decimal("100"), "stock": 4, "vat": Decimal("8"), "barcode": "123", "isbn": "978000"},

@@ -380,10 +380,10 @@ def _run_report(
     threshold: int,
     status: str,
     plan: tuple[date, int, int, int],
-    years: int, tier: int,
+    years: int, tier: int, *, stream=False,
 ):
     definition = _get_report(report_key)
-    service = _service(context)
+    service = BaoCaoService(BaoCaoRepository(context.db, stream=True)) if stream else _service(context)
     method = definition["method"]
 
     try:
@@ -416,15 +416,43 @@ def _run_report(
         raise HTTPException(status_code=400, detail="Không thể tải dữ liệu báo cáo. Hãy kiểm tra tham số và quyền SQL Server.") from exc
 
 
-def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
+def _payload(report_key: str, definition: dict, rows, period: str, page=1, page_size=None) -> dict:
     headers = list(definition["headers"])
     if definition.get("period"):
         headers[0] = PERIOD_LABELS[period]
     if report_key in {"daily_sales", "sales_detail", "sales_time", "sales_employee", "revenue", "cash_flow"}:
         headers[-2:] = ["Thu tiền mặt tại quầy", "Thu chuyển khoản tại quầy"]
-    rows = rows or []
-    if any(len(row) != len(headers) for row in rows):
-        raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
+    # Aggregate original values once (before flash formatting or JSON conversion).
+    # Retain at most the requested and last pages when streaming an ODBC cursor.
+    sums = {col: Decimal(0) for col in definition.get("sum_cols", [])}
+    selected, last = [], []
+    count = included_count = 0
+    missing_revenue = False
+    daily = definition["method"] == "daily_sales_report"
+    try:
+        for row in rows or ():
+            if len(row) != len(headers):
+                raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
+            if page_size and count % page_size == 0:
+                last = []
+            if page_size:
+                last.append(row)
+            if not page_size or count // page_size == page - 1:
+                selected.append(row)
+            count += 1
+            if daily and str(row[10]).strip().casefold() != "hợp lệ":
+                continue
+            if report_key != "stock_card" or str(row[5]).strip() != "Số dư đầu kỳ":
+                included_count += 1
+            if report_key == "revenue" and row[3] is None:
+                missing_revenue = True
+            for col in sums:
+                sums[col] += Decimal(str(row[col] or 0))
+    finally:
+        if hasattr(rows, "close"):
+            rows.close()
+    rows = selected or last
+    totals = {col: _json_value(value) for col, value in sums.items()}
     if report_key == "flash":
         # Cùng cách hiển thị cho bảng và Excel, dùng tiền giảm trước voucher trên từng dòng.
         rows = [list(row) for row in rows]
@@ -434,18 +462,11 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
                 if row[4] and row[5]:
                     rate = Decimal(str(row[5])) * 100 / Decimal(str(row[4]))
                     row[8] = "Giảm " + f"{rate:.2f}".rstrip("0").rstrip(".").replace(".", ",") + "%"
-    included = rows
-    if definition["method"] == "daily_sales_report":
-        included = [row for row in rows if str(row[10]).strip().casefold() == "hợp lệ"]
-    totals = {
-        column: _json_value(sum((Decimal(str(row[column] or 0)) for row in included), Decimal(0)))
-        for column in definition.get("sum_cols", [])
-    }
     note = definition.get("note", "")
     if report_key in ("daily_sales", "sales_detail", "sales_time", "sales_employee", "cash_flow",
                       "revenue", "revenue_by_shift", "shift", "shift_history"):
         note += " Hai cột tiền mặt và chuyển khoản chỉ tính tại quầy sau giảm, trước hoàn. Chuyển khoản gồm cả VNPAY tại quầy."
-    if report_key == "revenue" and any(row[3] is None for row in rows):
+    if missing_revenue:
         totals[3] = totals[6] = None
         note = "Thiếu giá vốn Shop nên để trống giá vốn và lợi nhuận của kỳ liên quan và tổng cộng. " + note
     if report_key in ("actual_profit", "voucher"):
@@ -455,6 +476,8 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
             note = f"Thiếu giá vốn cho {int(totals[missing])} dòng Shop. Để trống giá vốn và lợi nhuận chưa đủ dữ liệu. " + note
     return {
         "key": report_key,
+        **({"page": min(page, max(1, (count + page_size - 1) // page_size)), "page_size": page_size,
+            "row_count": count, "included_count": included_count} if page_size else {}),
         "totals": totals,
         "note": note,
         "today_only": bool(definition.get("today_only")),
@@ -581,7 +604,7 @@ def _report_parameters(
     keyword: str,
     threshold: int,
     status: str,
-    history=DEFAULT_SALES_DAYS, coverage=DEFAULT_COVERAGE_DAYS, reserve=DEFAULT_RESERVE, years=1, tier=0,
+    history=DEFAULT_SALES_DAYS, coverage=DEFAULT_COVERAGE_DAYS, reserve=DEFAULT_RESERVE, years=1, tier=0, page=1, page_size=None,
 ):
     require_page(context, "report_center")
     definition = _get_report(report_key)
@@ -597,8 +620,14 @@ def _report_parameters(
         raise HTTPException(status_code=422, detail="Ngày báo cáo nằm ngoài phạm vi hỗ trợ.")
 
     rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status,
-                       (today, history, coverage, reserve), years, tier)
-    payload = _payload(report_key, definition, rows, period)
+                       (today, history, coverage, reserve), years, tier, stream=bool(page_size))
+    try:
+        payload = _payload(report_key, definition, rows, period, page, page_size)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể đọc kết quả báo cáo %s", report_key)
+        raise HTTPException(400, "Không thể đọc kết quả báo cáo.") from exc
     payload["start_date"] = start_date.isoformat() if start_date else None
     payload["end_date"] = end_date.isoformat() if end_date else None
     if start_date and end_date:
@@ -619,7 +648,7 @@ def _report_parameters(
                       "promotion", "revenue", "return_detail", "cash_flow"}:
         caption += " · Tại quầy + Shop"
     if report_key == "online_sales":
-        caption += f" · {len(payload['rows'])} đơn giao thành công"
+        caption += f" · {payload.get('row_count', len(payload['rows']))} đơn giao thành công"
     if definition.get("period"):
         caption += " · Theo " + PERIOD_LABELS[period].lower()
     if definition.get("stock_filter"):
@@ -691,6 +720,8 @@ def get_report(
     history: int = Query(default=DEFAULT_SALES_DAYS, ge=1, le=365),
     coverage: int = Query(default=DEFAULT_COVERAGE_DAYS, ge=1, le=365),
     reserve: int = Query(default=DEFAULT_RESERVE, ge=0, le=100000),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=100),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier)
+    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier, page, page_size)

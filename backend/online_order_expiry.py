@@ -33,6 +33,9 @@ def expire_unpaid_vnpay_orders(
             raise RuntimeError("Không lấy được khóa xử lý giữ hàng online.")
 
         cursor.execute("""
+            SET NOCOUNT ON;
+            DECLARE @due TABLE (MADH VARCHAR(24) PRIMARY KEY, OLD_STATUS VARCHAR(32));
+            INSERT @due
             SELECT TOP (?)
                 D.MADH, D.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
@@ -61,14 +64,41 @@ def expire_unpaid_vnpay_orders(
                     )
               )
             ORDER BY D.NGAYDAT, D.MADH;
+
+            DECLARE @expected INT = @@ROWCOUNT;
+            IF @expected > 0
+            BEGIN
+                DECLARE @now DATETIME2 = DATEADD(HOUR, 7, SYSUTCDATETIME());
+                UPDATE G
+                SET TRANGTHAI = CASE WHEN D.HAN_GIU <= @now THEN 'HET_HAN'
+                                     ELSE 'DA_GIAI_PHONG' END, NGAYCAPNHAT = @now
+                FROM dbo.GIU_HANG_DON_HANG G
+                JOIN @due B ON B.MADH = G.MADH
+                JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                WHERE G.TRANGTHAI = 'DANG_GIU';
+
+                UPDATE P SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = @now
+                FROM dbo.vw_GiaoDichShop P JOIN @due B ON B.MADH = P.MADH
+                WHERE P.PHUONG_THUC IN ('VNPAY', 'COD') AND P.TRANGTHAI = 'CHO_THANH_TOAN';
+
+                UPDATE D SET TRANGTHAI = 'DA_HUY', TRANGTHAI_THANH_TOAN = 'HET_HAN',
+                             NGAYCAPNHAT = @now
+                FROM dbo.DON_HANG_ONLINE D JOIN @due B ON B.MADH = D.MADH
+                WHERE D.TRANGTHAI = B.OLD_STATUS
+                  AND D.TRANGTHAI_THANH_TOAN IN ('CHO_THANH_TOAN', 'COD_CHO_THU');
+                IF @@ROWCOUNT <> @expected THROW 54099, N'Lô đơn hết hạn đã thay đổi.', 1;
+
+                INSERT INTO dbo.LICH_SU_DON_HANG
+                    (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+                SELECT MADH, OLD_STATUS, 'DA_HUY', 'HE_THONG', N'BOOKHUB_EXPIRY',
+                       N'Đơn hết hạn giữ hàng. Hệ thống tự động hủy đơn và giải phóng giữ hàng.'
+                FROM @due;
+            END;
+            SELECT @expected;
         """, batch_size)
-        expired_orders = cursor.fetchall()
-
-        for order_code, previous_status in expired_orders:
-            reservations.expire_order(cursor, order_code, previous_status)
-
+        expired = cursor.fetchone()[0]
         connection.commit()
-        return len(expired_orders)
+        return expired
     except Exception:
         connection.rollback()
         raise
