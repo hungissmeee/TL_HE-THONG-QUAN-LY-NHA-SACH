@@ -2842,7 +2842,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.execute("""
                 SET NOCOUNT ON;
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
-                VALUES ('PG10K', N'Sách', N'Cuốn', 100.25, 200, 0, 0);
+                VALUES ('PG10K', N'Sách', N'Cuốn', 100.25, 200, 10000, 0);
                 SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY A.object_id, B.object_id) AS N
                 INTO #PG10K FROM sys.all_objects A CROSS JOIN sys.all_objects B;
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
@@ -2854,12 +2854,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 SET NOCOUNT OFF;
                 EXECUTE AS USER='admin';
             """)
+            self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PG10K'").fetchval(), 0)
             args = ("2040-12-31", "2040-12-31")
             full = list(BaoCaoRepository(db, stream=True).daily_sales_report(*args))
             self.assertEqual(len(full), 10001)
             for page in (1, 99, 1000000):
                 rows = BaoCaoRepository(db, stream=True, page=(page, 30)).daily_sales_report(*args)
                 self.assertEqual((rows.count, rows.included), (10001, 10000))
+                self.assertEqual(rows.sums, (10000, 2000000, 0, 2000000, 0, 2000000, 2000000, 0))
                 self.assertEqual(
                     _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
                     _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
