@@ -1,4 +1,96 @@
-# BookHub Online · Kết quả kiểm chứng PR #43
+# BookHub Online · Kiểm chứng sau khi gộp #43
+
+[PR #44](https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH/pull/44) · Nền `main@32a327e` · Lab ngày 01/01/2027 GMT+7 · Một worker. Chưa triển khai.
+
+**Dự báo và cảnh báo giảm trên 80% lượt đọc logic ở cả hai bộ dữ liệu.** Kết quả chỉ áp dụng cho các truy vấn ghi trong bảng. Ba báo cáo phân trang của #43 vẫn chưa qua ngưỡng giảm 30%. Báo cáo theo từng thay đổi, kết quả chạy lại và trạng thái CI được liên kết trong PR. Thời gian phản hồi còn biến động và có trường hợp chậm hơn.
+
+## Lịch sử 365 ngày và chi phí SQL
+
+SQL Server 2022 Developer 16.0.4335.5, ODBC 18.7, pyodbc 5.5, Python 3.12, FastAPI 0.141.1. SQL nghe riêng trên loopback, bộ nhớ giới hạn 3.456 MB, MAXDOP 2 cho hai DB đọc trong lab. Không đề xuất đổi cấu hình máy chạy thật. Tài nguyên máy dùng chung. Một số lượt trùng với kiểm thử Python.
+
+- S gồm 10.000 SKU, 20.000 hóa đơn, 2.000 đơn giao thành công. L gồm 50.000 SKU, 100.000 hóa đơn, 10.000 đơn giao thành công. Tạo mới từ script, chỉ dùng dữ liệu tổng hợp. Công thức cố định dồn 60% lượt chọn vào 5% mã đầu, 10% mã thuộc nhóm đôi. Mỗi SKU có một phiếu nhập cách ngày chốt 0–539 ngày. POS có 1–3 cuốn mỗi hóa đơn. Đơn Shop có COD đã thu hoặc chờ thu, giảm giá 20. Chưa mô phỏng đầy đủ giỏ nhiều dòng, hoàn trả, thay vận đơn và chiến dịch khuyến mãi trong tải lớn.
+- `d63d385`, `database/script.sql` từ dòng 7180. Chỉ trong `fn_BanRongSanPham`, xếp vận đơn theo từng đơn bằng `NGAYTAO DESC, MAVD DESC` rồi xét trạng thái và khoảng ngày nửa mở. Giữ nguyên view dùng chung. Kế hoạch cũ thực thi Index Spool 2.000 hoặc 10.000 lần. Kế hoạch mới bỏ thao tác này, đồng thời tăng mức cấp bộ nhớ ở một số ca. Không thêm index, quyền hoặc thay transaction.
+- `tests/sqlserver_integration.py` từ dòng 1983 ở mốc này kiểm cùng thời điểm, vận đơn chèn muộn có ngày tạo cũ, giao lúc 23:59:59.999 và 00:00 hôm sau qua thủ tục theo giờ. CI ở `d63d385` qua 60 bài tích hợp SQL và 22 bài cấu trúc, gồm kiểm quyền.
+- Cài hai bộ định nghĩa A/B mang tên riêng trên cùng dữ liệu và đảo thứ tự mỗi cặp. Ngày chốt 31/12/2026 GMT+7, lịch sử 90 ngày, dự trữ 7 ngày, dự phòng 2, tuổi tồn 90. Đối chiếu tất cả các dòng sau sắp xếp ở cặp mồi đầu. Đo execute và fetch hết qua ODBC. Login quản lý gọi thủ tục, login Shop chỉ đọc danh mục. Tài khoản thiết lập lab dùng cho SELECT trực tiếp hàm nội bộ và xem kế hoạch. Không cấp quyền đọc hàm mới cho ứng dụng.
+- S mồi 3 cặp rồi 20 cặp, L mồi 1 cặp rồi 6 cặp. Các phân vị là hạng gần nhất theo ms, p99 trùng cực đại khi dưới 100 mẫu. Lượt đọc và CPU là trung vị chênh lệch DMV theo session, gồm cả truy vấn SPID kiểm tra. Cột tempdb là trang nội bộ 8 KiB cấp phát theo session, không phải dung lượng đỉnh. Trang đối tượng người dùng bằng 0. Chạy riêng STATISTICS XML/IO/TIME để lấy grant KiB và spill. Cả bốn cặp kế hoạch dưới đây không ghi nhận spill.
+
+| Bộ và đường đọc | Dòng | p50 / p95 / p99 A → B | Đọc logic A → B | CPU ms | Trang tempdb | Grant KiB |
+|---|---:|---|---:|---:|---:|---:|
+| S · fn_KeHoachNhapHang | 10.000 | 646 / 1.024 / 1.037 → 579 / 809 / 842 | 8.907 → 718 | 607 → 559 | 16 → 0 | 3.872 → 7.968 |
+| S · sp_CanhBaoTonKho | 8.100 | 288 / 799 / 859 → 297 / 1.008 / 1.059 | 9.530 → 1.344 | 277 → 287 | 16 → 0 | 8.088 → 9.776 |
+| L · fn_KeHoachNhapHang | 50.000 | 1.311 / 1.855 / 1.855 → 1.305 / 1.927 / 1.927 | 44.865 → 3.576 | 1.194 → 1.249 | 120 → 0 | 16.352 → 17.280 |
+| L · sp_CanhBaoTonKho | 40.791 | 4.024 / 5.479 / 5.479 → 4.926 / 5.848 / 5.848 | 51.142 → 10.054 | 3.148 → 3.985 | 120 → 0 | 25.424 → 34.496 |
+
+**Giới hạn**. Với S, p95 dự báo giảm 21% nhưng cảnh báo tăng 26%. Với L, p95 hai đường tăng 3,9% và 6,7%. Lượt thăm dò trước đó trên L cũng ghi nhận p95 tăng (4 cặp, 4.756 → 7.132 và 4.577 → 5.025 ms). Không suy từ giảm IO ra cải thiện độ trễ. Cần kiểm tra CPU và cấp bộ nhớ khi đọc đồng thời trên máy đích trước khi chọn triển khai SQL.
+
+Trên S, thử thêm cảnh báo 1/365 ngày (4 cặp mỗi kỳ, 8.028/8.219 dòng), đọc lần lượt 9.526 → 1.343 và 9.530 → 1.344. Đề xuất nhập 90 ngày (5 cặp, 738 dòng) đọc 8.904 → 718, p95 255 → 184 ms.
+
+## Phản hồi cảnh báo
+
+`7ac68db`, `backend/routes/common.py` từ 9 và `backend/routes/overview.py` từ 212. Tạo JSON một lượt cho từ điển trả về, ủy quyền kiểu đặc biệt cho bộ mã hóa FastAPI, không lưu cache. Chỉ dùng ở đường trả dữ liệu đã chọn rõ từng trường. Giữ nguyên phân quyền và cách tính theo ngày Việt Nam.
+
+TestClient trong tiến trình, xác thực giả lập, login quản lý và hai thủ tục SQL thật. Cố định đồng hồ router lúc 23:59:59 ngày chốt. GET `/api/v1/overview/stock-alerts?history=90&coverage=7&reserve=2&age=90`, mồi 2 rồi 20 cặp, đo đến khi nhận hết body. Đối chiếu JSON đã giải mã, kể cả thứ tự và chuỗi theo giờ. Không tính Caddy, TLS hay kết xuất trình duyệt.
+
+- Chỉ đổi SQL, 8.078 mục, 1.715.768 byte. p50/95/99 từ 673 / 2.085 / 2.176 thành 671 / 2.261 / 2.686 ms.
+- Tách riêng API với repository giả lập trả 8.078 dòng cố định, 1.694.326 byte, 20 cặp. p50/95/99 từ 1.133 / 1.992 / 2.227 thành 241 / 475 / 606 ms, p95 CPU tiến trình 1.980 → 466 ms.
+- Kết hợp SQL và JSON trong một lượt A/B mới, 40/40 GET khớp, cùng 1.715.768 byte. p50/95/99 từ 565 / 683 / 1.098 thành 443 / 593 / 1.036 ms. p95 giảm 13,2%. Tốc độ tuần tự tính theo thời gian GET từ 1,65 lên 2,11 lượt/s. Chỉ so trong từng lượt vì tải nền khác nhau.
+
+## Danh mục Shop
+
+`03882e1`, `backend/storefront_catalog.py` dòng 337 và 369–394. Xếp các phiên bản theo cùng tiêu chí rồi gom mỗi nhóm thành một dòng. Các trường giá và ưu đãi lấy cùng phiên bản đứng đầu. Giữ quy tắc cộng tồn, giá cao nhất và lọc từ khóa trên nhóm. Kiểm chi tiết giá trong `tests/sqlserver_integration.py` từ 1463. Không cache kết quả tìm kiếm.
+
+Dùng login Shop, 24 thẻ/trang, mồi một cặp, đối chiếu đúng thứ tự ở cặp mồi. Đo SQL cùng fetch toàn trang, không gồm HTTP. Trang đầu S và L không có spill, trang tempdb cả hai loại bằng 0 tại điểm quan sát. Bộ nhớ cấp trên S từ 56.752 xuống 33.392 KiB, trên L từ 166.008 xuống 122.664 KiB.
+
+| Ca | n | Lượt đọc | p50 / p95 / p99 A → B, ms | CPU trung vị, ms |
+|---|---:|---:|---|---:|
+| S · đầu trang | 10 | 88.277 → 20.773 | 773 / 1.963 / 1.963 → 670 / 2.061 / 2.061 | 1.044 → 1.042 |
+| S · offset 9.000 | 5 | 88.277 → 20.773 | 641 / 1.792 / 1.792 → 523 / 1.810 / 1.810 | 632 → 512 |
+| S · K3456, 1 dòng | 5 | 87.319 → 19.815 | 421 / 1.049 / 1.049 → 982 / 1.084 / 1.084 | 416 → 961 |
+| L · đầu trang | 5 | 436.740 → 99.236 | 4.190 / 4.793 / 4.793 → 4.191 / 7.598 / 7.598 | 4.181 → 4.092 |
+
+**Đạt về lượt đọc, chưa đạt về p95**. Mẫu L nhỏ, thời gian B từ 2.770 tới 7.598 ms. Cần kiểm riêng trước khi phát hành, nhất là tìm mã hiếm và danh mục lớn. Đối chiếu thêm còn hàng, thứ tự tên, giá tối thiểu và bán chạy. Hai bộ lọc ưu đãi cùng trả rỗng nên chưa chứng minh được hành vi khi có chiến dịch thật trong dữ liệu lớn.
+
+Đã loại thử nghiệm đổi view giao hàng dùng chung cùng cách lấy thành viên nhóm (578.530 lượt đọc và 8 spill trên S, p50 tăng từ 1.061 lên 41.654 ms). Thử rút gọn khóa sắp xếp mã giảm p95 ở trang đầu S nhưng giữ nguyên 88.277 lượt đọc và làm p95 trang sâu tăng từ 2.351 lên 4.727 ms. Cả hai phương án không được đưa vào PR.
+
+Các mẫu ít lượt chỉ có giá trị thăm dò. Khi xét phát hành, đối chiếu thêm lượt chạy riêng cho tìm kiếm trên S và trang đầu trên L trong mô tả PR và gói bằng chứng.
+
+## Ghi POS và giữ khóa
+
+- Hai DB mới từ `32a327e` và `d63d385`. Mỗi DB có 100.000 hóa đơn, 100 SKU, 100 đơn online hết hạn. Luân phiên thứ tự, mồi 5 rồi đo 100 lần mỗi bên. Login admin thực thi `sp_TaoHoaDon` đến commit, 5 mã × 50.000 đồng. Đủ dãy HD100001–HD100105, cùng tổng 5.026.250.000 đồng, cùng 3.895 cuốn mỗi mã đã bán. p50/95/99 là 205 / 415 / 481 → 94 / 304 / 433 ms. Năng suất tính riêng thời gian lệnh 4,78 → 6,21 giao dịch/s. **Đạt giới hạn +5% cho mẫu này**. Thủ tục ghi không đổi và độ phân tán lớn. Chưa thể quy mức chênh cho tối ưu hay mở rộng kết luận ra checkout, hủy, hoàn, cấp mã dưới tải song song.
+- Kiểm riêng thay đổi đã gộp trước đây. So hàm quét hết hạn từ `025d6fa` với bản hiện hành trên cùng helper và schema tương ứng của hai DB lab. Login `bookhub_online_api`. Extended Events lọc đúng hai session và khóa APPLICATION. Ghép 176 sự kiện lấy/nhả, không mất sự kiện. Đo từ khi lấy được khóa đến khi nhả, loại thời gian chờ. Mồi 2 rồi 20 cặp mỗi cỡ lô. Lô rỗng p50/95/99 là 5 / 16 / 18 → 5 / 7 / 7 ms. Lô 100 là 489 / 1.898 / 2.389 → 38 / 85 / 94 ms. **p95 giảm 56% và 95,5%** trong lab không tranh chấp. Đối chiếu số đơn, trạng thái thanh toán, giữ hàng và đếm lịch sử sau mỗi lần. Chưa có phân bố lỗi 1205/1222 dưới tải.
+- VNPay giả lập trên hai DB sau loạt POS. Mỗi DB dùng thu ngân trong ca và tài khoản Shop để xử lý 20 giao dịch. Mỗi giao dịch thử sai tiền (04), sai chữ ký (97), IPN hợp lệ (00) rồi lặp hai lần như khi mất xác nhận (02, 02). Cả 40 giao dịch chỉ tạo một hóa đơn mỗi giao dịch, giảm đúng một đơn vị, một thanh toán thành công. Từng DB từ 100.105 lên 100.125 hóa đơn, tồn và khả dụng 3.895 → 3.875. Mô phỏng tại hàm xử lý, không có kết nối cổng thật.
+
+## Nháp POS và GHN
+
+`75617c9` và `7ac68db`, `backend/routes/invoices.py` từ 164, `invoice_drafts.py` từ 193. Chuyển tạo JSON của mở, ghép và khôi phục nháp sang thread pool sau khi kiểm quyền và chốt trạng thái. Không lưu danh sách giá hay quyền vào cache dùng chung. Kiểm kiểu số, ngày và tiếng Việt.
+
+TestClient với dịch vụ quầy và xác thực mô phỏng, 4 đợt AB/BA xen kẽ. Mỗi đợt bỏ lần đầu. Mở nháp, thêm một mã ở cuối danh mục, rời, khôi phục, kiểm mặt hàng và toàn bộ tra cứu, rời và bỏ nháp. Có tải khác trên máy. Đây là thời gian API, chưa gồm SQL tra cứu, camera hoặc thao tác trình duyệt.
+
+| SKU | n/bản | Byte khi mở | Mở p50/95/99 A → B, ms | Khôi phục p50/95/99 A → B, ms | Thêm mã p95 | RSS đỉnh KiB A → B |
+|---:|---:|---:|---|---|---:|---:|
+| 500 | 20 | 61.409 | 17 / 114 / 165 → 12 / 45 / 50 | 16 / 146 / 150 → 12 / 76 / 87 | 33 → 42 | 71.840 → 70.556 |
+| 10.000 | 20 | 1.238.413 | 581 / 1.189 / 1.420 → 140 / 439 / 446 | 614 / 1.487 / 1.958 → 172 / 426 / 455 | 33 → 38 | 110.444 → 110.180 |
+| 50.000 | 8 | 6.278.413 | 920 / 4.445 / 4.445 → 1.421 / 4.183 / 4.183 | 1.208 / 3.402 / 3.402 → 1.232 / 6.064 / 6.064 | 24 → 23 | 243.492 → 259.864 |
+
+RSS là cực đại lũy kế tiến trình ở từng cỡ. 50.000 mã vẫn trả toàn bộ dữ liệu, p95 khôi phục và RSS xấu hơn. Chưa đạt yêu cầu ổn định ở quy mô này.
+
+Đo lại riêng 50.000 mã khi SQL đã dừng, 4 đợt mỗi bản, bỏ lần đầu rồi 5 lần/đợt (n=20). Cùng 6.278.413 byte. Mở nháp p50/95/99 từ 855 / 1.282 / 1.768 xuống 287 / 375 / 815 ms, khôi phục từ 818 / 1.042 / 1.557 xuống 293 / 381 / 896 ms. Tốc độ mở tuần tự 1,09 → 3,07 lượt/s. p95 thêm mã 11,90 → 16,09 ms và RSS đỉnh 253.468 → 271.028 KiB. Như vậy mở và khôi phục nhanh hơn trong lượt riêng, vẫn cần giảm kích thước phản hồi và đo khi cạnh tranh CPU.
+
+`b5376d7`, `backend/ghn.py` từ 367 và `tests/test_ghn.py` từ 105. Cùng cấu hình, địa giới và giờ thì dùng chung lần đọc đang chạy, kể cả khi lỗi. Bỏ mục đang chạy ngay sau đó, lần kế tiếp thử lại được. Giữ LRU thành công. Không tự gửi lại yêu cầu tạo vận đơn.
+
+GHN giả lập trễ 40 ms. Mỗi trạng thái có 5 đợt × 16 yêu cầu mỗi bản. Thành công giữ 1 lần gọi/đợt, p95 54 → 43 ms. Với 429, 503 và timeout, mỗi đợt từ 16 xuống 1 lần gọi. p95 tương ứng 668 → 50, 655 → 49 và 652 → 46 ms. Xác minh lần sau lỗi gọi lại và thành công. Không suy ra độ trễ nhà cung cấp.
+
+## Điều kiện trước khi phát hành
+
+- P0, ảnh sản phẩm. Thử 16 yêu cầu có 1 lần quét. Ghi đè tệp thử cùng kích thước, giả lập giữ nguyên mtime, ctime và tên. Cả 6 lần kiểm cách nhau 2 giây đều không phát hiện nội dung mới. Sau tín hiệu chủ động của ứng dụng, phiên bản thay đổi. Còn thiếu cách xử lý ghi ngoài ứng dụng với thuộc tính không đổi và kiểm trên Windows. Không băm lại toàn bộ nội dung ảnh mỗi 2 giây.
+- Còn mở việc kiểm tra ba báo cáo phân trang, thử 1 triệu chứng từ, biến động dữ liệu đang đọc, khuyến mãi đang hoạt động ở tải lớn, tranh chấp khi ghi và ngoại lệ giao hàng sau khi nhà cung cấp đã nhận yêu cầu. Chưa kiểm lại Caddy hỗn hợp, launcher Windows, tải liên tục 15–30 phút, pool, INP, đa thiết bị, SSE và 100 tab trình duyệt thật. Không sử dụng lượt 100 GET một phiên của báo cáo cũ làm kết quả cho 100 tab.
+- Đã sinh thử bản cập nhật bằng `python scripts/export_report_update.py`. Chỉ sau phê duyệt riêng mới kiểm tra marker BookHub.TimeZone +07:00, schema, quyền, bản ghi đã quy đổi và thử trên bản sao cách ly. Không chạy script cài mới trên DB hiện hữu. Giữ một worker. Nếu sai tổng, tồn, quyền hoặc độ trễ vượt yêu cầu, dừng phát hành, bảo toàn nháp, khôi phục định nghĩa SQL và API tương thích từ `32a327e` đã thử. Không phục hồi đè giao dịch.
+
+---
+
+## Phụ lục lưu trữ · PR #43 đã gộp tại 32a327e
+
+### BookHub Online · Kết quả kiểm chứng PR #43
 
 [PR #43](https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH/pull/43) trên `main@f3baa2c` (đã gộp #42). Bản chốt mã để duyệt là `6fc5186`. Chưa triển khai. **Đã đối chiếu chính xác dữ liệu và Excel ở các ca bên dưới. Chưa đạt mục tiêu giảm 30% lượt đọc SQL.** Giữ một worker. Không dùng dữ liệu khách hàng hay BAK của kho mã.
 
