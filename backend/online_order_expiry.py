@@ -150,8 +150,10 @@ def complete_delivered_online_orders(
         cursor.execute("""
             SET NOCOUNT ON;
             DECLARE @completed TABLE (MADH VARCHAR(24) PRIMARY KEY);
+            -- Target the base table directly to honor the service role's
+            -- column-level UPDATE grants (updating the CTE requires more).
             ;WITH Due AS (
-                SELECT TOP (?) D.MADH, D.TRANGTHAI, D.NGAYCAPNHAT
+                SELECT TOP (?) D.MADH
                 FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
                 WHERE D.TRANGTHAI = 'DA_GIAO'
                   AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH = D.MADH)
@@ -165,9 +167,12 @@ def complete_delivered_online_orders(
                   )
                 ORDER BY D.NGAYCAPNHAT, D.MADH
             )
-            UPDATE Due
+            UPDATE Orders
             SET TRANGTHAI = 'DA_HOAN_TAT', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
-            OUTPUT INSERTED.MADH INTO @completed;
+            OUTPUT INSERTED.MADH INTO @completed
+            FROM dbo.DON_HANG_ONLINE AS Orders
+            INNER JOIN Due ON Due.MADH = Orders.MADH
+            WHERE Orders.TRANGTHAI = 'DA_GIAO';
 
             DECLARE @expected INT = @@ROWCOUNT;
             INSERT INTO dbo.LICH_SU_DON_HANG

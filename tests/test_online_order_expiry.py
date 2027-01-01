@@ -111,6 +111,7 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         batch, args = connection.fake_cursor.statements[1]
         self.assertIn("OUTPUT INSERTED.MADH INTO @completed", batch)
         self.assertIn("FROM @completed", batch)
+        self.assertIn("FROM dbo.DON_HANG_ONLINE AS Orders", batch)
         self.assertIn("ORDER BY D.NGAYCAPNHAT, D.MADH", batch)
         self.assertIn("vw_TrangThaiTraOnline", batch)
         self.assertEqual(args, (100,))
