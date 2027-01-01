@@ -1980,6 +1980,43 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual({(row[3], row[11], row[9]) for row in imports},
                          {("Lạc Việt · RPN-A", "An · RPN-1", 60), ("Lạc Việt · RPN-B", "An · RPN-2", 120)})
 
+    def test_stock_sales_filter_only_after_selecting_latest_shipment(self):
+        from contextlib import closing
+        from core.bao_cao.repository import BaoCaoRepository
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                SET NOCOUNT ON;
+                EXEC dbo.sp_LuuDiaGioi 'staging',9681,9682,N'Tỉnh',N'Phường';
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+                VALUES ('NETVD',N'Sách',N'Cuốn',200,100,20,0);
+                INSERT dbo.DON_HANG_ONLINE(MADH,SESSION_KEY,TRANGTHAI,TRANGTHAI_THANH_TOAN,
+                    TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('NETVD',N),REPLICATE('S',64),'DA_GIAO','COD_DA_THU',N'Thử','0',9682,N'Thử'
+                FROM (VALUES(1),(2),(3)) V(N);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                SELECT CONCAT('NETVD',N),'NETVD',N'Sách',200,0,N FROM (VALUES(1),(2),(3)) V(N);
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
+                SELECT CONCAT('NETVD',N),'Test','GIAO_THANH_CONG','20401230','20401231'
+                FROM (VALUES(1),(2),(3)) V(N);
+                -- Same creation time. Higher MAVD wins even if outside the day or undelivered.
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
+                VALUES ('NETVD1','Test','DANG_GIAO','20401230',NULL),
+                       ('NETVD2','Test','GIAO_THANH_CONG','20401230','20410101'),
+                       ('NETVD3','Test','GIAO_THANH_CONG','20401230','2040-12-31T23:59:59.999');
+                -- A later insert with an earlier creation time must lose.
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO)
+                VALUES ('NETVD3','Test','DANG_GIAO','20401229');
+                SET NOCOUNT OFF;
+                EXECUTE AS USER='admin';
+            """)
+            repo = BaoCaoRepository(db)
+            for day, expected in (("2040-12-31", (3, 23, 3)), ("2041-01-01", (2, 0, 2))):
+                rows = repo.stock_sales_by_hour(day, day, ["NETVD"])
+                self.assertEqual([tuple(row[3:]) for row in rows if row[0] == "NETVD"], [expected])
+            db.execute("REVERT;")
+            db.rollback()
+
     def test_stock_chart_combines_store_and_risk_leaders_without_duplicate_hours(self):
         from core.bao_cao.repository import BaoCaoRepository
 

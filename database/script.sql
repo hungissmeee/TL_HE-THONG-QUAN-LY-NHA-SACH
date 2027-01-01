@@ -7177,10 +7177,20 @@ AS RETURN (
         FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
         WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
         UNION ALL
-        SELECT C.MASP, C.SOLUONG, D.NGAY_GIAO
-        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
-        WHERE D.NGAY_GIAO >= @TuNgay
-          AND D.NGAY_GIAO < DATEADD(DAY, 1, @NgayChot)
+        -- Khi tổng hợp cả kỳ, xếp vận đơn một lần theo đúng thứ tự của
+        -- vw_DonGiaoBaoCao. Chỉ xét trạng thái và ngày sau khi lấy bản mới nhất.
+        SELECT C.MASP, C.SOLUONG, V.NGAY_GIAO_THANH_CONG
+        FROM (
+            SELECT MADH, TRANGTHAI, NGAY_GIAO_THANH_CONG,
+                   ROW_NUMBER() OVER (PARTITION BY MADH ORDER BY NGAYTAO DESC, MAVD DESC) AS RN
+            FROM dbo.VAN_DON
+        ) V
+        JOIN dbo.DON_HANG_ONLINE D ON D.MADH=V.MADH
+        JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=D.MADH
+        WHERE V.RN=1 AND D.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
+          AND V.TRANGTHAI='GIAO_THANH_CONG'
+          AND V.NGAY_GIAO_THANH_CONG >= @TuNgay
+          AND V.NGAY_GIAO_THANH_CONG < DATEADD(DAY, 1, @NgayChot)
         UNION ALL
         SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), B.NGAY_KIEM
         FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH
