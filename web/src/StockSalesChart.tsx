@@ -15,9 +15,10 @@ const count = new Intl.NumberFormat("vi-VN");
 const compact = new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 });
 
 // Treat the server's Vietnamese dates as calendar values, independent of device time zone.
-function salesBuckets(start: string, end: string, interval: Interval) {
+function salesBuckets(start: string, end: string, endHour: number, interval: Interval) {
   const first = Date.parse(start);
-  const until = Date.parse(end) + 24 * hourMs;
+  // Include the current Vietnam hour without plotting future hours as zero sales.
+  const until = Date.parse(end) + (endHour + 1) * hourMs;
   const cursor = new Date(first);
   const buckets = [];
   while (cursor.getTime() < until) {
@@ -49,8 +50,8 @@ function salesBuckets(start: string, end: string, interval: Interval) {
   return buckets;
 }
 
-function salesPlot(products: StockSales[], start: string, end: string, interval: Interval) {
-  const buckets = salesBuckets(start, end, interval);
+function salesPlot(products: StockSales[], start: string, end: string, endHour: number, interval: Interval) {
+  const buckets = salesBuckets(start, end, endHour, interval);
   const size = buckets.length;
   const bars = size <= 3;
   const x = (i: number) => bars ? 100 * (i + .5) / size : 100 * i / (size - 1);
@@ -73,11 +74,11 @@ function salesPlot(products: StockSales[], start: string, end: string, interval:
   return { buckets, bars, x, y, ticks, lines, labels, series, size };
 }
 
-function SalesPlot({ start, end, products, interval }: {
-  start: string; end: string; products: StockSales[]; interval: Interval;
+function SalesPlot({ start, end, endHour, products, interval }: {
+  start: string; end: string; endHour: number; products: StockSales[]; interval: Interval;
 }) {
   const { buckets, bars, x, y, ticks, lines, labels, series, size } = useMemo(
-    () => salesPlot(products, start, end, interval), [products, start, end, interval]);
+    () => salesPlot(products, start, end, endHour, interval), [products, start, end, endHour, interval]);
   const [active, setActive] = useState(size - 1);
   const selected = buckets[active];
   const barWidth = 65 / (size * Math.max(products.length, 3));
@@ -130,8 +131,8 @@ function SalesPlot({ start, end, products, interval }: {
   </div>;
 }
 
-export function StockSalesChart({ start, end, series, scope, interval }: {
-  start: string; end: string; series: StockSales[] | null;
+export function StockSalesChart({ start, end, endHour = 23, series, scope, interval }: {
+  start: string; end: string; endHour?: number; series: StockSales[] | null;
   scope: "risk" | "store"; interval: Interval;
 }) {
   const products = useMemo(() => series?.filter(item => scope === "store" || item.risk).slice(0, 5), [series, scope]);
@@ -140,6 +141,6 @@ export function StockSalesChart({ start, end, series, scope, interval }: {
     <small>Bán ròng từ {periodLabel(start,"day")} đến {periodLabel(end,"day")}.</small>
     {!products ? <p role="alert">Không tải được biểu đồ bán hàng. Hãy thử làm mới.</p> :
       !products.length ? <p role="status">Không có sản phẩm bán ròng dương trong phạm vi và kỳ đã chọn.</p> :
-      <SalesPlot key={start + end + interval} products={products} start={start} end={end} interval={interval}/>}
+      <SalesPlot key={start + end + endHour + interval} products={products} start={start} end={end} endHour={endHour} interval={interval}/>}
   </section>;
 }

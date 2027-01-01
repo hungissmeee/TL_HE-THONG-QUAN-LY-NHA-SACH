@@ -1,7 +1,7 @@
 """Sales widgets share the reporting permissions and Vietnam calendar."""
 
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import Mock, patch
 
@@ -97,7 +97,7 @@ class SalesOverviewTests(unittest.TestCase):
 
     def test_calendar_quarters(self):
         self.repo.overview_best_sellers.return_value = []
-        for year, quarter, first, last in [(2026, "q4", "10-01", "12-31"), (2027, "q1", "01-01", "03-31")]:
+        for year, quarter, first, last in [(2026, "q4", "10-01", "12-31"), (2027, "q1", "01-01", "01-01")]:
             self.clock.now.return_value = datetime(year, 1, 1)
             data = self.client.get("/api/v1/overview/best-sellers?period=" + quarter).json()
             self.assertEqual((data["start"], data["end"]), (f"{year}-{first}", f"{year}-{last}"))
@@ -168,17 +168,34 @@ class SalesOverviewTests(unittest.TestCase):
             ("OLD", "Tồn lâu", "Cuốn", 90, 1, 90),
             ("D", "D", "Cuốn", 8, 24, 8), ("E", "E", "Cuốn", 7, 50, 7),
             ("C", "C", "Cuốn", 6, 25, 6), ("A", "A", "Cuốn", 5, 0, 6),
-            ("A", "A", "Cuốn", 5, 719, -1), ("B", "B", "Cuốn", 5, 12, 5),
+            ("A", "A", "Cuốn", 5, 705, -1), ("B", "B", "Cuốn", 5, 12, 5),
         ]
         result = self.client.get("/api/v1/overview/stock-alerts?history=30").json()
         codes = ["D", "E", "C", "A", "B"]
-        self.repo.stock_sales_by_hour.assert_called_once_with(date(2026,4,2), date(2026,5,1), codes)
+        self.repo.stock_sales_by_hour.assert_called_once_with(date(2026,4,3), date(2026,5,2), codes)
         series = result["sales_series"]
         self.assertEqual([item["code"] for item in series if item["risk"]], codes)
         self.assertEqual([item["code"] for item in series[:5]], ["OLD", "D", "E", "C", "A"])
-        self.assertEqual(series[4]["hours"], [[0, 6], [719, -1]])
+        self.assertEqual(series[4]["hours"], [[0, 6], [705, -1]])
         self.assertEqual(series[4]["sold"], 5)
         self.assertEqual(len([item for item in result["items"] if item["reorder"]]), 7)
+
+    def test_stock_chart_and_forecast_include_today_at_vietnam_midnight(self):
+        self.clock.now.return_value = datetime(2026, 12, 31, 17, tzinfo=timezone.utc).astimezone(VIETNAM_TIMEZONE)
+        today = date(2027, 1, 1)
+        self.repo.stock_alerts.return_value = []
+        for history in (1, 7, 14, 30, 60, 90, 180, 365):
+            with self.subTest(history=history):
+                start = today - timedelta(days=history - 1)
+                hour = (history - 1) * 24
+                self.repo.stock_sales_by_hour.return_value = [("SP1", "Sách", "Cuốn", 3, hour, 3)]
+                result = self.client.get("/api/v1/overview/stock-alerts", params={"history": history}).json()
+                self.clock.now.assert_called_with(VIETNAM_TIMEZONE)
+                self.repo.stock_alerts.assert_called_with(today, history, 14, 10, 90)
+                self.repo.stock_sales_by_hour.assert_called_with(start, today, [])
+                self.assertEqual((result["start"], result["end"], result["end_hour"]),
+                                 (start.isoformat(), "2027-01-01", 0))
+                self.assertEqual(result["sales_series"][0]["hours"], [[hour, 3]])
 
     def test_store_sales_available_without_risks_and_chart_failure_preserves_alerts(self):
         path = "/api/v1/overview/stock-alerts"
@@ -194,7 +211,7 @@ class SalesOverviewTests(unittest.TestCase):
         self.assertIsNone(result["sales_series"])
         self.assertEqual(result["items"][0]["reorder"], 10)
 
-    def test_stock_alerts_use_completed_days_and_skip_reserve_only_shortages(self):
+    def test_stock_alerts_include_today_and_skip_reserve_only_shortages(self):
         rows = [
             ("P1","Sách","Cuốn",8,2,6,7,18,date(2026,4,30),0),
             ("P2","Bút","Cây",0,0,0,7,24,None,0),
@@ -208,8 +225,8 @@ class SalesOverviewTests(unittest.TestCase):
         ]
         path = "/api/v1/overview/stock-alerts"
         result = self.client.get(path).json()
-        self.repo.stock_alerts.assert_called_once_with(date(2026,5,1),7,14,10,90)
-        self.assertEqual((result["start"],result["end"]),("2026-04-25","2026-05-01"))
+        self.repo.stock_alerts.assert_called_once_with(date(2026,5,2),7,14,10,90)
+        self.assertEqual((result["start"], result["end"], result["end_hour"]), ("2026-04-26", "2026-05-02", 9))
         rows = {row["code"]: row for row in result["items"]}
         self.assertEqual(set(rows), {"P1","P2","P3","P4","HOT"})
         self.assertAlmostEqual(rows["HOT"]["days_left"], 10 / 3)
@@ -221,7 +238,7 @@ class SalesOverviewTests(unittest.TestCase):
         self.assertIsNone(rows["P4"]["days_left"])
         self.assertEqual(rows["P4"]["reorder"],0)
         self.client.get(path, params={"history":7,"coverage":21,"reserve":0,"age":180})
-        self.repo.stock_alerts.assert_called_with(date(2026,5,1),7,21,0,180)
+        self.repo.stock_alerts.assert_called_with(date(2026,5,2),7,21,0,180)
         for params in [{"history":0},{"coverage":-1},{"reserve":-1},{"age":0}]:
             self.assertEqual(self.client.get(path,params=params).status_code,422)
         self.login("Thu ngân")

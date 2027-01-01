@@ -131,18 +131,24 @@ class SessionStore:
             return bool(record and now < record["expires_at"]
                         and now - record["last_seen_at"] < self.settings.session_idle_seconds)
 
-    def load(self, session_id: str) -> dict[str, Any] | None:
+    def load(self, session_id: str, *, touch: bool = True) -> dict[str, Any] | None:
         if self.persistent:
             connection = self._connect()
             cursor = connection.cursor()
             try:
-                cursor.execute("""
+                statement = """
                     UPDATE dbo.BOOKHUB_WEB_SESSION
                     SET LAST_SEEN_AT = DATEADD(HOUR, 7, SYSUTCDATETIME())
                     OUTPUT INSERTED.USERNAME, INSERTED.SQL_PASSWORD_CIPHER,
                            INSERTED.PRINCIPAL_JSON, INSERTED.CSRF_TOKEN,
                            INSERTED.CREATED_AT, INSERTED.LAST_SEEN_AT,
                            INSERTED.EXPIRES_AT
+                """ if touch else """
+                    SELECT USERNAME, SQL_PASSWORD_CIPHER, PRINCIPAL_JSON, CSRF_TOKEN,
+                           CREATED_AT, LAST_SEEN_AT, EXPIRES_AT
+                    FROM dbo.BOOKHUB_WEB_SESSION
+                """
+                cursor.execute(statement + """
                     WHERE SESSION_HASH = ?
                       AND EXPIRES_AT > DATEADD(HOUR, 7, SYSUTCDATETIME())
                       AND LAST_SEEN_AT >= DATEADD(second, -?, DATEADD(HOUR, 7, SYSUTCDATETIME()));
@@ -188,7 +194,8 @@ class SessionStore:
             ):
                 self._sessions.pop(session_id, None)
                 return None
-            record["last_seen_at"] = now
+            if touch:
+                record["last_seen_at"] = now
             return dict(record)
 
     def update_principal(self, session_id: str, record: dict[str, Any], principal: dict[str, Any]) -> None:
