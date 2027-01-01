@@ -6026,6 +6026,30 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   }
 });
 
+test("hourly revenue hides a stale day or mismatched amount until refresh", async ({page}) => {
+  await mockManagerSession(page);
+  let date = "2026-12-11", amount = 8490000;
+  await page.route("**/api/v1/overview/hourly-sales?*", route => route.fulfill({json:{
+    date, amounts:Array.from({length:24}, (_,i) => i===8 ? amount : 0),
+  }}));
+  await page.goto("/");
+  const trend = page.getByRole("region",{name:"Biểu đồ doanh thu"});
+  const filter = trend.getByLabel("Kỳ biểu đồ doanh thu");
+  await filter.selectOption("today");
+  await expect(trend.getByRole("status")).toContainText("chưa khớp");
+  await expect(trend.locator(".time-hit")).toHaveCount(0);
+  date = "2026-12-12";
+  amount = 8500000;
+  await filter.selectOption("last_7_days");
+  await expect(trend.locator(".time-hit")).toHaveCount(7);
+  await filter.selectOption("today");
+  await expect(trend.getByRole("status")).toContainText("chưa khớp");
+  await expect(trend.locator(".time-hit")).toHaveCount(0);
+  amount = 8490000;
+  await page.getByRole("button",{name:"Làm mới",exact:true}).click();
+  await expect(trend.locator(".time-hit")).toHaveCount(24);
+});
+
 test("dashboard filters offer independent presets without manual date fields", async ({page}) => {
   await mockManagerSession(page);
   const periods: string[][] = [];
@@ -6357,6 +6381,31 @@ test("dashboard skips hidden, offline and busy polls without queuing a catch-up 
   await page.getByRole("button",{name:"Làm mới",exact:true}).click();
   await expect(ranking).toContainText("Tải thủ công");
   expect(polls).toBe(2);
+});
+
+test("dashboard releases a stalled request and uses the next scheduled poll", async ({page}) => {
+  await openTimedSession(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let count = 0;
+  await page.route("**/api/v1/overview/best-sellers?*", async route => {
+    if (route.request().headers()["x-report-refresh"] && ++count === 1) await pending;
+    await route.fulfill({json:bestOverview});
+  });
+  try {
+    await page.goto("/");
+    const ranking = page.getByRole("region", {name:"Xếp hạng bán chạy"});
+    await expect(ranking.locator("li").first()).toBeVisible();
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => count).toBe(1);
+    await page.clock.fastForward(90_000);
+    await expect(ranking.getByRole("alert")).toContainText("90 giây");
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => count).toBe(2);
+    await expect(ranking.locator("li").first()).toBeVisible();
+  } finally {
+    release();
+  }
 });
 
 test("report polls every 30 seconds, keeps the selected view and skips pending filters", async ({page}) => {

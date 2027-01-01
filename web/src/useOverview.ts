@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiRequest } from "./api";
-import { refreshHeaders, pollReport } from "./reportUpdates";
+import { reportRead, pollReport } from "./reportUpdates";
 
 export function useOverview<T>(path: string | null, refresh: string) {
   return useApiData<T>(path ? "/api/v1/overview/" + path : null, refresh);
@@ -20,7 +19,7 @@ export function useApiData<T>(path: string | null, refresh: string) {
       if (busy) return;
       busy = true;
       try {
-        const result = await apiRequest<T>(path, {signal, headers: background ? refreshHeaders : undefined});
+        const result = await reportRead<T>(path, signal, background);
         if (!signal.aborted) {
           setData(result);
           setError("");

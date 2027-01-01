@@ -5,8 +5,8 @@ import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, 
 import { includedRows } from "./reportSeries";
 import { ReportChart, type ChartSelection } from "./ReportChart";
 import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
-import { apiErrorMessage, apiRequest } from "./api";
-import { refreshHeaders, pollReport } from "./reportUpdates";
+import { apiErrorMessage } from "./api";
+import { reportRead, pollReport } from "./reportUpdates";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 
@@ -154,7 +154,8 @@ export function ReportsPage() {
     setLoadingGroups(true);
     setError("");
     let alive = true;
-    apiRequest<ReportGroupsResponse>("/api/v1/reports")
+    const controller = new AbortController();
+    reportRead<ReportGroupsResponse>("/api/v1/reports", controller.signal)
       .then(result => {
         if (!alive) return;
         setGroups(result.groups || []);
@@ -165,13 +166,14 @@ export function ReportsPage() {
         if (alive) setError(reason instanceof Error ? reason.message : "Không thể tải danh mục báo cáo.");
       })
       .finally(() => { if (alive) setLoadingGroups(false); });
-    return () => { alive = false; };
+    return () => { alive = false; controller.abort(); };
   }, [catalogAttempt]);
 
   // Charts and explicit Vietnamese client sorting need the full series.
   async function loadReport(background = false, page = 0, size:PageSize = preferredSize, keepSort = false) {
     if (!activeItem || (background && request.current)) return;
     request.current?.abort();
+    request.current = null;
     if (hasRange && (!startDate || !endDate || startDate > endDate)) {
       setLoading(false);
       setError("Chọn đủ hai ngày và đảm bảo ngày bắt đầu không lớn hơn ngày kết thúc.");
@@ -192,9 +194,8 @@ export function ReportsPage() {
         params.set("page", String(page+1));
         params.set("page_size", String(size));
       }
-      const data = await apiRequest<ReportData>(params.size ? path + "?" + params : path, {
-        signal: controller.signal, headers: background ? refreshHeaders : undefined,
-      });
+      const data = await reportRead<ReportData>(params.size ? path + "?" + params : path,
+        controller.signal, background);
       if (controller.signal.aborted) return;
       setError("");
       setResult({ data: {...data,datePreset}, query });
