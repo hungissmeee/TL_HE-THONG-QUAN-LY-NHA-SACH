@@ -73,6 +73,31 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(joined["draft"]["items"], CART["items"])
         return pc, BASE + "/" + joined["handle"], joined["draft"]["version"]
 
+    def test_lookup_json_preserves_money_dates_unicode_and_private_headers(self):
+        from datetime import date, datetime, time
+        from decimal import Decimal
+        from fastapi.encoders import jsonable_encoder
+
+        product = self.service.list_available_products()[0]
+        product.update(tensp='Sách "Tập 2" – Việt', manufactured_at=date(2026, 12, 31),
+                       price=Decimal("50000.50"), vat=Decimal("8.00"), isbn=None)
+        shift = {"maca": 10, "soca": 1, "day": datetime(2027, 1, 1), "start": time(7, 15)}
+        employee = self.service.get_employee_and_active_shift("NV1")
+        employee["active_shift"] = shift
+        with patch.object(self.service, "list_available_products", return_value=[product]), patch.object(
+            self.service, "get_employee_and_active_shift", return_value=employee
+        ):
+            lookups = self.client.get("/api/v1/invoices/lookups", headers=self.pc)
+            opened = self.client.post(BASE, headers=self.pc, json=CART)
+        for response in (lookups, opened):
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertEqual(response.headers["content-type"], "application/json")
+        data = lookups.json()
+        self.assertEqual(data["products"], jsonable_encoder([product]))
+        self.assertEqual(data["active_shift"], jsonable_encoder(shift))
+        self.assertEqual(data, opened.json()["lookups"])
+
     def test_member_sync_does_not_share_phone_or_allow_stale_customer_on_checkout(self):
         pc, phone, _ = self.pair()
         missing_email = {"expected": None, "details": {"contact": "0912345678", "full_name": "An"}}

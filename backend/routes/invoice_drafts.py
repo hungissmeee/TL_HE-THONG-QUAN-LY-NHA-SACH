@@ -15,6 +15,7 @@ from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import vietnam_now
 from backend.routes.invoices import (
     InvoiceCreate, MemberInput, resolve_member, PaymentMethod, _identity, _require_create, create_invoice, invoice_lookups,
+    lookup_response,
 )
 
 from backend.paired_drafts import Join, PairedDrafts, SharedDraft, event_stream
@@ -191,7 +192,8 @@ def open_cart(data: Start, context: AuthenticatedContext, drafts: InvoiceDrafts,
 
 @router.post("")
 async def start(data: Start, context: Staff, drafts: Registry):
-    return open_cart(data, context, drafts, await run_in_threadpool(invoice_lookups, context))
+    result = open_cart(data, context, drafts, await run_in_threadpool(invoice_lookups, context))
+    return await run_in_threadpool(lookup_response, result)
 
 
 @router.get("")
@@ -211,7 +213,8 @@ async def resume(recovery_id: str, context: Staff, drafts: Registry):
     lookups = await run_in_threadpool(invoice_lookups, context)
     # Consume exactly once, only after stock and shift checks have succeeded.
     previous = drafts.find_recovery(username, recovery_id)
-    return open_cart(previous.data, context, drafts, lookups, previous)
+    result = open_cart(previous.data, context, drafts, lookups, previous)
+    return await run_in_threadpool(lookup_response, result)
 
 
 @router.post("/{recovery_id}/discard")
@@ -223,7 +226,8 @@ async def discard(recovery_id: str, context: Staff, drafts: Registry):
 
 @router.post("/join")
 async def join(data: Join, request: Request, context: Staff, drafts: Registry):
-    return await drafts.join(data, request, context)
+    result = await drafts.join(data, request, context)
+    return await run_in_threadpool(lookup_response, result)
 
 
 @router.get("/{handle}")
