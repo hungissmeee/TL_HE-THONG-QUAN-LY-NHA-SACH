@@ -13,7 +13,7 @@ type Item = {
 };
 type Alerts = {
   start: string; end: string; end_hour?: number; sales_series: StockSales[] | null;
-  forecast_start?: string; forecast_end?: string; items: Item[];
+  items: Item[];
 };
 const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu", low: "sắp hết hàng", out: "hết hàng" };
 type AlertKey = keyof typeof categories;
@@ -199,9 +199,7 @@ export function StockAlerts({stock, openProduct}: StockProps) {
         <div className="plan-results">
           {category==="risk" && <>
             <h3><TriangleAlert size={17}/>Gợi ý nhập hàng</h3>
-            <small>{data.forecast_start && data.forecast_end &&
-              <>Dự báo theo sức bán từ {periodLabel(data.forecast_start,"day")} đến {periodLabel(data.forecast_end,"day")}. </>}
-              Ưu tiên sản phẩm dự kiến hết hàng sớm nhất.</small>
+            <small>Sức bán từ {periodLabel(data.start,"day")} đến {periodLabel(data.end,"day")}. Ưu tiên sản phẩm dự kiến hết hàng sớm nhất.</small>
           </>}
           {items.length ? <div className="plan-list">
             <div className="plan-columns">
@@ -235,7 +233,7 @@ export function StockAlerts({stock, openProduct}: StockProps) {
           {category==="risk" ? <details className="overview-formula">
             <summary>Cách tính lượng cần nhập</summary>
             <p>Bán ròng gồm lượng bán tại quầy và lượng Shop giao thành công, trừ hàng hoàn tiền tại quầy và hàng Shop đã kiểm nhận trả.
-              So sánh bình quân ngày trong 3, 7{history > 7 && " và " + history} ngày trọn vẹn gần nhất. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
+              So sánh bình quân ngày trong 3, 7{history > 7 && " và " + history} ngày gần nhất, tính cả hôm nay. Với hàng mới có đủ phiếu nhập, tính thêm bình quân từ lần nhập đầu. Dùng mức cao nhất để nhận ra hàng mới hoặc bán tăng đột biến. Lượng khả dụng đã trừ hàng đang giữ.</p>
             <p>Cảnh báo khi lượng khả dụng chia cho sức bán bình quân còn dưới {coverage} ngày.
               Mức cần nhập bằng lượng dự kiến bán trong {coverage} ngày làm tròn lên, cộng {reserve} đơn vị dự phòng rồi trừ lượng khả dụng.
               Chỉ dự báo khi bán ròng dương.</p>

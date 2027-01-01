@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 
@@ -585,8 +585,9 @@ def _report_parameters(
 ):
     require_page(context, "report_center")
     definition = _get_report(report_key)
+    now = datetime.now(VIETNAM_TIMEZONE)
+    today = now.date()
     if definition.get("today_only"):
-        today = datetime.now(VIETNAM_TIMEZONE).date()
         if period != "day" or (start_date, end_date) not in ((None, None), (today, today)):
             raise HTTPException(status_code=422, detail="Báo cáo chỉ áp dụng cho hôm nay theo giờ Việt Nam. Hãy tải lại báo cáo.")
         start_date = end_date = today
@@ -595,9 +596,8 @@ def _report_parameters(
     elif start_date and end_date and (start_date < date(1753, 1, 1) or end_date == date.max):
         raise HTTPException(status_code=422, detail="Ngày báo cáo nằm ngoài phạm vi hỗ trợ.")
 
-    through = datetime.now(VIETNAM_TIMEZONE).date() - timedelta(days=1)
     rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status,
-                       (through, history, coverage, reserve), years, tier)
+                       (today, history, coverage, reserve), years, tier)
     payload = _payload(report_key, definition, rows, period)
     payload["start_date"] = start_date.isoformat() if start_date else None
     payload["end_date"] = end_date.isoformat() if end_date else None
@@ -606,14 +606,14 @@ def _report_parameters(
         if end_date != start_date:
             caption += " – " + end_date.strftime("%d/%m/%Y")
     else:
-        caption = datetime.now(VIETNAM_TIMEZONE).strftime("Tồn kho lúc %H:%M ngày %d/%m/%Y")
+        caption = now.strftime("Tồn kho lúc %H:%M ngày %d/%m/%Y")
     if report_key == "restock":
-        caption += (f" · {history} ngày bán đến {through:%d/%m/%Y}"
+        caption += (f" · {history} ngày bán đến {today:%d/%m/%Y}"
                     f" · Dự trữ {coverage} ngày · Dự phòng {reserve} mỗi mặt hàng")
     if report_key == "aging":
         caption += " · " + ("Tất cả, xử lý từ 1 năm", "Từ 1 năm", "Từ 2 năm")[years]
     if report_key == "members":
-        caption = datetime.now(VIETNAM_TIMEZONE).strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
+        caption = now.strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
         caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng", "Kim cương")[tier]
     if report_key in {"daily_sales", "sales_detail", "sales_time", "sales_employee", "sales_product",
                       "promotion", "revenue", "return_detail", "cash_flow"}:

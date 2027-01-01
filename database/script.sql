@@ -7121,7 +7121,7 @@ AS RETURN (
 );
 GO
 
--- Một dòng mỗi mặt hàng cần bổ sung. Dùng các ngày trọn vẹn trước hôm nay.
+-- Một dòng mỗi mặt hàng cần bổ sung. Kỳ bán bao gồm ngày chốt.
 CREATE OR ALTER PROCEDURE dbo.sp_DeXuatNhapHang
     @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT, @TuKhoa NVARCHAR(100) = NULL
 AS
@@ -7152,14 +7152,13 @@ BEGIN
        OR @DuPhong NOT BETWEEN 0 AND 100000 OR @TuoiTon NOT BETWEEN 1 AND 3650
         THROW 54031, N'Tham số cảnh báo tồn kho không hợp lệ.', 1;
     DECLARE @TuNgay DATE = DATEADD(DAY, 1 - @SoNgay, @NgayChot);
-    DECLARE @HomNay DATE = DATEADD(DAY, 1, @NgayChot);
 
     SELECT S.MASP, S.TENSP, S.DVT, S.SLTON, S.GIU, S.KHA_DUNG, S.BAN_RONG, S.CAN_NHAP,
            T.CU_NHAT, COALESCE(T.CHUA_RO,0), S.BAN_DU_BAO, S.KY_DU_BAO
     FROM dbo.fn_KeHoachNhapHang(@TuNgay,@NgayChot,@SoNgay,@NgayDuTru,@DuPhong) S
     LEFT JOIN dbo.vw_TuoiTonKho T ON T.MASP=S.MASP
     WHERE (S.BAN_DU_BAO>0 AND S.CAN_NHAP>0)
-       OR T.CU_NHAT<=DATEADD(DAY,-@TuoiTon,@HomNay) OR T.CHUA_RO>0;
+       OR T.CU_NHAT<=DATEADD(DAY,-@TuoiTon,@NgayChot) OR T.CHUA_RO>0;
 END;
 GO
 GRANT EXECUTE ON dbo.sp_CanhBaoTonKho TO rl_QuanLy, rl_KeToan;

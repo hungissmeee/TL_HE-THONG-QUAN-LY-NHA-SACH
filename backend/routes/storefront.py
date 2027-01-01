@@ -2448,6 +2448,7 @@ def vnpay_ipn(request: Request, connection=Depends(get_online_db)):
     if len(params) != len(request.query_params.multi_items()):
         return {"RspCode": "97", "Message": "Invalid signature"}
     response_code, message = _process_vnpay_ipn(connection, params)
+    request.state.payment_processed = response_code == "00"
 
     transaction_ref = str(params.get("vnp_TxnRef") or "").strip()
     if response_code not in {"00", "02"} or not (transaction_ref.isdigit() or POS_REFERENCE.fullmatch(transaction_ref)):

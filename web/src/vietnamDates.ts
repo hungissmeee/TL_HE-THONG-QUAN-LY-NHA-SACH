@@ -64,7 +64,7 @@ export function dateRange(preset: string, today: string): readonly [string, stri
   const quarter = quarters.findIndex(q => q.value === preset);
   if (quarter >= 0) {
     start.setUTCMonth(quarter * 3, 1);
-    end.setUTCMonth(quarter * 3 + 3, 0);
+    if (Math.floor(end.getUTCMonth() / 3) !== quarter) end.setUTCMonth(quarter * 3 + 3, 0);
   } else if (preset === "yesterday") {
     start.setUTCDate(start.getUTCDate() - 1);
     end.setTime(start.getTime());

@@ -5,7 +5,8 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 
 from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.app import AuthenticatedContext, get_authenticated_context
@@ -17,6 +18,22 @@ from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT
 router = APIRouter(prefix="/api/v1/overview", tags=["overview"])
 logger = logging.getLogger("bookstore.web.overview")
 LOW_STOCK = 5
+
+
+@router.get("/events")
+def report_events(request: Request,
+                  context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
+    # Only a sync signal is streamed. Close SQL before streaming and re-check
+    # session and permissions on every subsequent data request.
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Kết nối không hợp lệ.")
+    if "report_center" not in context.principal["permissions"]:
+        require_page(context, "home")
+        _require_online_orders(context)
+    return StreamingResponse(
+        request.app.state.report_events.stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 def _period_starts(today: date):
@@ -126,8 +143,9 @@ def _ranking_dates(period: RankingPeriod, today: date) -> tuple[date, date]:
     if period == "all":
         return date(1753, 1, 1), today
     last_month = 3 * int(period[1])
-    return (today.replace(month=last_month - 2, day=1),
-            today.replace(month=last_month, day=calendar.monthrange(today.year, last_month)[1]))
+    first = today.replace(month=last_month - 2, day=1)
+    end = today.replace(month=last_month, day=calendar.monthrange(today.year, last_month)[1])
+    return first, today if first <= today <= end else end
 
 
 @router.get("/best-sellers")
@@ -153,22 +171,17 @@ def best_sellers_overview(
 
 
 def _top_stock_sales(repo, items, start, through):
-    # Risk comes from the forecast, but its completed-day totals cannot rank
-    # the chart: a different product can move into the top five today.
-    risk_codes = {item["code"] for item in items if item["reorder"] > 0}
-    # SQL orders the store's top five and all requested codes by net sales,
-    # then code and hour. Once five risk series are complete, both lists are full.
+    # Rank once for the entire window, independently of forecast rate and pagination.
+    candidates = (item for item in items if item["reorder"] > 0 and item["sold"] > 0)
+    leaders = sorted(candidates, key=lambda item: (-item["sold"], item["code"]))[:5]
+    codes = [item["code"] for item in leaders]
+    # SQL returns the store's five leaders plus any additional risk leaders,
+    # ordered by whole-period sales. Send overlapping series only once.
     series = {}
-    risk_count = 0
-    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, sorted(risk_codes)):
+    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, codes):
         if code not in series:
-            if risk_count == 5:
-                break
-            risk = code in risk_codes
-            if risk:
-                risk_count += 1
             series[code] = {"code": code, "name": name, "unit": unit, "sold": total,
-                            "risk": risk, "hours": []}
+                            "risk": code in codes, "hours": []}
         series[code]["hours"].append((hour, sold))
     return list(series.values())
 
@@ -183,14 +196,13 @@ def stock_alerts(
 ):
     require_page(context, "home")
     require_page(context, "report_center")
+    # Anchor the chart, forecast and inventory age to one Vietnamese calendar day.
     now = datetime.now(VIETNAM_TIMEZONE)
     today = now.date()
-    # Forecast rates need full days. The sales chart includes the current day.
-    forecast_end = today - timedelta(days=1)
     start = today - timedelta(days=history - 1)
     try:
         repo = BaoCaoRepository(context.db)
-        rows = repo.stock_alerts(forecast_end, history, coverage, reserve, age)
+        rows = repo.stock_alerts(today, history, coverage, reserve, age)
         items = []
         for code, name, unit, stock, held, available, sold, needed, oldest, unknown, demand, window in rows:
             # A reserve shortfall alone does not imply that an item is selling fast.
@@ -215,10 +227,7 @@ def stock_alerts(
     except Exception:
         logger.exception("Không thể tổng hợp số lượng bán theo giờ")
         sales_series = None
-    return {
-        "start": start, "end": today, "end_hour": now.hour, "sales_series": sales_series,
-        "forecast_start": today - timedelta(days=history), "forecast_end": forecast_end, "items": items,
-    }
+    return {"start": start, "end": today, "end_hour": now.hour, "items": items, "sales_series": sales_series}
 
 
 @router.get("/orders")

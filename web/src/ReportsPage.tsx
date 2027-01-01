@@ -5,6 +5,7 @@ import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, 
 import { ReportChart, type ChartSelection } from "./ReportChart";
 import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
+import { refreshHeaders, watchReportChanges } from "./reportUpdates";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 
@@ -161,9 +162,12 @@ export function ReportsPage() {
     return () => { alive = false; };
   }, [catalogAttempt]);
 
-  async function loadReport() {
+  const refreshPending = useRef(false);
+  async function loadReport(background = false) {
     if (!activeItem) return;
+    if (background && request.current) { refreshPending.current = true; return; }
     request.current?.abort();
+    refreshPending.current = false;
     if (hasRange && (!startDate || !endDate || startDate > endDate)) {
       setLoading(false);
       setError("Chọn đủ hai ngày và đảm bảo ngày bắt đầu không lớn hơn ngày kết thúc.");
@@ -171,20 +175,31 @@ export function ReportsPage() {
     }
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
-    setError("");
-    setNotice("");
-    setResult(null);
+    if (!background) {
+      setLoading(true);
+      setError("");
+      setNotice("");
+      setResult(null);
+    }
     try {
       const path = "/api/v1/reports/" + encodeURIComponent(reportKey);
-      const data = await apiRequest<ReportData>(query ? path + "?" + query : path, { signal: controller.signal });
+      const data = await apiRequest<ReportData>(query ? path + "?" + query : path, {
+        signal: controller.signal, headers: background ? refreshHeaders : undefined,
+      });
       if (controller.signal.aborted) return;
+      setError("");
       setResult({ data: {...data,datePreset}, query });
-      setSort(null);
+      if (!background) setSort(null);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu báo cáo.");
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          if (refreshPending.current) void loadReport(true);
+        }
+      }
     }
   }
 
@@ -193,6 +208,18 @@ export function ReportsPage() {
     if (activeItem && !loadingGroups) void loadReport();
     return () => { request.current?.abort(); };
   }, [activeItem, loadingGroups, today, quickChange]);
+
+  // Revalidate the applied filters only. Leave historical reports and
+  // unfinished searches alone, and keep the selected metric, sort and page.
+  const current = !!report && !dirty && (!hasRange || (startDate <= today && today <= endDate));
+  useEffect(() => {
+    if (!current) return;
+    const stop = watchReportChanges(() => void loadReport(true));
+    return () => {
+      stop();
+      refreshPending.current = false;
+    };
+  }, [current, reportKey, query, today]);
 
   function selectReport(key: string) {
     setKeyword("");
