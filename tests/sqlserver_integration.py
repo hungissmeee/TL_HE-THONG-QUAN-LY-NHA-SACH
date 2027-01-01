@@ -2790,6 +2790,40 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
             db.rollback()
 
+    def test_login_merges_guest_cart_with_service_role_and_clamps_quantities(self):
+        from contextlib import closing
+        from backend.routes.storefront import _merge_guest_cart
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            c = db.cursor()
+            c.execute("""
+                SET NOCOUNT ON;
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
+                VALUES ('CART-LAB',N'Lab','cart@lab.test',1);
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT)
+                SELECT code, code, N'Cuốn', 1000, 0
+                FROM (VALUES ('Cart1'), ('Cart2'), ('Cart3'), ('Cart4')) T(code);
+                DECLARE @guest BIGINT, @account BIGINT;
+                INSERT dbo.GIO_HANG(SESSION_KEY) VALUES(REPLICATE('a',64));
+                SET @guest=SCOPE_IDENTITY();
+                INSERT dbo.GIO_HANG(MAKH) VALUES ('CART-LAB');
+                SET @account=SCOPE_IDENTITY();
+                INSERT dbo.CHI_TIET_GIO_HANG(MAGH,MASP,SOLUONG) VALUES
+                    (@guest,'Cart1',60), (@guest,'Cart2',75), (@guest,'Cart3',2147483647),
+                    (@account,'Cart1',35), (@account,'Cart3',1), (@account,'Cart4',8);
+                EXECUTE AS USER='bookhub_online_api';
+            """)
+            for _ in range(2):
+                _merge_guest_cart(c, "a" * 64, "CART-LAB")
+            items = c.execute("""
+                SELECT C.MASP, C.SOLUONG FROM dbo.CHI_TIET_GIO_HANG C
+                JOIN dbo.GIO_HANG G ON G.MAGH=C.MAGH
+                WHERE G.MAKH='CART-LAB' AND G.TRANGTHAI='DANG_HOAT_DONG'
+            """).fetchall()
+            self.assertEqual(dict(items), {"Cart1": 95, "Cart2": 75, "Cart3": 2147483647, "Cart4": 8})
+            c.execute("REVERT;")
+            db.rollback()
+
     def test_report_page_matches_full_totals_under_sql_login(self):
         from contextlib import closing
         from backend.routes.reports import REPORTS, _payload

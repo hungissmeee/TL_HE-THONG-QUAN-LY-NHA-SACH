@@ -50,14 +50,18 @@ TEST_SIGNING_KEY = secrets.token_hex(32)
 
 
 class StorefrontCartTests(unittest.TestCase):
-    def test_logging_in_preserves_large_cart_quantities(self):
+    def test_login_merges_cart_in_constant_round_trips(self):
         cursor = Mock()
-        cursor.fetchall.side_effect = [[(1,)], [("SP01", 60), ("SP02", 75)]]
-        cursor.fetchone.side_effect = [(2,), (35,), None]
+        cursor.fetchall.return_value = [(1,)]
+        cursor.fetchone.return_value = (2,)
         storefront._merge_guest_cart(cursor, "guest", "KH01")
-        writes = [call.args[1:] for call in cursor.execute.call_args_list
-                  if call.args[0].strip().startswith(("INSERT", "UPDATE"))]
-        self.assertEqual(writes, [(95, 2, "SP01"), (2, "SP02", 75), (1,)])
+        calls = cursor.execute.call_args_list
+        self.assertEqual(len(calls), 5)
+        self.assertIn("CONVERT(BIGINT, A.SOLUONG)", calls[2].args[0])
+        self.assertEqual(calls[2].args[1:], (2147483647, 2147483647, 2, 1))
+        self.assertIn("NOT EXISTS", calls[3].args[0])
+        self.assertEqual(calls[3].args[1:], (2, 1, 2))
+        self.assertEqual(calls[4].args[1:], (1,))
 
     def test_reorder_merges_existing_items_and_adds_new_products_together(self):
         connection = Mock()

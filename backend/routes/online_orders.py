@@ -322,6 +322,24 @@ def list_online_orders(
         cursor.close()
 
 
+def _shipment_histories(cursor, order_code):
+    """Read history only for shipments of this already authorized order."""
+    cursor.execute("""
+        SELECT L.MAVD, L.TRANGTHAI, L.MO_TA, L.DIEM_CAP_NHAT, L.NGAYCAPNHAT
+        FROM dbo.LICH_SU_VAN_DON L
+        JOIN dbo.VAN_DON V ON V.MAVD = L.MAVD
+        WHERE V.MADH = ?
+        ORDER BY L.MAVD DESC, L.NGAYCAPNHAT DESC, L.MALICH_VD DESC;
+    """, order_code)
+    histories = {}
+    for shipment_id, status, description, location, timestamp in cursor.fetchall():
+        histories.setdefault(int(shipment_id), []).append({
+            "status": status, "description": description,
+            "location": location, "updated_at": as_vietnam_time(timestamp),
+        })
+    return histories
+
+
 @router.get("/{order_code}")
 def get_online_order(
     order_code: str,
@@ -428,19 +446,11 @@ def get_online_order(
                 INNER JOIN dbo.VAN_DON V ON G.MAVD = V.MAVD WHERE V.MADH = ?;
             """, order_code)
             ghn_states = {r.MAVD: r for r in cursor.fetchall()}
+        histories = _shipment_histories(cursor, order_code) if shipment_rows else {}
         shipments = []
         for shipment_row in shipment_rows:
             shipment_id = int(shipment_row[0])
-            cursor.execute("""
-                SELECT TRANGTHAI, MO_TA, DIEM_CAP_NHAT, NGAYCAPNHAT
-                FROM dbo.LICH_SU_VAN_DON
-                WHERE MAVD = ?
-                ORDER BY NGAYCAPNHAT DESC, MALICH_VD DESC;
-            """, shipment_id)
-            tracking_history = [{
-                "status": x[0], "description": x[1],
-                "location": x[2], "updated_at": as_vietnam_time(x[3]),
-            } for x in cursor.fetchall()]
+            tracking_history = histories.get(shipment_id, [])
             carrier = ghn_states.get(shipment_id)
             carrier_status = carrier.TRANGTHAI_GHN if carrier else None
             manual = bool(carrier and selection["environment"] == "staging" and any(

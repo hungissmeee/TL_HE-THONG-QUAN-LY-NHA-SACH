@@ -428,28 +428,26 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
         account_cart = guest_carts[0]
         guest_carts = guest_carts[1:]
     for guest_cart in guest_carts:
+        # The active cart headers stay locked until the caller commits login.
+        # Widen before adding: both quantities can already be SQL INT_MAX.
         cursor.execute("""
-            SELECT MASP, SOLUONG FROM dbo.CHI_TIET_GIO_HANG
-            WHERE MAGH = ?;
-        """, guest_cart)
-        for product_code, quantity in cursor.fetchall():
-            cursor.execute("""
-                SELECT SOLUONG FROM dbo.CHI_TIET_GIO_HANG
-                WHERE MAGH = ? AND MASP = ?;
-            """, account_cart, product_code)
-            current = cursor.fetchone()
-            if current:
-                merged_quantity = min(SQL_INT_MAX, int(quantity) + int(current[0]))
-                cursor.execute("""
-                    UPDATE dbo.CHI_TIET_GIO_HANG
-                    SET SOLUONG = ?, NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
-                    WHERE MAGH = ? AND MASP = ?;
-                """, merged_quantity, account_cart, product_code)
-            else:
-                cursor.execute("""
-                    INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
-                    VALUES (?, ?, ?);
-                """, account_cart, product_code, quantity)
+            UPDATE A
+            SET SOLUONG = CASE WHEN Q.total > ? THEN ? ELSE Q.total END,
+                NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
+            FROM dbo.CHI_TIET_GIO_HANG A WITH (UPDLOCK, HOLDLOCK)
+            JOIN dbo.CHI_TIET_GIO_HANG G WITH (UPDLOCK, HOLDLOCK) ON G.MASP = A.MASP
+            CROSS APPLY (VALUES (CONVERT(BIGINT, A.SOLUONG) + G.SOLUONG)) Q(total)
+            WHERE A.MAGH = ? AND G.MAGH = ?;
+        """, SQL_INT_MAX, SQL_INT_MAX, account_cart, guest_cart)
+        cursor.execute("""
+            INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
+            SELECT ?, G.MASP, G.SOLUONG
+            FROM dbo.CHI_TIET_GIO_HANG G WITH (UPDLOCK, HOLDLOCK)
+            WHERE G.MAGH = ? AND NOT EXISTS (
+                SELECT 1 FROM dbo.CHI_TIET_GIO_HANG A WITH (UPDLOCK, HOLDLOCK)
+                WHERE A.MAGH = ? AND A.MASP = G.MASP
+            );
+        """, account_cart, guest_cart, account_cart)
         cursor.execute("""
             UPDATE dbo.GIO_HANG
             SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = DATEADD(HOUR, 7, SYSUTCDATETIME())
