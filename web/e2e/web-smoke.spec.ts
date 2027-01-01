@@ -6026,6 +6026,30 @@ test("dashboard matches revenue periods and ranks groups and distinct product co
   }
 });
 
+test("hourly revenue hides a stale day or mismatched amount until refresh", async ({page}) => {
+  await mockManagerSession(page);
+  let date = "2026-12-11", amount = 8490000;
+  await page.route("**/api/v1/overview/hourly-sales?*", route => route.fulfill({json:{
+    date, amounts:Array.from({length:24}, (_,i) => i===8 ? amount : 0),
+  }}));
+  await page.goto("/");
+  const trend = page.getByRole("region",{name:"Biểu đồ doanh thu"});
+  const filter = trend.getByLabel("Kỳ biểu đồ doanh thu");
+  await filter.selectOption("today");
+  await expect(trend.getByRole("status")).toContainText("chưa khớp");
+  await expect(trend.locator(".time-hit")).toHaveCount(0);
+  date = "2026-12-12";
+  amount = 8500000;
+  await filter.selectOption("last_7_days");
+  await expect(trend.locator(".time-hit")).toHaveCount(7);
+  await filter.selectOption("today");
+  await expect(trend.getByRole("status")).toContainText("chưa khớp");
+  await expect(trend.locator(".time-hit")).toHaveCount(0);
+  amount = 8490000;
+  await page.getByRole("button",{name:"Làm mới",exact:true}).click();
+  await expect(trend.locator(".time-hit")).toHaveCount(24);
+});
+
 test("dashboard filters offer independent presets without manual date fields", async ({page}) => {
   await mockManagerSession(page);
   const periods: string[][] = [];
@@ -6357,6 +6381,31 @@ test("dashboard skips hidden, offline and busy polls without queuing a catch-up 
   await page.getByRole("button",{name:"Làm mới",exact:true}).click();
   await expect(ranking).toContainText("Tải thủ công");
   expect(polls).toBe(2);
+});
+
+test("dashboard releases a stalled request and uses the next scheduled poll", async ({page}) => {
+  await openTimedSession(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let count = 0;
+  await page.route("**/api/v1/overview/best-sellers?*", async route => {
+    if (route.request().headers()["x-report-refresh"] && ++count === 1) await pending;
+    await route.fulfill({json:bestOverview});
+  });
+  try {
+    await page.goto("/");
+    const ranking = page.getByRole("region", {name:"Xếp hạng bán chạy"});
+    await expect(ranking.locator("li").first()).toBeVisible();
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => count).toBe(1);
+    await page.clock.fastForward(90_000);
+    await expect(ranking.getByRole("alert")).toContainText("90 giây");
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => count).toBe(2);
+    await expect(ranking.locator("li").first()).toBeVisible();
+  } finally {
+    release();
+  }
 });
 
 test("report polls every 30 seconds, keeps the selected view and skips pending filters", async ({page}) => {
@@ -6723,4 +6772,33 @@ test("customer paging combines bounded responses for 100 rows and all filtered r
   await expect(pagination(page,"top").getByLabel("Số dòng mỗi trang")).toHaveValue("all");
   await expect(rows).toHaveCount(115);
   await expect(rows.last()).toContainText("KH114");
+});
+
+test("all online orders continue after the last order even if a new order arrives", async ({page})=>{
+  await mockManagerSession(page);
+  const time = "2026-12-31T23:59:59.123000+07:00";
+  const orders=Array.from({length:101},(_,i)=>({
+    order_code:"KEY-"+String(101-i).padStart(3,"0"), created_at:time, status:"DA_GIAO",
+    payment_status:"COD_CHO_THU", receiver_name:"Đơn thử", total:50000,
+  }));
+  await page.route(url=>url.pathname==="/api/v1/online-orders",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    const limit=Number(query.get("limit"));
+    expect(query.get("offset")).toBe("0");
+    if (!query.has("after_code")) {
+      return route.fulfill({json:{items:orders.slice(0,limit),total:orders.length,has_more:true}});
+    }
+    expect(query.get("after_time")).toBe(time);
+    expect(query.get("after_code")).toBe("KEY-002");
+    const updated=[{...orders[0],order_code:"KEY-102"},...orders];
+    return route.fulfill({json:{items:updated.slice(101),total:null,has_more:false}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Đơn hàng online",exact:true}).click();
+  const rows=page.locator(".online-orders-row");
+  await expect(rows).toHaveCount(30);
+  await pagination(page,"top").getByLabel("Số dòng mỗi trang").selectOption("all");
+  await expect(rows).toHaveCount(101);
+  await expect(rows.locator("b").first()).toHaveText("KEY-101");
+  await expect(rows.last()).toContainText("KEY-001");
 });

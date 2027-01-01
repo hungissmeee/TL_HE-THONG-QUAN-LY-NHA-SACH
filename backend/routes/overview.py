@@ -85,11 +85,10 @@ def hourly_sales(
     try:
         # The daily ledger returns local Vietnamese timestamps for both channels.
         # Its net column includes refunds at the time they were issued, excluding shipping.
-        rows = BaoCaoRepository(context.db).daily_sales_report(day, day)
+        rows = BaoCaoRepository(context.db).hourly_sales(day)
         amounts = [0] * 24
-        for row in rows:
-            if row[10] == "Hợp lệ":
-                amounts[row[1].hour] += row[7]
+        for hour, amount in rows:
+            amounts[hour] = amount
         if period == "today":
             amounts[now.hour + 1:] = [None] * (23 - now.hour)
         return {"date": day, "amounts": amounts}

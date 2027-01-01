@@ -13,6 +13,24 @@ from backend.routes.overview import router as overview_router
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_history_groups_all_shipments_in_one_authorized_order_read(self):
+        from backend.routes.online_orders import _shipment_histories
+
+        cursor = Mock()
+        when = datetime(2026, 12, 31, 23, 59)
+        cursor.fetchall.return_value = [
+            (8, "DA_LAY_HANG", "mới", "A", when),
+            (8, "CHO_LAY_HANG", "cũ", "B", when),
+            (3, "DA_HUY", "hủy", None, when),
+        ]
+        history = _shipment_histories(cursor, "DH01")
+        cursor.execute.assert_called_once()
+        self.assertEqual(cursor.execute.call_args.args[1:], ("DH01",))
+        self.assertIn("WHERE V.MADH = ?", cursor.execute.call_args.args[0])
+        self.assertIn("L.NGAYCAPNHAT DESC, L.MALICH_VD DESC", cursor.execute.call_args.args[0])
+        self.assertEqual([e["description"] for e in history[8]], ["mới", "cũ"])
+        self.assertEqual([e["description"] for e in history[3]], ["hủy"])
+
     def test_admin_can_diagnose_internal_shipping_without_enabling_it(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         app = FastAPI()

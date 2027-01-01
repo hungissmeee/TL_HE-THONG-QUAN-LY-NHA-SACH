@@ -2091,6 +2091,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             clock.now.return_value = datetime(2026, 12, 2, 16, tzinfo=VIETNAM_TIMEZONE)
             dashboard = sales_overview(AuthenticatedContext("ci", {}, db, {"permissions": ["home", "report_center"]}))
         self.assertEqual(dashboard["totals"]["day"]["amount"], 190)
+        for local_day in (first, day, "2026-12-03"):
+            ledger = [Decimal(0)] * 24
+            for row in repo.daily_sales_report(local_day, local_day):
+                if row[10] == "Hợp lệ":
+                    ledger[row[1].hour] += row[7]
+            hours = repo.hourly_sales(local_day)
+            self.assertEqual(len(hours), len({h for h, _ in hours}))
+            by_hour = dict(hours)
+            self.assertEqual([by_hour.get(h, 0) for h in range(24)], ledger)
         self.assertEqual(dashboard["totals"]["day"]["orders"], 2)
         self.assertEqual(dashboard["totals"]["day"]["delivered"], 1)
         # The selected range cuts through Q4. All five procedures keep the exact
@@ -2788,6 +2797,193 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(pyodbc.Error, "51807"):
                 c.execute("""EXEC dbo.sp_TaoPhieuXuat ?,'HUY',N'Bút hỏng',NULL,
                     N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
+            db.rollback()
+
+    def test_login_merges_guest_cart_with_service_role_and_clamps_quantities(self):
+        from contextlib import closing
+        from backend.routes.storefront import _merge_guest_cart
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            c = db.cursor()
+            c.execute("""
+                SET NOCOUNT ON;
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
+                VALUES ('CART-LAB',N'Lab','cart@lab.test',1);
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT)
+                SELECT code, code, N'Cuốn', 1000, 0
+                FROM (VALUES ('Cart1'), ('Cart2'), ('Cart3'), ('Cart4')) T(code);
+                DECLARE @guest BIGINT, @account BIGINT;
+                INSERT dbo.GIO_HANG(SESSION_KEY) VALUES(REPLICATE('a',64));
+                SET @guest=SCOPE_IDENTITY();
+                INSERT dbo.GIO_HANG(MAKH) VALUES ('CART-LAB');
+                SET @account=SCOPE_IDENTITY();
+                INSERT dbo.CHI_TIET_GIO_HANG(MAGH,MASP,SOLUONG) VALUES
+                    (@guest,'Cart1',60), (@guest,'Cart2',75), (@guest,'Cart3',2147483647),
+                    (@account,'Cart1',35), (@account,'Cart3',1), (@account,'Cart4',8);
+                EXECUTE AS USER='bookhub_online_api';
+            """)
+            for _ in range(2):
+                _merge_guest_cart(c, "a" * 64, "CART-LAB")
+            items = c.execute("""
+                SELECT C.MASP, C.SOLUONG FROM dbo.CHI_TIET_GIO_HANG C
+                JOIN dbo.GIO_HANG G ON G.MAGH=C.MAGH
+                WHERE G.MAKH='CART-LAB' AND G.TRANGTHAI='DANG_HOAT_DONG'
+            """).fetchall()
+            self.assertEqual(dict(items), {"Cart1": 95, "Cart2": 75, "Cart3": 2147483647, "Cart4": 8})
+            c.execute("REVERT;")
+            db.rollback()
+
+    def test_order_cursor_handles_insertions_and_equal_timestamps_in_both_directions(self):
+        from contextlib import closing
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from backend.routes.online_orders import router
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            app = FastAPI()
+            app.include_router(router)
+            context = AuthenticatedContext("fixture", {}, SimpleNamespace(get_connection=lambda: db),
+                                           {"user": {"username": "admin"}, "permissions": ["online_orders"]})
+            app.dependency_overrides[get_authenticated_context] = lambda: context
+            db.execute("EXEC dbo.sp_LuuDiaGioi 'staging', 9671, 9672, N'Tỉnh', N'Phường'")
+            insert = """
+                INSERT dbo.DON_HANG_ONLINE(MADH,SESSION_KEY,NGAYDAT,NGAYCAPNHAT,TRANGTHAI,
+                    TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT ?,REPLICATE('Z',64),?,?,'DA_GIAO','COD_CHO_THU',N'Thử','0',9672,N'Thử';
+            """
+            moment = datetime(2026, 12, 31, 23, 59, 59, 123000)
+            for code in ("CUR-A", "CUR-B", "CUR-C", "CUR-D", "CUR-E", "SKIP"):
+                db.execute(insert, code, moment, moment)
+            db.execute("EXECUTE AS USER='admin'")
+            with TestClient(app) as client:
+                path = "/api/v1/online-orders"
+                for params in ({"after_code": "A"}, {"after_time": moment.isoformat()},
+                               {"after_code": "A", "after_time": moment.isoformat(), "offset": 1}):
+                    self.assertEqual(client.get(path, params=params).status_code, 422)
+                for queue, expected in [(False, "EDCBA"), (True, "ABCDE")]:
+                    params = {"keyword": "CUR-", "limit": 2}
+                    if queue:
+                        params["queue"] = "cod"
+                    batch = client.get(path, params=params).raise_for_status().json()
+                    self.assertEqual(batch["total"], 5)
+                    orders = batch["items"]
+                    db.execute("REVERT")
+                    db.execute(insert, "CUR-NEW", moment + timedelta(seconds=1), moment - timedelta(seconds=1))
+                    db.execute("EXECUTE AS USER='admin'")
+                    for more in (True, False):
+                        last = orders[-1]
+                        params.update(after_time=last["waiting_since" if queue else "created_at"],
+                                      after_code=last["order_code"])
+                        batch = client.get(path, params=params).raise_for_status().json()
+                        self.assertIsNone(batch["total"])
+                        self.assertEqual(batch["has_more"], more)
+                        orders.extend(batch["items"])
+                    self.assertEqual([r["order_code"] for r in orders], ["CUR-" + k for k in expected])
+                    db.execute("REVERT; DELETE dbo.DON_HANG_ONLINE WHERE MADH='CUR-NEW'; EXECUTE AS USER='admin'")
+            db.execute("REVERT")
+            db.rollback()
+
+    def test_sales_pages_over_odbc_after_full_ledger_read(self):
+        from contextlib import closing
+        from core.bao_cao.repository import BaoCaoRepository
+        from backend.routes.reports import REPORTS, _payload
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                SET NOCOUNT ON;
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
+                VALUES ('PG10K', N'Sách', N'Cuốn', 100.25, 200, 10000, 0);
+                SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY A.object_id, B.object_id) AS N
+                INTO #PG10K FROM sys.all_objects A CROSS JOIN sys.all_objects B;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                SELECT CONCAT('PG10K',N), DATEADD(SECOND,N,'20401231'), 200, 1, 'admin' FROM #PG10K;
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                SELECT CONCAT('PG10K',N),'PG10K',200,1,0,100.25 FROM #PG10K;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                VALUES ('PG10KC','20401231',0,0,'admin');
+                SET NOCOUNT OFF;
+                EXECUTE AS USER='admin';
+            """)
+            self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PG10K'").fetchval(), 0)
+            args = ("2040-12-31", "2040-12-31")
+            full = list(BaoCaoRepository(db, stream=True).daily_sales_report(*args))
+            self.assertEqual(len(full), 10001)
+            for page in (1, 99, 1000000):
+                rows = BaoCaoRepository(db, stream=True, page=(page, 30)).daily_sales_report(*args)
+                self.assertEqual((rows.count, rows.included), (10001, 10000))
+                self.assertEqual(rows.sums, (10000, 2000000, 0, 2000000, 0, 2000000, 2000000, 0))
+                self.assertEqual(
+                    _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
+                    _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
+                )
+            # A delivered legacy order without detail rows has NULL SL. SQL
+            # must still return both result sets and count the document once.
+            db.execute("""
+                REVERT;
+                SET NOCOUNT ON;
+                EXEC dbo.sp_LuuDiaGioi 'staging',9681,9682,N'Tỉnh',N'Phường';
+                INSERT dbo.DON_HANG_ONLINE(MADH,SESSION_KEY,TRANGTHAI,TRANGTHAI_THANH_TOAN,
+                    TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('PGSHOP',N),REPLICATE('S',64),'DA_GIAO',
+                       IIF(N<=50,'COD_DA_THU','COD_CHO_THU'),N'Thử','0',9682,N'Thử'
+                FROM #PG10K WHERE N<=100;
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,
+                    DONGIA,VAT,SOLUONG,TIEN_GIAM)
+                SELECT CONCAT('PGSHOP',N),'PG10K',N'Sách',200,5,1,20 FROM #PG10K WHERE N<100;
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT CONCAT('PGSHOP',N),'Test','GIAO_THANH_CONG','2040-12-31T23:59:59'
+                FROM #PG10K WHERE N<=100;
+                SET NOCOUNT OFF;
+                EXECUTE AS USER='admin';
+            """)
+            full = list(BaoCaoRepository(db, stream=True).daily_sales_report(*args))
+            self.assertEqual(len(full), 10101)
+            self.assertEqual(sum(row[2] is None for row in full), 1)
+            for page in (1, 4, 1000000):
+                rows = BaoCaoRepository(db, stream=True, page=(page, 30)).daily_sales_report(*args)
+                self.assertEqual((rows.count, rows.included), (10101, 10100))
+                self.assertEqual(rows.sums, (10099, 2019800, 1980, 2017820, 0, 2017820, 2000000, 0))
+                self.assertEqual(
+                    _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
+                    _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
+                )
+            db.execute("REVERT;")
+            db.rollback()
+
+    def test_report_page_matches_full_totals_under_sql_login(self):
+        from contextlib import closing
+        from backend.routes.reports import REPORTS, _payload
+        from core.bao_cao.repository import BaoCaoRepository
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            # The cancelled receipt stays visible but must not contribute to sums.
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
+                SELECT CONCAT('PGTEST',N), N'Sách trùng', N'Cuốn', 100.25, 200, 5, 0
+                FROM (VALUES(1),(2),(3)) T(N);
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                VALUES ('PGTEST1','20261231',200,1,'admin'),('PGTEST2','20261231',0,0,'admin');
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                VALUES ('PGTEST1','PGTEST1',200,1,0,100.25);
+                EXECUTE AS USER='admin';
+            """)
+            for key, method, args in [
+                ("current_inventory", "current_inventory_report", (5, "all", "PGTEST")),
+                ("stock_movement", "stock_movement_report", ("20261231", "20261231", "PGTEST")),
+                ("sales_detail", "daily_sales_report", ("20261231", "20261231", None, "PGTEST")),
+            ]:
+                full = getattr(BaoCaoRepository(db), method)(*args)
+                self.assertEqual(len(full), 2 if key == "sales_detail" else 3)
+                for page in (1, 2, 10**24):
+                    result = getattr(BaoCaoRepository(db, page=(page, 1)), method)(*args)
+                    self.assertEqual(len(result.rows), 1)
+                    self.assertEqual(_payload(key, REPORTS[key], result, "day", page, 1),
+                                     _payload(key, REPORTS[key], full, "day", page, 1))
+                empty = getattr(BaoCaoRepository(db, page=(5, 1)), method)(*args[:-1], "PGTESTNOMATCH")
+                self.assertEqual(_payload(key, REPORTS[key], empty, "day", 5, 1),
+                                 _payload(key, REPORTS[key], [], "day", 5, 1))
+            db.execute("REVERT;")
             db.rollback()
 
     def test_report_update_can_be_reapplied_to_an_installed_database(self):

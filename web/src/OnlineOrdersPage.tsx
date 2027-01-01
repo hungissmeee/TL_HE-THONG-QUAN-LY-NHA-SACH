@@ -1,5 +1,5 @@
 import { MoneyInput } from "./MoneyInput";
-import { defaultPageSize, fetchPage, type PageSize, Pagination } from "./Pagination";
+import { defaultPageSize, type PageSize, Pagination } from "./Pagination";
 import { vietnamTimeOptions } from "./vietnamDates";
 import { productDiscount } from "./productDiscount";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -451,11 +451,30 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
       if (queue) query.set("queue", queue);
       if (keyword.trim()) query.set("keyword", keyword.trim());
 
-      const response = await fetchPage(offset,size,100,(start,limit)=>{
-        query.set("offset",String(start));
-        query.set("limit",String(limit));
-        return apiRequest<{items:OnlineOrder[];total:number}>("/api/v1/online-orders?"+query,{signal:controller.signal});
-      });
+      query.set("offset",String(offset));
+      query.set("limit",String(size==="all" ? 100 : size));
+      const read = <T,>() => apiRequest<T>("/api/v1/online-orders?"+query,{signal:controller.signal});
+      const response = await read<{items:OnlineOrder[];total:number}>();
+      if (size==="all") {
+        // Use the unmodified server timestamp, including milliseconds and GMT+7.
+        // A queue can change while it is open. Never show a duplicate as a new order.
+        const seen = new Set(response.items.map(row=>row.order_code));
+        while (response.items.length && response.items.length < response.total) {
+          const last = response.items[response.items.length-1];
+          const time = queue ? last.waiting_since : last.created_at;
+          if (!time) throw new Error("Thiếu thời điểm đơn hàng. Hãy làm mới danh sách.");
+          query.set("after_time",time);
+          query.set("after_code",last.order_code);
+          const next = await read<{items:OnlineOrder[];has_more:boolean}>();
+          for (const order of next.items) {
+            if (seen.has(order.order_code)) throw new Error("Danh sách đã thay đổi. Hãy làm mới danh sách.");
+            seen.add(order.order_code);
+            response.items.push(order);
+          }
+          if (!next.has_more || !next.items.length) break;
+        }
+        response.total = response.items.length;
+      }
       if (controller.signal.aborted) return;
       if (size!=="all" && page > 0 && offset >= response.total) {
         setPage(Math.max(0, Math.ceil(response.total / size) - 1));

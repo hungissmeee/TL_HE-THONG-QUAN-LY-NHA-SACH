@@ -3,14 +3,26 @@
 import json
 import logging
 import time
+from dataclasses import dataclass
 
 from core.sql_support import resolve_connection
+
+
+@dataclass(frozen=True)
+class ReportPage:
+    count: int
+    included: int
+    sums: tuple
+    rows: list
 
 
 class BaoCaoRepository:
     """Chỉ truy vấn dữ liệu báo cáo; không chứa logic giao diện."""
 
-    def __init__(self, connection_source, *, stream=False):
+    page = None
+
+    def __init__(self, connection_source, *, stream=False, page=None):
+        self.page = page
         self.connection_source = connection_source
         self.stream = stream
 
@@ -22,7 +34,15 @@ class BaoCaoRepository:
         finally:
             cursor.close()
 
-    def _fetch_all(self, sql, params=()):
+    def _details(self, sql, params):
+        if self.page is None:
+            return self._fetch_all(sql, params)
+        page, size = self.page
+        # SQL clamps to the last page before computing an offset.
+        params = (*params, min(page, 2**63 - 1), size)
+        return self._fetch_all(sql + ", ?, ?", params, page_size=size)
+
+    def _fetch_all(self, sql, params=(), *, page_size=None):
         connection = resolve_connection(self.connection_source)
         cursor = connection.cursor()
         try:
@@ -34,6 +54,17 @@ class BaoCaoRepository:
                     "operation=report_execute duration_ms=%.1f",
                     (time.perf_counter() - started) * 1000,
                 )
+            if page_size is not None:
+                # Drain the one-row summary before advancing the ODBC cursor.
+                # Bound the read even if a mismatched procedure returned details.
+                summary = cursor.fetchmany(2)
+                if len(summary) != 1 or not cursor.nextset():
+                    raise RuntimeError("Thiếu kết quả phân trang báo cáo.")
+                count, included, *sums = summary[0]
+                rows = cursor.fetchmany(page_size + 1)
+                if len(rows) > page_size or not 0 <= included <= count:
+                    raise RuntimeError("Tổng và trang báo cáo không khớp.")
+                return ReportPage(count, included, tuple(sums), rows)
             if self.stream:
                 rows = self._stream(cursor)
                 cursor = None  # the iterator now owns it
@@ -60,9 +91,14 @@ class BaoCaoRepository:
         """)
 
     def daily_sales_report(self, start_date, end_date, employee_code=None, keyword=""):
-        return self._fetch_all(
+        return self._details(
             "EXEC dbo.sp_BaoCaoBanHangNgay ?, ?, ?, ?",
             (start_date, end_date, employee_code, keyword or None),
+        )
+
+    def hourly_sales(self, day):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoBanHangNgay ?, ?, @TheoGio = 1", (day, day)
         )
 
     def sales_by_period_report(self, start_date, end_date, period="day"):
@@ -148,14 +184,14 @@ class BaoCaoRepository:
         return self._fetch_all("EXEC dbo.sp_BaoCaoFlashSale ?, ?, ?", (start, end, keyword or None))
 
     def current_inventory_report(self, threshold=5, status="all", keyword=""):
-        return self._fetch_all(
+        return self._details(
             "EXEC dbo.sp_BaoCaoTonKho ?, ?, ?",
             (threshold, status, keyword or None),
         )
 
 
     def stock_movement_report(self, start_date, end_date, keyword=""):
-        return self._fetch_all(
+        return self._details(
             "EXEC dbo.sp_BaoCaoBienDongKho ?, ?, ?",
             (start_date, end_date, keyword or None),
         )

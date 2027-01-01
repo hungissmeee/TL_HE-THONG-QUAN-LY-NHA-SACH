@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
@@ -231,6 +231,8 @@ def list_online_orders(
     end_date: date | None = None,
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=100000),
+    after_time: datetime | None = None,
+    after_code: str | None = Query(default=None, min_length=1, max_length=24),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     _require_online_orders(context)
@@ -241,6 +243,9 @@ def list_online_orders(
         raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
+    continuation = after_time is not None
+    if continuation != (after_code is not None) or (continuation and offset):
+        raise HTTPException(422, "Vui lòng dùng cả thời điểm và mã đơn, không kèm độ lệch.")
     # Both the count and the page use exactly the same filters. Only managers
     # query the work view, which contains the private cancellation timestamp.
     source = "FROM dbo.DON_HANG_ONLINE D LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH"
@@ -262,6 +267,18 @@ def list_online_orders(
     """
     if from_overview:
         filters += " AND " + OVERVIEW_ORDERS
+    # The first page is counted once. When loading all orders, continue past
+    # the last (Vietnam wall time, code) pair even if newer orders arrived.
+    matches = "COUNT_BIG(*) OVER ()"
+    if continuation:
+        try:
+            moment = as_vietnam_time(after_time).replace(tzinfo=None)
+        except (OverflowError, ValueError) as exc:
+            raise HTTPException(422, "Thời điểm đơn hàng không hợp lệ.") from exc
+        column, op = ("Q.CHO_TU", ">") if queue else ("D.NGAYDAT", "<")
+        filters += f" AND ({column} {op} ? OR ({column} = ? AND D.MADH {op} ?))"
+        params.extend((moment, moment, after_code))
+        matches = "NULL"
     cursor = context.db.get_connection().cursor()
     try:
         cursor.execute(f"""
@@ -269,7 +286,7 @@ def list_online_orders(
                 SELECT D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
                        COALESCE(Z.TRANGTHAI, D.TRANGTHAI) AS TRANGTHAI,
                        COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN) AS THANH_TOAN,
-                       {times}, COUNT_BIG(*) OVER () AS MATCHES
+                       {times}, {matches} AS MATCHES
                 {source}
                 {filters}
                 ORDER BY {ordering}
@@ -299,15 +316,16 @@ def list_online_orders(
                 ORDER BY VD.MAVD DESC
             ) V
             ORDER BY {ordering.replace("Q.CHO_TU", "D.WAITING")};
-        """, *params, offset, limit)
+        """, *params, offset, limit + 1 if continuation else limit)
         page = cursor.fetchall()
-        rows = [_order_summary(row) for row in page]
-        total_rows = int(page[0][15]) if page else 0
+        rows = [_order_summary(row) for row in page[:limit]]
+        total_rows = None if continuation else (int(page[0][15]) if page else 0)
         if not page and offset:
             cursor.execute(f"SELECT COUNT_BIG(*) {source} {filters};", *params)
             total_rows = int(cursor.fetchone()[0])
         return {
             "items": rows, "total": total_rows, "limit": limit, "offset": offset,
+            "has_more": len(page) > limit if continuation else offset + len(rows) < total_rows,
             "permissions": {
                 "can_manage": can_manage,
                 "can_prepare": True,
@@ -320,6 +338,24 @@ def list_online_orders(
         raise HTTPException(status_code=400, detail="Không thể tải danh sách đơn hàng online.") from exc
     finally:
         cursor.close()
+
+
+def _shipment_histories(cursor, order_code):
+    """Read history only for shipments of this already authorized order."""
+    cursor.execute("""
+        SELECT L.MAVD, L.TRANGTHAI, L.MO_TA, L.DIEM_CAP_NHAT, L.NGAYCAPNHAT
+        FROM dbo.LICH_SU_VAN_DON L
+        JOIN dbo.VAN_DON V ON V.MAVD = L.MAVD
+        WHERE V.MADH = ?
+        ORDER BY L.MAVD DESC, L.NGAYCAPNHAT DESC, L.MALICH_VD DESC;
+    """, order_code)
+    histories = {}
+    for shipment_id, status, description, location, timestamp in cursor.fetchall():
+        histories.setdefault(int(shipment_id), []).append({
+            "status": status, "description": description,
+            "location": location, "updated_at": as_vietnam_time(timestamp),
+        })
+    return histories
 
 
 @router.get("/{order_code}")
@@ -428,19 +464,11 @@ def get_online_order(
                 INNER JOIN dbo.VAN_DON V ON G.MAVD = V.MAVD WHERE V.MADH = ?;
             """, order_code)
             ghn_states = {r.MAVD: r for r in cursor.fetchall()}
+        histories = _shipment_histories(cursor, order_code) if shipment_rows else {}
         shipments = []
         for shipment_row in shipment_rows:
             shipment_id = int(shipment_row[0])
-            cursor.execute("""
-                SELECT TRANGTHAI, MO_TA, DIEM_CAP_NHAT, NGAYCAPNHAT
-                FROM dbo.LICH_SU_VAN_DON
-                WHERE MAVD = ?
-                ORDER BY NGAYCAPNHAT DESC, MALICH_VD DESC;
-            """, shipment_id)
-            tracking_history = [{
-                "status": x[0], "description": x[1],
-                "location": x[2], "updated_at": as_vietnam_time(x[3]),
-            } for x in cursor.fetchall()]
+            tracking_history = histories.get(shipment_id, [])
             carrier = ghn_states.get(shipment_id)
             carrier_status = carrier.TRANGTHAI_GHN if carrier else None
             manual = bool(carrier and selection["environment"] == "staging" and any(

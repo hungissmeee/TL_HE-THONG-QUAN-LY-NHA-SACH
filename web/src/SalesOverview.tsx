@@ -75,6 +75,16 @@ function RevenueTrend({sales, refresh}: {sales: Sales; refresh: string}) {
   const report = useApiData<ReportData>(path, refresh);
   const hours = useOverview<HourlySales>(hourly ? "hourly-sales?period=" + preset : null, refresh);
   const {loading, error} = hourly ? hours : report;
+  // The ledger and the cards refresh independently. Do not combine dates
+  // across midnight or present a newer sale/refund as part of an older total.
+  const expected = preset === "today" ? sales.totals.day.amount
+    : sales.daily.find(day => day.date === start)?.amount;
+  const mismatched = hourly && !loading && hours.data && (
+    hours.data.date !== start || hours.data.amounts.length !== 24 ||
+    expected == null || hours.data.amounts.reduce<number>(
+      (sum, amount) => sum + Math.round((amount ?? 0) * 100), 0
+    ) !== Math.round(expected * 100)
+  );
   const {data} = report;
   // Column 7 is the same net amount for both channels as in the revenue cards.
   const points = hourly ? (hours.data?.amounts ?? []).map((amount, hour) => ({
@@ -89,6 +99,7 @@ function RevenueTrend({sales, refresh}: {sales: Sales; refresh: string}) {
       <ChartFilter label="Kỳ biểu đồ doanh thu" preset={preset} onChange={setPreset}/>
     </div>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">Đang tải doanh thu…</p> :
+      mismatched ? <p role="status">Doanh thu theo giờ chưa khớp với tổng ngày. Vui lòng làm mới hoặc chờ lần cập nhật tiếp theo.</p> :
       !points.length ? <>{heading}<p>{start > end ? "Kỳ này chưa bắt đầu." : "Chưa có doanh thu trong kỳ này."}</p></> :
       <AxisChart heading={heading} key={query.toString()} points={points} pretty={money}
         dimension={dimension} measure="Doanh thu (đồng)" line={interval === "day" && points.length > 1} byTime/>}
