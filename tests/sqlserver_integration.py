@@ -1460,6 +1460,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(page("Tủ sách mẫu"), [first])
             self.assertEqual(first["image_url"], "/assets/products/VOL01.webp")
             self.assertEqual((first["price"], first["max_price"], first["stock_quantity"]), (30000, 45000, 3))
+            # A detailed filter must derive every value from matching versions.
+            filtered, = list_products(c, keyword="VOL", genre=None, product_type="book",
+                                      sort="price_asc", min_price=41000, max_price=46000,
+                                      limit=1, offset=0)["items"]
+            self.assertEqual(
+                (filtered["product_code"], filtered["price"], filtered["max_price"], filtered["stock_quantity"]),
+                ("VOL02", 45000, 45000, 2),
+            )
             self.assertEqual(page("VOL", 1)[0]["product_code"], "VOL04")
             self.assertEqual(page("VOL", 2), [])
             detail = get_product(c, "VOL02")
