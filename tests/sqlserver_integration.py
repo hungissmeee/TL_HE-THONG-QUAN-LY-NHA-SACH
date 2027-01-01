@@ -2866,6 +2866,37 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
                     _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
                 )
+            # A delivered legacy order without detail rows has NULL SL. SQL
+            # must still return both result sets and count the document once.
+            db.execute("""
+                REVERT;
+                SET NOCOUNT ON;
+                EXEC dbo.sp_LuuDiaGioi 'staging',9681,9682,N'Tỉnh',N'Phường';
+                INSERT dbo.DON_HANG_ONLINE(MADH,SESSION_KEY,TRANGTHAI,TRANGTHAI_THANH_TOAN,
+                    TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('PGSHOP',N),REPLICATE('S',64),'DA_GIAO',
+                       IIF(N<=50,'COD_DA_THU','COD_CHO_THU'),N'Thử','0',9682,N'Thử'
+                FROM #PG10K WHERE N<=100;
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,
+                    DONGIA,VAT,SOLUONG,TIEN_GIAM)
+                SELECT CONCAT('PGSHOP',N),'PG10K',N'Sách',200,5,1,20 FROM #PG10K WHERE N<100;
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT CONCAT('PGSHOP',N),'Test','GIAO_THANH_CONG','2040-12-31T23:59:59'
+                FROM #PG10K WHERE N<=100;
+                SET NOCOUNT OFF;
+                EXECUTE AS USER='admin';
+            """)
+            full = list(BaoCaoRepository(db, stream=True).daily_sales_report(*args))
+            self.assertEqual(len(full), 10101)
+            self.assertEqual(sum(row[2] is None for row in full), 1)
+            for page in (1, 4, 1000000):
+                rows = BaoCaoRepository(db, stream=True, page=(page, 30)).daily_sales_report(*args)
+                self.assertEqual((rows.count, rows.included), (10101, 10100))
+                self.assertEqual(rows.sums, (10099, 2019800, 1980, 2017820, 0, 2017820, 2000000, 0))
+                self.assertEqual(
+                    _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
+                    _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
+                )
             db.execute("REVERT;")
             db.rollback()
 
