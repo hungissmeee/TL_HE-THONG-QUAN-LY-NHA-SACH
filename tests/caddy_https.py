@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from backend.app import create_app
 from backend.online_security import StoreSessionStore
 from backend.vnpay import sign
-from scripts.serve_admin import create_server
+
 from tests.sqlserver_integration import ROOT, payment_environment
 from tests.test_ghn import ghn_settings
 
@@ -75,11 +75,6 @@ class CaddyHttpsTests(unittest.TestCase):
         db = Mock()
         db.cursor.return_value.fetchone.return_value = None
         app.state.online_db_factory = lambda: db
-        admin = create_server(port=0)
-        self.addCleanup(admin.server_close)
-        threading.Thread(target=admin.serve_forever, daemon=True).start()
-        self.addCleanup(admin.shutdown)
-
         api = self.enterContext(socket.socket())
         api.bind((HOST, 0))
         server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False,
@@ -99,8 +94,8 @@ class CaddyHttpsTests(unittest.TestCase):
         config = (config.replace("admin off", "admin off\n    auto_https disable_redirects")
                   .replace("hungissmeee.ddns.net {", url + " {\n    bind 127.0.0.1\n    tls cert.pem key.pem")
                   .replace("127.0.0.1:8000", f"{HOST}:{api.getsockname()[1]}")
-                  .replace("127.0.0.1:12345", f"{HOST}:{admin.server_port}")
-                  .replace("./web/dist-shop", '"' + (ROOT / "web/dist-shop").as_posix() + '"'))
+                  .replace("{$BOOKHUB_RELEASE:./web}", (ROOT / "web").as_posix())
+                  .split("qhung.ddns.net {")[0])
         (folder / "Caddyfile").write_text(config, encoding="utf-8")
         log = self.enterContext((folder / "proxy.log").open("wb"))
         proxy = subprocess.Popen([caddy, "run", "--config", "Caddyfile"], cwd=folder, stdout=log, stderr=log,
@@ -132,6 +127,14 @@ class CaddyHttpsTests(unittest.TestCase):
             self.assertTrue(script.startswith(prefix))
             self.assertIn("javascript", client.get(script).headers["content-type"])
         image = images / "SP502.webp"
+        for prefix in ("/", "/admin/"):
+            for asset in ("assets/missing-A1B2C3D4.js", "missing.css", "assets/products/missing.jpg"):
+                missing = client.get(prefix + asset)
+                self.assertEqual(missing.status_code, 404)
+                self.assertNotIn("text/html", missing.headers.get("content-type", ""))
+                self.assertNotIn("immutable", missing.headers.get("cache-control", ""))
+            self.assertEqual(client.get(prefix).headers["cache-control"], "no-store")
+        self.assertEqual(client.get("/api").status_code, 404)
         path = "/assets/products/SP502.webp"
         self.assertEqual(client.get(path).status_code, 404)
         for content in (b"first", b"other"):

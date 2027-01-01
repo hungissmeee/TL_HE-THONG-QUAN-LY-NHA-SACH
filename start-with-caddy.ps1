@@ -1,9 +1,25 @@
 param(
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [string]$ReleaseId = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Do not spawn duplicate BookHub processes when a previous start is still running.
+$RequiredPorts = @(80, 443, 8000)
+$PortConflicts = @()
+foreach ($Port in $RequiredPorts) {
+    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    foreach ($Listener in $Listeners) {
+        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
+        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
+        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
+    }
+}
+if ($PortConflicts.Count -gt 0) {
+    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
+}
+
 $EnvFile = Join-Path $ProjectRoot ".env"
 $EnvExample = Join-Path $ProjectRoot ".env.example"
 
@@ -160,28 +176,6 @@ if (-not (Test-Path -LiteralPath $Caddyfile)) {
     throw "Khong tim thay Caddyfile tai thu muc goc repository."
 }
 
-Write-Host "Dang build Admin va Shop cho Caddy..."
-Push-Location $WebDirectory
-try {
-    npm run build:admin
-    if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Admin frontend."
-    }
-
-    npm run build:shop
-    if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Shop frontend."
-    }
-}
-finally {
-    Pop-Location
-}
-
-$AdminBuild = Join-Path $WebDirectory "dist-admin"
-if (-not (Test-Path -LiteralPath (Join-Path $AdminBuild "index.html"))) {
-    throw "Khong tim thay web\dist-admin\index.html sau khi build Admin."
-}
-
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
@@ -202,18 +196,19 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
+# Build into a private directory. The child processes inherit a single immutable root.
+$ReleaseArgs = @()
+if ($ReleaseId) { $ReleaseArgs = @("--reuse", $ReleaseId) }
+$Release = & $Python (Join-Path $ProjectRoot "scripts\build_release.py") @ReleaseArgs
+if ($LASTEXITCODE -ne 0 -or -not $Release) { throw "Build release failed" }
+$env:BOOKHUB_RELEASE = $Release.Replace('\','/')
+Write-Host "Release: $Release"
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $EscapedCaddy = $CaddyPath.Replace("'", "''")
 $EscapedCaddyfile = $Caddyfile.Replace("'", "''")
 $BackendCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Backend API'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
-$AdminServerScript = Join-Path (Join-Path $ProjectRoot 'scripts') 'serve_admin.py'
-if (-not (Test-Path -LiteralPath $AdminServerScript)) {
-    throw "Khong tim thay scripts\serve_admin.py."
-}
-$EscapedAdminServer = $AdminServerScript.Replace("'", "''")
-$AdminCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Admin'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
 $CaddyCommandLine = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Caddy HTTPS'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
 
 Write-Host "Kiem tra Caddyfile..."
@@ -228,33 +223,23 @@ finally {
     Pop-Location
 }
 
-# Do not spawn duplicate BookHub processes when a previous start is still running.
-$RequiredPorts = @(80, 443, 8000, 12345)
-$PortConflicts = @()
-foreach ($Port in $RequiredPorts) {
-    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
-    foreach ($Listener in $Listeners) {
-        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
-        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
-        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
-    }
-}
-if ($PortConflicts.Count -gt 0) {
-    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
-}
-
-Write-Host "Dang mo backend, Admin static server va Caddy trong ba cua so PowerShell rieng..."
+Write-Host "Dang mo backend va Caddy trong hai cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
-Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
-)
+$Ready = $false
+for ($Attempt = 0; $Attempt -lt 30; $Attempt++) {
+    try {
+        $Response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri "http://127.0.0.1:8000/api/v1/health/ready"
+        if ($Response.StatusCode -eq 200) { $Ready = $true; break }
+    } catch { Start-Sleep -Seconds 1 }
+}
+if (-not $Ready) { throw "API not ready. Stop the API window before retrying." }
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
 )
 
 Write-Host "SHOP:  https://hungissmeee.ddns.net (Caddy HTTPS)"
-Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (Caddy HTTPS; upstream 127.0.0.1:12345)"
+Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (Caddy HTTPS)"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."

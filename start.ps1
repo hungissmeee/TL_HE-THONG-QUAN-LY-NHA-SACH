@@ -1,9 +1,25 @@
 param(
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [string]$ReleaseId = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Do not spawn duplicate BookHub processes when a previous start is still running.
+$RequiredPorts = @(8000, 12345)
+$PortConflicts = @()
+foreach ($Port in $RequiredPorts) {
+    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    foreach ($Listener in $Listeners) {
+        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
+        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
+        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
+    }
+}
+if ($PortConflicts.Count -gt 0) {
+    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
+}
+
 $EnvFile = Join-Path $ProjectRoot ".env"
 $EnvExample = Join-Path $ProjectRoot ".env.example"
 
@@ -147,28 +163,6 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     }
 }
 
-Write-Host "Dang build Admin va Shop..."
-Push-Location $WebDirectory
-try {
-    npm run build:admin
-    if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Admin frontend."
-    }
-
-    npm run build:shop
-    if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Shop frontend."
-    }
-}
-finally {
-    Pop-Location
-}
-
-$AdminBuild = Join-Path $WebDirectory "dist-admin"
-if (-not (Test-Path -LiteralPath (Join-Path $AdminBuild "index.html"))) {
-    throw "Khong tim thay web\dist-admin\index.html sau khi build Admin."
-}
-
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
@@ -189,6 +183,13 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
+# Build into a private directory. The child processes inherit a single immutable root.
+$ReleaseArgs = @()
+if ($ReleaseId) { $ReleaseArgs = @("--reuse", $ReleaseId) }
+$Release = & $Python (Join-Path $ProjectRoot "scripts\build_release.py") @ReleaseArgs
+if ($LASTEXITCODE -ne 0 -or -not $Release) { throw "Build release failed" }
+$env:BOOKHUB_RELEASE = $Release.Replace('\','/')
+Write-Host "Release: $Release"
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $BackendCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Backend API'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
@@ -198,21 +199,6 @@ if (-not (Test-Path -LiteralPath $AdminServerScript)) {
 }
 $EscapedAdminServer = $AdminServerScript.Replace("'", "''")
 $AdminCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Admin'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
-
-# Do not spawn duplicate BookHub processes when a previous start is still running.
-$RequiredPorts = @(8000, 12345)
-$PortConflicts = @()
-foreach ($Port in $RequiredPorts) {
-    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
-    foreach ($Listener in $Listeners) {
-        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
-        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
-        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
-    }
-}
-if ($PortConflicts.Count -gt 0) {
-    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
-}
 
 Write-Host "Dang mo backend va Admin static server trong hai cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(

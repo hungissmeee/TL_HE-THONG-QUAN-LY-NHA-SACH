@@ -218,7 +218,7 @@ BOOKSTORE_VNPAY_RETURN_URL=https://<ten_mien>/api/v1/storefront/payments/vnpay/r
 BOOKSTORE_VNPAY_IPN_URL=https://<ten_mien>/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Giữ `BOOKSTORE_API_WORKERS=1`. Từ thư mục gốc chạy `.\start-with-caddy.ps1`. Mở Shop tại `https://<ten_mien>/`, Admin tại `https://<ten_mien>/admin/` và kiểm tra lại hai đường dẫn sức khỏe trên cùng tên miền. Nếu tự quản lý Caddy, có thể chạy `.\start.ps1` và `caddy run` ở hai cửa sổ riêng.
+Giữ `BOOKSTORE_API_WORKERS=1`. Từ thư mục gốc chạy `.\start-with-caddy.ps1`. Mở Shop tại `https://<ten_mien>/`, Admin tại `https://<ten_mien>/admin/` và kiểm tra lại hai đường dẫn sức khỏe trên cùng tên miền. Caddy phục vụ trực tiếp hai bản build trong cùng thư mục phiên bản. Dùng -ReleaseId với mã thư mục cũ để quay lui sau khi dừng hai tiến trình. start.ps1 dành cho chạy cục bộ.
 
 Xem [triển khai HTTPS](docs/WEB_PUBLIC_DEPLOYMENT.md) và [nghiệm thu VNPAY Sandbox](docs/VNPAY_SANDBOX_SETUP.md).
 

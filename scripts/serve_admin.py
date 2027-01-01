@@ -9,7 +9,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ADMIN_DIST = PROJECT_ROOT / "web" / "dist-admin"
+ADMIN_DIST = Path(os.environ.get("BOOKHUB_RELEASE", PROJECT_ROOT / "web")) / "dist-admin"
 PRODUCT_IMAGES = PROJECT_ROOT / "web" / "public" / "assets" / "products"
 IMAGE_PREFIX = "/assets/products/"
 HOST = "127.0.0.1"
@@ -67,7 +67,7 @@ class AdminStaticHandler(SimpleHTTPRequestHandler):
                 self.send_error(404, "Directory listing is disabled")
                 return None
         elif not candidate.is_file():
-            if request_path == "/index.html":
+            if request_path.startswith("/assets/") or Path(request_path).suffix:
                 self.send_error(404, "Admin build entry was not found")
                 return None
             self.path = "/index.html"
@@ -79,7 +79,7 @@ class AdminStaticHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         request_path = unquote(urlsplit(self.path).path)
-        if request_path.startswith("/assets/") and not request_path.startswith(IMAGE_PREFIX):
+        if re.fullmatch(r"/assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|svg|webp|png)", request_path) and Path(self.translate_path(request_path)).is_file():
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         else:
             self.send_header("Cache-Control", "no-store")
