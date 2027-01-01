@@ -5,8 +5,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.app import AuthenticatedContext, get_authenticated_context
@@ -18,22 +17,6 @@ from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT
 router = APIRouter(prefix="/api/v1/overview", tags=["overview"])
 logger = logging.getLogger("bookstore.web.overview")
 LOW_STOCK = 5
-
-
-@router.get("/events")
-def report_events(request: Request,
-                  context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
-    # Only a sync signal is streamed. Close SQL before streaming and re-check
-    # session and permissions on every subsequent data request.
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "Kết nối không hợp lệ.")
-    if "report_center" not in context.principal["permissions"]:
-        require_page(context, "home")
-        _require_online_orders(context)
-    return StreamingResponse(
-        request.app.state.report_events.stream(), media_type="text/event-stream",
-        headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
-    )
 
 
 def _period_starts(today: date):

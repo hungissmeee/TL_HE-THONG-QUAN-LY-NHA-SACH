@@ -124,18 +124,6 @@ class CounterAndStockTests(unittest.TestCase):
         self.assertEqual(self.client.post(url+"/PX01/cancel",json={"reason":"Nhầm"}).status_code,200)
         self.assertIn("sp_HuyPhieuXuat", self.c.execute.call_args.args[0])
 
-    def test_stock_write_notifies_reports_only_after_success(self):
-        url = "/api/v1/stock-issues"
-        self.c.fetchone.return_value = ("PX01",)
-        with patch.object(self.app.state.report_events, "publish") as publish:
-            publish.side_effect = lambda: self.db.get_connection.return_value.commit.assert_called_once()
-            self.c.execute.side_effect = RuntimeError("51807")
-            self.assertEqual(self.client.post(url, json=self.issue).status_code, 409)
-            publish.assert_not_called()
-            self.c.execute.side_effect = None
-            self.assertEqual(self.client.post(url, json=self.issue).status_code, 201)
-            publish.assert_called_once_with()
-
     def test_reject_bad_lines_and_rollback(self):
         url = "/api/v1/stock-issues"
         for fields in ({"kind":"TRA_NCC"},{"supplier_code":"N1"},{"items":self.issue["items"]*2},

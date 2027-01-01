@@ -5,7 +5,7 @@ import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, 
 import { ReportChart, type ChartSelection } from "./ReportChart";
 import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
-import { refreshHeaders, watchReportChanges } from "./reportUpdates";
+import { refreshHeaders, pollReport } from "./reportUpdates";
 import { stockPlanDefaults } from "./stockPlan";
 import { usePersistentState } from "./usePersistentState";
 
@@ -162,12 +162,9 @@ export function ReportsPage() {
     return () => { alive = false; };
   }, [catalogAttempt]);
 
-  const refreshPending = useRef(false);
   async function loadReport(background = false) {
-    if (!activeItem) return;
-    if (background && request.current) { refreshPending.current = true; return; }
+    if (!activeItem || (background && request.current)) return;
     request.current?.abort();
-    refreshPending.current = false;
     if (hasRange && (!startDate || !endDate || startDate > endDate)) {
       setLoading(false);
       setError("Chọn đủ hai ngày và đảm bảo ngày bắt đầu không lớn hơn ngày kết thúc.");
@@ -195,10 +192,7 @@ export function ReportsPage() {
     } finally {
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          if (refreshPending.current) void loadReport(true);
-        }
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
   }
@@ -214,11 +208,7 @@ export function ReportsPage() {
   const current = !!report && !dirty && (!hasRange || (startDate <= today && today <= endDate));
   useEffect(() => {
     if (!current) return;
-    const stop = watchReportChanges(() => void loadReport(true));
-    return () => {
-      stop();
-      refreshPending.current = false;
-    };
+    return pollReport(() => void loadReport(true));
   }, [current, reportKey, query, today]);
 
   function selectReport(key: string) {

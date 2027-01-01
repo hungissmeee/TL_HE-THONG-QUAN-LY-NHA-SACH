@@ -16,7 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend.report_events import ReportEvents, changes_reports
 from backend.session_store import SessionStore
 from backend.online_time import as_vietnam_time
 from backend.operational_logging import configure_file_log
@@ -249,9 +248,7 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
     if not session_id:
         raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
     # Automatic report reads must not count as staff activity.
-    background = request.method == "GET" and (
-        request.url.path == "/api/v1/overview/events" or request.headers.get("X-Report-Refresh") == "1"
-    )
+    background = request.method == "GET" and request.headers.get("X-Report-Refresh") == "1"
     session = store.load(session_id, touch=False) if background else store.load(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
@@ -309,7 +306,6 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         )
 
     app.state.settings = settings or Settings.from_env()
-    app.state.report_events = ReportEvents()
     app.state.require_persistent_sessions = session_store is None
     # Employee sessions store an encrypted SQL password in SQL Server so each
     # request can reconnect under that employee's own SQL identity.
@@ -378,8 +374,6 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         try:
             response = await call_next(request)
             status_code = response.status_code
-            if 200 <= status_code < 300 and changes_reports(request):
-                app.state.report_events.publish()
             response.headers["X-Request-ID"] = request_id
             return response
         except Exception:
