@@ -94,7 +94,6 @@ test.beforeEach(async ({ page }) => {
   }}));
   await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:bestOverview}));
   await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
-  await page.route("**/api/v1/overview/events", route => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/chat/events", route => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/chat/conversations?*", route => route.fulfill({ json: { items: [], pending: 0, total: 0 } }));
 });
@@ -6259,26 +6258,18 @@ test("delivered metric counts orders separately from units and switches axis lab
   await expect(page.locator(".chart-axis-y")).toHaveText("Số đơn giao thành công (đơn)");
 });
 
-async function simulateReportEvents(page: import("@playwright/test").Page) {
+async function openTimedSession(page: import("@playwright/test").Page) {
   await mockManagerSession(page);
-  await page.addInitScript(() => {
-    window.EventSource = class {
-      static CLOSED = 2;
-      readyState = 1;
-      onmessage?: (e: MessageEvent) => void;
-      notify = () => this.onmessage?.(new MessageEvent("message", {data:"sync"}));
-      constructor(url: string) {
-        if (url === "/api/v1/overview/events") window.addEventListener("sale", this.notify);
-      }
-      close() { window.removeEventListener("sale", this.notify); }
-    } as unknown as typeof EventSource;
-  });
+  await page.clock.install({time:new Date("2027-01-01T03:00:00Z")});
+  await page.clock.pauseAt(new Date("2027-01-01T03:00:05Z"));
 }
 
-test("dashboard refreshes sales, risks and stock suggestions on transactions and after missed events", async ({page}) => {
-  await simulateReportEvents(page);
-  await page.clock.install({time:new Date("2027-01-01T03:00:00Z")});
-  await page.clock.pauseAt(new Date("2027-01-01T03:00:03Z"));
+test("dashboard polls sales, risks and stock suggestions every 30 seconds without a stream", async ({page}) => {
+  await openTimedSession(page);
+  const streams: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/overview/events")) streams.push(request.url());
+  });
   let sold = 1;
   const reads: number[] = [];
   await page.route("**/api/v1/overview/stock-alerts?*", route => {
@@ -6300,23 +6291,63 @@ test("dashboard refreshes sales, risks and stock suggestions on transactions and
   const plot = page.getByRole("slider",{name:"Mốc thời gian bán hàng"});
   await plot.focus();
   sold = 2;
-  await page.evaluate(() => { window.dispatchEvent(new Event("sale")); window.dispatchEvent(new Event("sale")); });
-  await page.clock.runFor(300);
+  await page.clock.fastForward(29_999);
+  await expect(ranking).toHaveText("1");
+  expect(reads).toEqual([]);
+  await page.clock.fastForward(1);
   await expect(plan).toContainText("Nhập thêm 19 cuốn");
   await expect(ranking).toHaveText("2");
   await expect(plot).toBeFocused();
   await expect(plot).toHaveAttribute("aria-valuetext", /10:00 · 01\/01\/2027 · Vở học sinh 2 Cuốn/);
   expect(reads).toEqual([2]);
   sold = 0;
-  await page.clock.fastForward(30000);
-  await page.clock.runFor(300);
+  await page.clock.fastForward(30_000);
   await expect(plan).toContainText("Không có sản phẩm thuộc nhóm này");
   await expect(page.getByRole("region",{name:"Biểu đồ sản phẩm bán chạy nhất"})).toContainText("Không có sản phẩm bán ròng dương");
   expect(reads).toEqual([2,0]);
+  expect(streams).toEqual([]);
 });
 
-test("live report keeps the selected view and never applies pending filters", async ({page}) => {
-  await simulateReportEvents(page);
+test("dashboard skips hidden, offline and busy polls without queuing a catch-up read", async ({page}) => {
+  await openTimedSession(page);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let polls = 0;
+  await page.route("**/api/v1/overview/best-sellers?*", async route => {
+    const background = route.request().headers()["x-report-refresh"] === "1";
+    const name = background ? "Lượt tự tải " + (++polls) : "Tải thủ công";
+    if (background && polls === 1) await waiting;
+    return route.fulfill({json:{...bestOverview, groups:[], products:[{...bestOverview.products[0],name}]}});
+  });
+  await page.goto("/");
+  const ranking = page.locator(".overview-best li");
+  await expect(ranking).toContainText("Tải thủ công");
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", {value:true,configurable:true}); });
+  await page.clock.fastForward(30_000);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {value:false,configurable:true});
+    Object.defineProperty(navigator, "onLine", {value:false,configurable:true});
+  });
+  await page.clock.fastForward(30_000);
+  await page.evaluate(() => { Object.defineProperty(navigator, "onLine", {value:true,configurable:true}); });
+  await expect(ranking).toContainText("Tải thủ công");
+  expect(polls).toBe(0);
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => polls).toBe(1);
+  await page.clock.fastForward(30_000);
+  release();
+  await expect(ranking).toContainText("Lượt tự tải 1");
+  await page.clock.fastForward(29_999);
+  expect(polls).toBe(1);
+  await page.clock.fastForward(1);
+  await expect(ranking).toContainText("Lượt tự tải 2");
+  await page.getByRole("button",{name:"Làm mới",exact:true}).click();
+  await expect(ranking).toContainText("Tải thủ công");
+  expect(polls).toBe(2);
+});
+
+test("report polls every 30 seconds, keeps the selected view and skips pending filters", async ({page}) => {
+  await openTimedSession(page);
   let units = 3;
   const queries: string[] = [];
   const item = {key:"restock",title:"Đề xuất nhập hàng",no_date:true,search:true};
@@ -6335,12 +6366,16 @@ test("live report keeps the selected view and never applies pending filters", as
   const amount = page.locator(".report-table tbody td:nth-child(4)");
   await expect(amount).toHaveText("3");
   units = 8;
-  await page.evaluate(() => window.dispatchEvent(new Event("sale")));
+  await page.clock.fastForward(29_999);
+  await expect(amount).toHaveText("3");
+  expect(queries).toHaveLength(1);
+  await page.clock.fastForward(1);
   await expect(amount).toHaveText("8");
   expect(queries).toEqual([queries[0],queries[0]]);
   await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Số ngày tính sức bán").selectOption("30");
-  await page.evaluate(() => window.dispatchEvent(new Event("sale")));
+  await page.clock.fastForward(30_000);
+  expect(queries).toHaveLength(2);
   await page.getByRole("button",{name:"Xem báo cáo"}).click();
   await expect(amount).toHaveText("8");
   expect(queries).toHaveLength(3);

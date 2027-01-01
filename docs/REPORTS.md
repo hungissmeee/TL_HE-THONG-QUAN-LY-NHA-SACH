@@ -6,7 +6,7 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 Thanh cảnh báo cạnh tiêu đề **Tổng quan** hiển thị số đơn hàng và số sản phẩm theo quyền của tài khoản. Bấm vào trạng thái đơn để mở **Đơn hàng online** đã lọc. Bấm vào một cảnh báo sản phẩm để đến trang đầu của nhóm tương ứng trong **Cảnh báo và gợi ý nhập hàng**. Một sản phẩm có thể thuộc nhiều nhóm nên các số đếm có thể trùng nhau.
 
-Trang **Tổng quan** và báo cáo có kỳ bao gồm hôm nay tự cập nhật khi phát sinh giao dịch. Báo cáo tồn kho và đề xuất nhập hàng cũng tự cập nhật. Khi quay lại tab hoặc có mạng trở lại, trang đọc lại dữ liệu. Nếu mất kết nối nhận thông báo hoặc dữ liệu thay đổi ngoài ứng dụng, trang đang hiển thị kiểm tra lại sau mỗi 30 giây. Khi đang sửa bộ lọc báo cáo, bấm **Xem báo cáo** để áp dụng.
+Trang **Tổng quan**, báo cáo có kỳ bao gồm hôm nay và các báo cáo không chọn ngày như tồn kho, đề xuất nhập hàng tự cập nhật mỗi 30 giây. Khi tab bị ẩn, mất mạng hoặc lần tải trước chưa xong, trang bỏ qua lượt cập nhật đó. Bấm **Làm mới** để lấy số liệu ngay. Khi đang sửa bộ lọc báo cáo, bấm **Xem báo cáo** để áp dụng.
 
 Trong **Cảnh báo và gợi ý nhập hàng**, chọn **Nguy cơ hết hàng** để chỉnh sức bán, dự trữ và dự phòng. Mặc định dùng 7 ngày bán, 14 ngày dự trữ và 10 đơn vị dự phòng cho mỗi sản phẩm. Chọn **Tồn lâu** để chỉnh tuổi tồn tối thiểu. Bấm vào dòng để xem sản phẩm. Các lựa chọn được lưu trên trình duyệt.
 

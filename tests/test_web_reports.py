@@ -1,6 +1,5 @@
 """HTTP tests for the reports API using mocked SQL identity and report services."""
 
-import asyncio
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -11,7 +10,6 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
-from backend.report_events import ReportEvents
 from backend.settings import Settings
 from backend.online_time import VIETNAM_TIMEZONE
 from backend.session_store import SessionStore
@@ -44,23 +42,6 @@ class FakeReportService:
 
     def current_inventory_report(self, threshold, status, keyword):
         return [(1, "SP001", "Sách thử", "Cuốn", 3, Decimal("150.00"), Decimal("50"), Decimal("70"), "123", 1, 2, "Sắp hết")]
-
-
-class ReportSignalTests(unittest.IsolatedAsyncioTestCase):
-    async def test_notify_all_subscribers_and_catch_changes_during_initial_read(self):
-        events = ReportEvents()
-        tabs = [events.stream(), events.stream()]
-        for tab in tabs:
-            self.addAsyncCleanup(tab.aclose)
-            self.assertIn("data: sync", await anext(tab))
-        events.publish()
-        events.publish()
-        for tab in tabs:
-            self.assertEqual(await asyncio.wait_for(anext(tab), 1), "data: sync\n\n")
-        pending = [asyncio.create_task(anext(tab)) for tab in tabs]
-        await asyncio.sleep(0)
-        events.publish()
-        self.assertEqual(await asyncio.wait_for(asyncio.gather(*pending), 1), ["data: sync\n\n"] * 2)
 
 
 class ReportsApiTests(unittest.TestCase):
@@ -97,24 +78,19 @@ class ReportsApiTests(unittest.TestCase):
         ):
             return self.client.get(path)
 
-    def test_stream_and_background_reads_recheck_permissions_without_extending_idle_session(self):
-        path = "/api/v1/overview/events"
-        self.assertEqual(self.client.get(path).status_code, 401)
-        self.assertEqual(self._get_as(self.cashier, path).status_code, 403)
+    def test_background_reads_recheck_permissions_without_extending_idle_session(self):
+        path = "/api/v1/reports"
+        headers = {"X-Report-Refresh": "1"}
+        self.assertEqual(self.client.get(path, headers=headers).status_code, 401)
         with patch("backend.session_store.time.time", return_value=1000):
             self._authenticate(self.manager)
         with (patch("backend.app.connect_as_sql_login", return_value=self.db),
-              patch("backend.app.read_sql_principal", return_value=self.manager) as identity,
-              patch("backend.session_store.time.time", return_value=2799),
-              patch.object(self.app.state.report_events, "stream", return_value=iter(["data: sync\n\n"]))):
-            self.assertEqual(self.client.get(path, headers={"Sec-Fetch-Site":"cross-site"}).status_code, 403)
-            response = self.client.get(path)
-            self.assertEqual(response.text, "data: sync\n\n")
-            self.assertEqual(response.headers["x-accel-buffering"], "no")
-            self.assertEqual(self.client.get("/api/v1/reports", headers={"X-Report-Refresh":"1"}).status_code, 200)
-            self.assertEqual(identity.call_count, 3)
+              patch("backend.app.read_sql_principal", side_effect=[self.manager, self.cashier]),
+              patch("backend.session_store.time.time", return_value=2799)):
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 200)
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 403)
         with patch("backend.session_store.time.time", return_value=2800):
-            self.assertEqual(self.client.get(path).status_code, 401)
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 401)
 
     def test_report_catalog_is_restricted_to_allowed_roles(self):
         response = self._get_as(self.manager, "/api/v1/reports")
