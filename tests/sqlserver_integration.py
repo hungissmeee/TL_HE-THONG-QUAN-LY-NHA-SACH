@@ -2833,6 +2833,40 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             c.execute("REVERT;")
             db.rollback()
 
+    def test_sales_pages_over_odbc_after_full_ledger_read(self):
+        from contextlib import closing
+        from core.bao_cao.repository import BaoCaoRepository
+        from backend.routes.reports import REPORTS, _payload
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                SET NOCOUNT ON;
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
+                VALUES ('PG10K', N'Sách', N'Cuốn', 100.25, 200, 0, 0);
+                SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY A.object_id, B.object_id) AS N
+                INTO #PG10K FROM sys.all_objects A CROSS JOIN sys.all_objects B;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                SELECT CONCAT('PG10K',N), DATEADD(SECOND,N,'20401231'), 200, 1, 'admin' FROM #PG10K;
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                SELECT CONCAT('PG10K',N),'PG10K',200,1,0,100.25 FROM #PG10K;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                VALUES ('PG10KC','20401231',0,0,'admin');
+                SET NOCOUNT OFF;
+                EXECUTE AS USER='admin';
+            """)
+            args = ("2040-12-31", "2040-12-31")
+            full = list(BaoCaoRepository(db, stream=True).daily_sales_report(*args))
+            self.assertEqual(len(full), 10001)
+            for page in (1, 99, 1000000):
+                rows = BaoCaoRepository(db, stream=True, page=(page, 30)).daily_sales_report(*args)
+                self.assertEqual((rows.count, rows.included), (10001, 10000))
+                self.assertEqual(
+                    _payload("sales_detail", REPORTS["sales_detail"], rows, "day", page, 30),
+                    _payload("sales_detail", REPORTS["sales_detail"], full, "day", page, 30),
+                )
+            db.execute("REVERT;")
+            db.rollback()
+
     def test_report_page_matches_full_totals_under_sql_login(self):
         from contextlib import closing
         from backend.routes.reports import REPORTS, _payload

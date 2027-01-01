@@ -55,10 +55,12 @@ class BaoCaoRepository:
                     (time.perf_counter() - started) * 1000,
                 )
             if page_size is not None:
-                summary = cursor.fetchone()
-                if summary is None or not cursor.nextset():
+                # Drain the one-row summary before advancing the ODBC cursor.
+                # Bound the read even if a mismatched procedure returned details.
+                summary = cursor.fetchmany(2)
+                if len(summary) != 1 or not cursor.nextset():
                     raise RuntimeError("Thiếu kết quả phân trang báo cáo.")
-                count, included, *sums = summary
+                count, included, *sums = summary[0]
                 rows = cursor.fetchmany(page_size + 1)
                 if len(rows) > page_size or not 0 <= included <= count:
                     raise RuntimeError("Tổng và trang báo cáo không khớp.")
