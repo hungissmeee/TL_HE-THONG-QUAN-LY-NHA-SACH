@@ -2833,6 +2833,57 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             c.execute("REVERT;")
             db.rollback()
 
+    def test_order_cursor_handles_insertions_and_equal_timestamps_in_both_directions(self):
+        from contextlib import closing
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from backend.routes.online_orders import router
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            app = FastAPI()
+            app.include_router(router)
+            context = AuthenticatedContext("fixture", {}, SimpleNamespace(get_connection=lambda: db),
+                                           {"user": {"username": "admin"}, "permissions": ["online_orders"]})
+            app.dependency_overrides[get_authenticated_context] = lambda: context
+            db.execute("EXEC dbo.sp_LuuDiaGioi 'staging', 9671, 9672, N'Tỉnh', N'Phường'")
+            insert = """
+                INSERT dbo.DON_HANG_ONLINE(MADH,SESSION_KEY,NGAYDAT,NGAYCAPNHAT,TRANGTHAI,
+                    TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT ?,REPLICATE('Z',64),?,?,'DA_GIAO','COD_CHO_THU',N'Thử','0',9672,N'Thử';
+            """
+            moment = datetime(2026, 12, 31, 23, 59, 59, 123000)
+            for code in ("CUR-A", "CUR-B", "CUR-C", "CUR-D", "CUR-E", "SKIP"):
+                db.execute(insert, code, moment, moment)
+            db.execute("EXECUTE AS USER='admin'")
+            with TestClient(app) as client:
+                path = "/api/v1/online-orders"
+                for params in ({"after_code": "A"}, {"after_time": moment.isoformat()},
+                               {"after_code": "A", "after_time": moment.isoformat(), "offset": 1}):
+                    self.assertEqual(client.get(path, params=params).status_code, 422)
+                for queue, expected in [(False, "EDCBA"), (True, "ABCDE")]:
+                    params = {"keyword": "CUR-", "limit": 2}
+                    if queue:
+                        params["queue"] = "cod"
+                    batch = client.get(path, params=params).raise_for_status().json()
+                    self.assertEqual(batch["total"], 5)
+                    orders = batch["items"]
+                    db.execute("REVERT")
+                    db.execute(insert, "CUR-NEW", moment + timedelta(seconds=1), moment - timedelta(seconds=1))
+                    db.execute("EXECUTE AS USER='admin'")
+                    for more in (True, False):
+                        last = orders[-1]
+                        params.update(after_time=last["waiting_since" if queue else "created_at"],
+                                      after_code=last["order_code"])
+                        batch = client.get(path, params=params).raise_for_status().json()
+                        self.assertIsNone(batch["total"])
+                        self.assertEqual(batch["has_more"], more)
+                        orders.extend(batch["items"])
+                    self.assertEqual([r["order_code"] for r in orders], ["CUR-" + k for k in expected])
+                    db.execute("REVERT; DELETE dbo.DON_HANG_ONLINE WHERE MADH='CUR-NEW'; EXECUTE AS USER='admin'")
+            db.execute("REVERT")
+            db.rollback()
+
     def test_sales_pages_over_odbc_after_full_ledger_read(self):
         from contextlib import closing
         from core.bao_cao.repository import BaoCaoRepository
