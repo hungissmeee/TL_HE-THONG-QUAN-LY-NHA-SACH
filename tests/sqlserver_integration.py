@@ -2790,6 +2790,41 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
             db.rollback()
 
+    def test_report_page_matches_full_totals_under_sql_login(self):
+        from contextlib import closing
+        from backend.routes.reports import REPORTS, _payload
+        from core.bao_cao.repository import BaoCaoRepository
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            # The cancelled receipt stays visible but must not contribute to sums.
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
+                SELECT CONCAT('PGTEST',N), N'Sách trùng', N'Cuốn', 100.25, 200, 5, 0
+                FROM (VALUES(1),(2),(3)) T(N);
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+                VALUES ('PGTEST1','20261231',200,1,'admin'),('PGTEST2','20261231',0,0,'admin');
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                VALUES ('PGTEST1','PGTEST1',200,1,0,100.25);
+                EXECUTE AS USER='admin';
+            """)
+            for key, method, args in [
+                ("current_inventory", "current_inventory_report", (5, "all", "PGTEST")),
+                ("stock_movement", "stock_movement_report", ("20261231", "20261231", "PGTEST")),
+                ("sales_detail", "daily_sales_report", ("20261231", "20261231", None, "PGTEST")),
+            ]:
+                full = getattr(BaoCaoRepository(db), method)(*args)
+                self.assertEqual(len(full), 2 if key == "sales_detail" else 3)
+                for page in (1, 2, 10**24):
+                    result = getattr(BaoCaoRepository(db, page=(page, 1)), method)(*args)
+                    self.assertEqual(len(result.rows), 1)
+                    self.assertEqual(_payload(key, REPORTS[key], result, "day", page, 1),
+                                     _payload(key, REPORTS[key], full, "day", page, 1))
+                empty = getattr(BaoCaoRepository(db, page=(5, 1)), method)(*args[:-1], "PGTESTNOMATCH")
+                self.assertEqual(_payload(key, REPORTS[key], empty, "day", 5, 1),
+                                 _payload(key, REPORTS[key], [], "day", 5, 1))
+            db.execute("REVERT;")
+            db.rollback()
+
     def test_report_update_can_be_reapplied_to_an_installed_database(self):
         from contextlib import closing
         from scripts.export_report_update import build_update

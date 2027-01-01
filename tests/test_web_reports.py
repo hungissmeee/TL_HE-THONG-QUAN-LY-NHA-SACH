@@ -114,16 +114,20 @@ class ReportsApiTests(unittest.TestCase):
         denied = self._get_as(self.cashier, "/api/v1/reports")
         self.assertEqual(denied.status_code, 403)
 
-    def test_http_page_streams_db_and_keeps_totals(self):
+    def test_http_page_reads_only_sql_page_and_keeps_totals(self):
         self.db.get_connection = Mock()
         cursor = self.db.get_connection.return_value.cursor.return_value
         rows = FakeReportService().current_inventory_report(5,"all","") * 301
-        cursor.fetchmany.side_effect = [rows[:256], rows[256:], []]
+        cursor.fetchone.return_value = (301, 301, 903, Decimal("45150.00"), 301, 602)
+        cursor.nextset.return_value = True
+        cursor.fetchmany.return_value = rows[300:]
         response = self._get_as(self.manager, "/api/v1/reports/current_inventory?page=4&page_size=100")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual((data["row_count"], data["page"], len(data["rows"])), (301, 4, 1))
         self.assertEqual(data["totals"]["4"], 903)
+        self.assertEqual(cursor.execute.call_args.args[1], (5, "all", None, 4, 100))
+        cursor.fetchmany.assert_called_once_with(101)
         cursor.fetchall.assert_not_called()
         cursor.close.assert_called_once()
 

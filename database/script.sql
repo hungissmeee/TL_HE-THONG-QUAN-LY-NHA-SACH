@@ -5950,52 +5950,98 @@ AS RETURN (
 );
 GO
 
+CREATE OR ALTER FUNCTION dbo.fn_DongBaoCaoBanHangNgay(
+    @TuNgay DATE,
+    @DenNgay DATE,
+    @MANV VARCHAR(20),
+    @TuKhoa NVARCHAR(100)
+)
+RETURNS TABLE
+AS
+RETURN (
+    WITH Dong (
+        MA_CT, NGAY, SL, TIEN_HANG, GIAM, SAU_GIAM,
+        HOAN, RONG, NHAN_VIEN, CA, TRANG_THAI, LOAI,
+        HINH_THUC, MA_GIAO_DICH, THU_TIEN_MAT, THU_CHUYEN_KHOAN
+    ) AS (
+        SELECT T.MA_CT, T.NGAY, T.SL, T.TIEN_HANG, T.GIAM,
+            CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM ELSE 0 END, T.HOAN,
+            CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM - T.HOAN ELSE 0 END,
+            CASE WHEN NV.SO_TRUNG > 1 THEN CONCAT(TRIM(NV.TENNV), N' · ', NV.MANV)
+                 ELSE COALESCE(NV.TENNV, T.MANV, N'') END,
+            CASE WHEN C.SOCA IS NULL THEN N'—' ELSE CONCAT(N'Ca ', C.SOCA) END,
+            CASE WHEN T.TRANGTHAI = 1 THEN N'Hợp lệ' ELSE N'Đã hủy' END,
+            CASE WHEN T.BAN = 1 THEN N'Bán hàng' ELSE CONCAT(N'Đổi trả · ', T.MAHD) END,
+            T.HINH_THUC, T.MA_GIAO_DICH, T.THU_TIEN_MAT, T.THU_CHUYEN_KHOAN
+        FROM dbo.vw_ChungTuBanTaiQuay T
+        LEFT JOIN (
+            SELECT MANV, TENNV, COUNT(*) OVER (PARTITION BY TRIM(TENNV)) AS SO_TRUNG
+            FROM dbo.NHAN_VIEN
+        ) NV ON NV.MANV = T.MANV
+        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = T.MACA
+        WHERE T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
+          AND (@MANV IS NULL OR T.MANV = @MANV)
+          AND (@TuKhoa IS NULL OR @TuKhoa = N''
+               OR T.MA_CT LIKE N'%' + @TuKhoa + N'%'
+               OR T.HINH_THUC LIKE N'%' + @TuKhoa + N'%'
+               OR T.MA_GIAO_DICH LIKE N'%' + @TuKhoa + N'%'
+               OR T.THAM_CHIEU LIKE N'%' + @TuKhoa + N'%'
+               OR T.MAHD LIKE N'%' + @TuKhoa + N'%'
+               OR NV.TENNV LIKE N'%' + @TuKhoa + N'%'
+               OR T.MANV LIKE N'%' + @TuKhoa + N'%'
+               OR CONVERT(NVARCHAR(20), T.MACA) LIKE N'%' + @TuKhoa + N'%')
+        UNION ALL
+        SELECT S.MA_CT, S.NGAY, S.SL, S.TIEN_HANG, S.GIAM, S.TIEN_HANG-S.GIAM,
+               S.HOAN, S.TIEN_HANG-S.GIAM-S.HOAN, N'Shop', N'—', N'Hợp lệ',
+               CASE WHEN S.BAN=1 THEN N'Giao thành công · Shop' ELSE CONCAT(N'Hoàn Shop · ', S.MADH) END,
+               S.HINH_THUC, NULL, 0, 0
+        FROM dbo.fn_ChungTuShop(@TuNgay,@DenNgay) S
+        WHERE @MANV IS NULL AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,
+              CONCAT(N'Shop ',S.MA_CT,N' ',S.MADH,N' ',S.HINH_THUC))>0)
+    )
+    SELECT * FROM Dong
+);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanHangNgay
     @TuNgay DATE,
     @DenNgay DATE,
     @MANV VARCHAR(20) = NULL,
-    @TuKhoa NVARCHAR(100) = NULL
+    @TuKhoa NVARCHAR(100) = NULL,
+    @Trang BIGINT = 1,
+    @SoDong INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54001, N'Khoảng ngày báo cáo bán hàng không hợp lệ.', 1;
+    IF @SoDong IS NULL
+    BEGIN
+        SELECT * FROM dbo.fn_DongBaoCaoBanHangNgay(@TuNgay, @DenNgay, @MANV, @TuKhoa)
+        ORDER BY NGAY DESC, MA_CT DESC;
+        RETURN;
+    END;
+    IF @Trang IS NULL OR @Trang < 1 OR @SoDong NOT BETWEEN 1 AND 100
+        THROW 54036, N'Trang báo cáo không hợp lệ.', 1;
 
-    SELECT T.MA_CT, T.NGAY, T.SL, T.TIEN_HANG, T.GIAM,
-        CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM ELSE 0 END, T.HOAN,
-        CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM - T.HOAN ELSE 0 END,
-        CASE WHEN NV.SO_TRUNG > 1 THEN CONCAT(TRIM(NV.TENNV), N' · ', NV.MANV)
-             ELSE COALESCE(NV.TENNV, T.MANV, N'') END,
-        CASE WHEN C.SOCA IS NULL THEN N'—' ELSE CONCAT(N'Ca ', C.SOCA) END,
-        CASE WHEN T.TRANGTHAI = 1 THEN N'Hợp lệ' ELSE N'Đã hủy' END,
-        CASE WHEN T.BAN = 1 THEN N'Bán hàng' ELSE CONCAT(N'Đổi trả · ', T.MAHD) END,
-        T.HINH_THUC, T.MA_GIAO_DICH, T.THU_TIEN_MAT, T.THU_CHUYEN_KHOAN
-    FROM dbo.vw_ChungTuBanTaiQuay T
-    LEFT JOIN (
-        SELECT MANV, TENNV, COUNT(*) OVER (PARTITION BY TRIM(TENNV)) AS SO_TRUNG
-        FROM dbo.NHAN_VIEN
-    ) NV ON NV.MANV = T.MANV
-    LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = T.MACA
-    WHERE T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
-      AND (@MANV IS NULL OR T.MANV = @MANV)
-      AND (@TuKhoa IS NULL OR @TuKhoa = N''
-           OR T.MA_CT LIKE N'%' + @TuKhoa + N'%'
-           OR T.HINH_THUC LIKE N'%' + @TuKhoa + N'%'
-           OR T.MA_GIAO_DICH LIKE N'%' + @TuKhoa + N'%'
-           OR T.THAM_CHIEU LIKE N'%' + @TuKhoa + N'%'
-           OR T.MAHD LIKE N'%' + @TuKhoa + N'%'
-           OR NV.TENNV LIKE N'%' + @TuKhoa + N'%'
-           OR T.MANV LIKE N'%' + @TuKhoa + N'%'
-           OR CONVERT(NVARCHAR(20), T.MACA) LIKE N'%' + @TuKhoa + N'%')
-    UNION ALL
-    SELECT S.MA_CT, S.NGAY, S.SL, S.TIEN_HANG, S.GIAM, S.TIEN_HANG-S.GIAM,
-           S.HOAN, S.TIEN_HANG-S.GIAM-S.HOAN, N'Shop', N'—', N'Hợp lệ',
-           CASE WHEN S.BAN=1 THEN N'Giao thành công · Shop' ELSE CONCAT(N'Hoàn Shop · ', S.MADH) END,
-           S.HINH_THUC, NULL, 0, 0
-    FROM dbo.fn_ChungTuShop(@TuNgay,@DenNgay) S
-    WHERE @MANV IS NULL AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,
-          CONCAT(N'Shop ',S.MA_CT,N' ',S.MADH,N' ',S.HINH_THUC))>0)
-    ORDER BY 2 DESC, 1 DESC;
+    -- Chốt tập đã lọc một lần cho cả tổng và trang, kể cả khi trang cuối co lại.
+    SELECT * INTO #DongBanHangNgay FROM dbo.fn_DongBaoCaoBanHangNgay(@TuNgay, @DenNgay, @MANV, @TuKhoa);
+    DECLARE @N BIGINT = ROWCOUNT_BIG();
+    DECLARE @Cuoi BIGINT = CASE WHEN @N = 0 THEN 1 ELSE 1 + (@N - 1) / @SoDong END;
+    IF @Trang > @Cuoi SET @Trang = @Cuoi;
+    SELECT @N AS SO_DONG, COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN CONVERT(BIGINT, 1) ELSE 0 END), 0) AS SO_DONG_TINH,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN CONVERT(BIGINT, SL) ELSE 0 END), 0) AS SL,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN TIEN_HANG ELSE 0 END), 0) AS TIEN_HANG,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN GIAM ELSE 0 END), 0) AS GIAM,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN SAU_GIAM ELSE 0 END), 0) AS SAU_GIAM,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN HOAN ELSE 0 END), 0) AS HOAN,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN RONG ELSE 0 END), 0) AS RONG,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN THU_TIEN_MAT ELSE 0 END), 0) AS THU_TIEN_MAT,
+        COALESCE(SUM(CASE WHEN TRANG_THAI = N'Hợp lệ' THEN THU_CHUYEN_KHOAN ELSE 0 END), 0) AS THU_CHUYEN_KHOAN
+    FROM #DongBanHangNgay;
+    SELECT * FROM #DongBanHangNgay
+    ORDER BY NGAY DESC, MA_CT DESC
+    OFFSET ((@Trang - 1) * @SoDong) ROWS FETCH NEXT @SoDong ROWS ONLY;
 END;
 GO
 
@@ -6571,10 +6617,51 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER FUNCTION dbo.fn_DongBaoCaoTonKho(
+    @Nguong INT,
+    @TrangThai VARCHAR(10),
+    @TuKhoa NVARCHAR(100)
+)
+RETURNS TABLE
+AS
+RETURN (
+    WITH Dong (
+        STT, MASP, TENSP, DVT, SLTON, GIA_TRI_TON,
+        GIANHAP, GIABAN, BARCODE, GIU, KHA_DUNG, CANH_BAO
+    ) AS (
+        SELECT ROW_NUMBER() OVER (ORDER BY SP.TENSP, SP.MASP) AS STT,
+            SP.MASP, SP.TENSP,
+            SP.DVT, SP.SLTON,
+            SP.GIA_TRI_TON,
+            SP.GIANHAP, SP.GIABAN,
+            COALESCE(SP.BARCODE, N''),
+            COALESCE(H.GIU, 0), K.KHA_DUNG,
+            CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết hàng'
+                 WHEN K.KHA_DUNG <= @Nguong THEN N'Sắp hết' ELSE N'Còn hàng' END
+        FROM dbo.vw_TinhHinhTonKho SP
+        LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
+        CROSS APPLY (VALUES (SP.SLTON - COALESCE(H.GIU, 0))) K(KHA_DUNG)
+        WHERE SP.IS_DELETED = 0
+          AND (
+              @TrangThai = 'all'
+              OR (@TrangThai = 'low' AND K.KHA_DUNG > 0 AND K.KHA_DUNG <= @Nguong)
+              OR (@TrangThai = 'out' AND K.KHA_DUNG <= 0)
+          )
+          AND (@TuKhoa IS NULL OR @TuKhoa = N''
+               OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
+               OR SP.TENSP LIKE N'%' + @TuKhoa + N'%'
+               OR SP.BARCODE LIKE N'%' + @TuKhoa + N'%')
+    )
+    SELECT * FROM Dong
+);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoTonKho
     @Nguong INT = 5,
     @TrangThai VARCHAR(10) = 'all',
-    @TuKhoa NVARCHAR(100) = NULL
+    @TuKhoa NVARCHAR(100) = NULL,
+    @Trang BIGINT = 1,
+    @SoDong INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -6582,30 +6669,29 @@ BEGIN
         THROW 54014, N'Ngưỡng sắp hết hàng phải từ 1 đến 100000.', 1;
     IF @TrangThai NOT IN ('all', 'low', 'out')
         THROW 54015, N'Tình trạng tồn kho không hợp lệ.', 1;
+    IF @SoDong IS NULL
+    BEGIN
+        SELECT * FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa)
+        ORDER BY STT;
+        RETURN;
+    END;
+    IF @Trang IS NULL OR @Trang < 1 OR @SoDong NOT BETWEEN 1 AND 100
+        THROW 54036, N'Trang báo cáo không hợp lệ.', 1;
 
-    SELECT ROW_NUMBER() OVER (ORDER BY SP.TENSP, SP.MASP) AS STT,
-        SP.MASP, SP.TENSP,
-        SP.DVT, SP.SLTON,
-        SP.GIA_TRI_TON,
-        SP.GIANHAP, SP.GIABAN,
-        COALESCE(SP.BARCODE, N''),
-        COALESCE(H.GIU, 0), K.KHA_DUNG,
-        CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết hàng'
-             WHEN K.KHA_DUNG <= @Nguong THEN N'Sắp hết' ELSE N'Còn hàng' END
-    FROM dbo.vw_TinhHinhTonKho SP
-    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
-    CROSS APPLY (VALUES (SP.SLTON - COALESCE(H.GIU, 0))) K(KHA_DUNG)
-    WHERE SP.IS_DELETED = 0
-      AND (
-          @TrangThai = 'all'
-          OR (@TrangThai = 'low' AND K.KHA_DUNG > 0 AND K.KHA_DUNG <= @Nguong)
-          OR (@TrangThai = 'out' AND K.KHA_DUNG <= 0)
-      )
-      AND (@TuKhoa IS NULL OR @TuKhoa = N''
-           OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
-           OR SP.TENSP LIKE N'%' + @TuKhoa + N'%'
-           OR SP.BARCODE LIKE N'%' + @TuKhoa + N'%')
-    ORDER BY SP.TENSP, SP.MASP;
+    -- Chốt tập đã lọc một lần cho cả tổng và trang, kể cả khi trang cuối co lại.
+    SELECT * INTO #DongTonKho FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa);
+    DECLARE @N BIGINT = ROWCOUNT_BIG();
+    DECLARE @Cuoi BIGINT = CASE WHEN @N = 0 THEN 1 ELSE 1 + (@N - 1) / @SoDong END;
+    IF @Trang > @Cuoi SET @Trang = @Cuoi;
+    SELECT @N AS SO_DONG, @N AS SO_DONG_TINH,
+        COALESCE(SUM(CONVERT(BIGINT, SLTON)), 0) AS SLTON,
+        COALESCE(SUM(GIA_TRI_TON), 0) AS GIA_TRI_TON,
+        COALESCE(SUM(CONVERT(BIGINT, GIU)), 0) AS GIU,
+        COALESCE(SUM(CONVERT(BIGINT, KHA_DUNG)), 0) AS KHA_DUNG
+    FROM #DongTonKho;
+    SELECT * FROM #DongTonKho
+    ORDER BY STT
+    OFFSET ((@Trang - 1) * @SoDong) ROWS FETCH NEXT @SoDong ROWS ONLY;
 END;
 GO
 
@@ -6836,17 +6922,15 @@ GRANT EXECUTE ON dbo.sp_SuaPhieuXuat TO rl_QuanLy,rl_NhanVienKho;
 GO
 -- END EDIT_ISSUE
 
-CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBienDongKho
+CREATE OR ALTER FUNCTION dbo.fn_DongBaoCaoBienDongKho(
     @TuNgay DATE,
     @DenNgay DATE,
-    @TuKhoa NVARCHAR(100) = NULL
+    @TuKhoa NVARCHAR(100)
+)
+RETURNS TABLE
 AS
-BEGIN
-    SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
-        THROW 54016, N'Khoảng ngày báo cáo biến động kho không hợp lệ.', 1;
-
-    ;WITH Bounds AS (
+RETURN (
+    WITH Bounds AS (
         SELECT CONVERT(DATE, @TuNgay) AS START_DATE,
             DATEADD(DAY, 1, CONVERT(DATE, @DenNgay)) AS END_EXCLUSIVE
     ),
@@ -6860,25 +6944,70 @@ BEGIN
         FROM dbo.vw_BienDongKho M
         CROSS JOIN Bounds B
         GROUP BY M.MASP
+    ), Dong (
+        MASP, TENSP, DVT, TON_DAU, GT_DAU, SL_NHAP,
+        GT_NHAP, SL_XUAT, GT_XUAT, TON_CUOI, GT_CUOI
+    ) AS (
+        SELECT SP.MASP, COALESCE(SP.TENSP, N''), COALESCE(SP.DVT, N''),
+            O.TON_DAU,
+            O.TON_DAU * COALESCE(SP.GIANHAP, 0),
+            COALESCE(M.SL_NHAP, 0), COALESCE(M.GT_NHAP, 0),
+            COALESCE(M.SL_XUAT, 0), COALESCE(M.GT_XUAT, 0),
+            O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0),
+            (O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0))
+                * COALESCE(SP.GIANHAP, 0)
+        FROM dbo.SAN_PHAM SP
+        LEFT JOIN MovementSummary M ON M.MASP = SP.MASP
+        -- Lùi từ số dư hiện tại để giữ cả tồn khởi tạo không có phiếu nhập.
+        CROSS APPLY (VALUES (SP.SLTON - COALESCE(M.BIEN_DONG, 0))) O(TON_DAU)
+        WHERE (COALESCE(SP.IS_DELETED, 0) = 0 OR M.MASP IS NOT NULL)
+          AND (@TuKhoa IS NULL OR @TuKhoa = N''
+               OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
+               OR SP.TENSP LIKE N'%' + @TuKhoa + N'%'
+               OR SP.BARCODE LIKE N'%' + @TuKhoa + N'%')
     )
-    SELECT SP.MASP, COALESCE(SP.TENSP, N''), COALESCE(SP.DVT, N''),
-        O.TON_DAU,
-        O.TON_DAU * COALESCE(SP.GIANHAP, 0),
-        COALESCE(M.SL_NHAP, 0), COALESCE(M.GT_NHAP, 0),
-        COALESCE(M.SL_XUAT, 0), COALESCE(M.GT_XUAT, 0),
-        O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0),
-        (O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0))
-            * COALESCE(SP.GIANHAP, 0)
-    FROM dbo.SAN_PHAM SP
-    LEFT JOIN MovementSummary M ON M.MASP = SP.MASP
-    -- Lùi từ số dư hiện tại để giữ cả tồn khởi tạo không có phiếu nhập.
-    CROSS APPLY (VALUES (SP.SLTON - COALESCE(M.BIEN_DONG, 0))) O(TON_DAU)
-    WHERE (COALESCE(SP.IS_DELETED, 0) = 0 OR M.MASP IS NOT NULL)
-      AND (@TuKhoa IS NULL OR @TuKhoa = N''
-           OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
-           OR SP.TENSP LIKE N'%' + @TuKhoa + N'%'
-           OR SP.BARCODE LIKE N'%' + @TuKhoa + N'%')
-    ORDER BY SP.TENSP, SP.MASP;
+    SELECT * FROM Dong
+);
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBienDongKho
+    @TuNgay DATE,
+    @DenNgay DATE,
+    @TuKhoa NVARCHAR(100) = NULL,
+    @Trang BIGINT = 1,
+    @SoDong INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54016, N'Khoảng ngày báo cáo biến động kho không hợp lệ.', 1;
+    IF @SoDong IS NULL
+    BEGIN
+        SELECT * FROM dbo.fn_DongBaoCaoBienDongKho(@TuNgay, @DenNgay, @TuKhoa)
+        ORDER BY TENSP, MASP;
+        RETURN;
+    END;
+    IF @Trang IS NULL OR @Trang < 1 OR @SoDong NOT BETWEEN 1 AND 100
+        THROW 54036, N'Trang báo cáo không hợp lệ.', 1;
+
+    -- Chốt tập đã lọc một lần cho cả tổng và trang, kể cả khi trang cuối co lại.
+    SELECT * INTO #DongBienDongKho FROM dbo.fn_DongBaoCaoBienDongKho(@TuNgay, @DenNgay, @TuKhoa);
+    DECLARE @N BIGINT = ROWCOUNT_BIG();
+    DECLARE @Cuoi BIGINT = CASE WHEN @N = 0 THEN 1 ELSE 1 + (@N - 1) / @SoDong END;
+    IF @Trang > @Cuoi SET @Trang = @Cuoi;
+    SELECT @N AS SO_DONG, @N AS SO_DONG_TINH,
+        COALESCE(SUM(CONVERT(BIGINT, TON_DAU)), 0) AS TON_DAU,
+        COALESCE(SUM(GT_DAU), 0) AS GT_DAU,
+        COALESCE(SUM(CONVERT(BIGINT, SL_NHAP)), 0) AS SL_NHAP,
+        COALESCE(SUM(GT_NHAP), 0) AS GT_NHAP,
+        COALESCE(SUM(CONVERT(BIGINT, SL_XUAT)), 0) AS SL_XUAT,
+        COALESCE(SUM(GT_XUAT), 0) AS GT_XUAT,
+        COALESCE(SUM(CONVERT(BIGINT, TON_CUOI)), 0) AS TON_CUOI,
+        COALESCE(SUM(GT_CUOI), 0) AS GT_CUOI
+    FROM #DongBienDongKho;
+    SELECT * FROM #DongBienDongKho
+    ORDER BY TENSP, MASP
+    OFFSET ((@Trang - 1) * @SoDong) ROWS FETCH NEXT @SoDong ROWS ONLY;
 END;
 GO
 

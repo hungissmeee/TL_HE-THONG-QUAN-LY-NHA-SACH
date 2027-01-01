@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.routes.common import require_page
-from core.bao_cao.repository import BaoCaoRepository
+from core.bao_cao.repository import BaoCaoRepository, ReportPage
 from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT_SALES_DAYS, BaoCaoService
 
 logger = logging.getLogger("bookstore.web.reports")
@@ -380,10 +380,10 @@ def _run_report(
     threshold: int,
     status: str,
     plan: tuple[date, int, int, int],
-    years: int, tier: int, *, stream=False,
+    years: int, tier: int, *, pagination=None,
 ):
     definition = _get_report(report_key)
-    service = BaoCaoService(BaoCaoRepository(context.db, stream=True)) if stream else _service(context)
+    service = BaoCaoService(BaoCaoRepository(context.db, stream=True, page=pagination)) if pagination else _service(context)
     method = definition["method"]
 
     try:
@@ -425,33 +425,41 @@ def _payload(report_key: str, definition: dict, rows, period: str, page=1, page_
     # Aggregate original values once (before flash formatting or JSON conversion).
     # Retain at most the requested and last pages when streaming an ODBC cursor.
     sums = {col: Decimal(0) for col in definition.get("sum_cols", [])}
-    selected, last = [], []
-    count = included_count = 0
     missing_revenue = False
-    daily = definition["method"] == "daily_sales_report"
-    try:
-        for row in rows or ():
-            if len(row) != len(headers):
-                raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
-            if page_size and count % page_size == 0:
-                last = []
-            if page_size:
-                last.append(row)
-            if not page_size or count // page_size == page - 1:
-                selected.append(row)
-            count += 1
-            if daily and str(row[10]).strip().casefold() != "hợp lệ":
-                continue
-            if report_key != "stock_card" or str(row[5]).strip() != "Số dư đầu kỳ":
-                included_count += 1
-            if report_key == "revenue" and row[3] is None:
-                missing_revenue = True
-            for col in sums:
-                sums[col] += Decimal(str(row[col] or 0))
-    finally:
-        if hasattr(rows, "close"):
-            rows.close()
-    rows = selected or last
+    if isinstance(rows, ReportPage):
+        count, included_count = rows.count, rows.included
+        sums = dict(zip(sums, rows.sums, strict=True))
+        rows = rows.rows
+        offset = min(page - 1, max(0, (count - 1) // page_size)) * page_size
+        if len(rows) != min(page_size, count - offset) or any(len(row) != len(headers) for row in rows):
+            raise HTTPException(500, "Cấu trúc trang báo cáo không khớp.")
+    else:
+        selected, last = [], []
+        count = included_count = 0
+        daily = definition["method"] == "daily_sales_report"
+        try:
+            for row in rows or ():
+                if len(row) != len(headers):
+                    raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy đối chiếu với database/script.sql. Không chạy lại bộ cài trên dữ liệu hiện có.")
+                if page_size and count % page_size == 0:
+                    last = []
+                if page_size:
+                    last.append(row)
+                if not page_size or count // page_size == page - 1:
+                    selected.append(row)
+                count += 1
+                if daily and str(row[10]).strip().casefold() != "hợp lệ":
+                    continue
+                if report_key != "stock_card" or str(row[5]).strip() != "Số dư đầu kỳ":
+                    included_count += 1
+                if report_key == "revenue" and row[3] is None:
+                    missing_revenue = True
+                for col in sums:
+                    sums[col] += Decimal(str(row[col] or 0))
+        finally:
+            if hasattr(rows, "close"):
+                rows.close()
+        rows = selected or last
     totals = {col: _json_value(value) for col, value in sums.items()}
     if report_key == "flash":
         # Cùng cách hiển thị cho bảng và Excel, dùng tiền giảm trước voucher trên từng dòng.
@@ -620,7 +628,7 @@ def _report_parameters(
         raise HTTPException(status_code=422, detail="Ngày báo cáo nằm ngoài phạm vi hỗ trợ.")
 
     rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status,
-                       (today, history, coverage, reserve), years, tier, stream=bool(page_size))
+                       (today, history, coverage, reserve), years, tier, pagination=(page, page_size) if page_size else None)
     try:
         payload = _payload(report_key, definition, rows, period, page, page_size)
     except HTTPException:

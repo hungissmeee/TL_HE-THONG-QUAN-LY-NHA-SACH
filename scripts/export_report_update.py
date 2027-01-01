@@ -6,9 +6,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OBJECTS = (
     "vw_NhanShop", "fn_ChungTuShop", "fn_TongHopBanHang",
-    "sp_BaoCaoBanHangNgay", "sp_BaoCaoDoanhSoNhanVien", "sp_BaoCaoDoanhSoSanPham",
+    "fn_DongBaoCaoBanHangNgay", "sp_BaoCaoBanHangNgay", "sp_BaoCaoDoanhSoNhanVien", "sp_BaoCaoDoanhSoSanPham",
     "sp_BaoCaoKhuyenMai", "sp_BaoCaoChiTietDoiTra",
     "fn_BanRongSanPham", "sp_BanRongTheoGio", "fn_KeHoachNhapHang", "sp_DeXuatNhapHang", "sp_CanhBaoTonKho",
+    "fn_DongBaoCaoTonKho", "sp_BaoCaoTonKho",
+    "fn_DongBaoCaoBienDongKho", "sp_BaoCaoBienDongKho",
     "sp_ThongKeDoanhThu", "sp_BaoCaoDoanhSoTheoKy", "sp_BaoCaoDongTien",
     "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoHangBanChay",
     "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa",
