@@ -1,7 +1,8 @@
-import { Pagination, usePagedRows } from "./Pagination";
+import { Pagination, usePagedRows, type PageSize } from "./Pagination";
 import { datePresets, dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { includedRows } from "./reportSeries";
 import { ReportChart, type ChartSelection } from "./ReportChart";
 import { periodLabel, periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
@@ -17,6 +18,10 @@ export type ReportData = {
   title: string;
   headers: string[];
   rows: unknown[][];
+  page?: number;
+  page_size?: number;
+  row_count?: number;
+  included_count?: number;
   start_date?: string;
   end_date?: string;
   caption?: string;
@@ -106,6 +111,7 @@ export function ReportsPage() {
   const [result, setResult] = useState<{ data: ReportData; query: string } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [table, setTable] = useState(false);
+  const [preferredSize,setPreferredSize] = useState<PageSize>(30);
   const [chartSelection, setChartSelection] = useState<ChartSelection>({});
   const tableScroll = useRef<HTMLDivElement>(null);
   const today = useVietnamToday();
@@ -162,7 +168,8 @@ export function ReportsPage() {
     return () => { alive = false; };
   }, [catalogAttempt]);
 
-  async function loadReport(background = false) {
+  // Charts and explicit Vietnamese client sorting need the full series.
+  async function loadReport(background = false, page = 0, size:PageSize = preferredSize, keepSort = false) {
     if (!activeItem || (background && request.current)) return;
     request.current?.abort();
     if (hasRange && (!startDate || !endDate || startDate > endDate)) {
@@ -180,13 +187,18 @@ export function ReportsPage() {
     }
     try {
       const path = "/api/v1/reports/" + encodeURIComponent(reportKey);
-      const data = await apiRequest<ReportData>(query ? path + "?" + query : path, {
+      const params = new URLSearchParams(query);
+      if (table && size !== "all" && !keepSort) {
+        params.set("page", String(page+1));
+        params.set("page_size", String(size));
+      }
+      const data = await apiRequest<ReportData>(params.size ? path + "?" + params : path, {
         signal: controller.signal, headers: background ? refreshHeaders : undefined,
       });
       if (controller.signal.aborted) return;
       setError("");
       setResult({ data: {...data,datePreset}, query });
-      if (!background) setSort(null);
+      if (!background && !keepSort) setSort(null);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu báo cáo.");
     } finally {
@@ -208,8 +220,14 @@ export function ReportsPage() {
   const current = !!report && !dirty && (!hasRange || (startDate <= today && today <= endDate));
   useEffect(() => {
     if (!current) return;
-    return pollReport(() => void loadReport(true));
-  }, [current, reportKey, query, today]);
+    const paged = report?.page_size;
+    return pollReport(() => void loadReport(true, (report?.page ?? 1)-1, paged ?? "all"));
+  }, [current, reportKey, query, today, table, report?.page_size, report?.page]);
+
+  function showChart() {
+    if (report?.page_size) void loadReport(false, 0, "all");
+    setTable(false);
+  }
 
   function selectReport(key: string) {
     setKeyword("");
@@ -233,13 +251,30 @@ export function ReportsPage() {
     });
   }, [report, sort]);
 
-  const pages = usePagedRows(sortedRows, [reportKey,result?.query,sort]);
+  const local = usePagedRows(sortedRows, [reportKey,result?.query,sort]);
+  const pages = report?.page_size ? {
+    last: Math.max(0,Math.ceil((report.row_count??0)/report.page_size)-1),
+    visible: report.rows,
+    pagination: {
+      total: report.row_count ?? 0, page: (report.page ?? 1)-1, size: report.page_size,
+      onPage: (page:number) => void loadReport(false,page,report.page_size),
+      onSize: (size:PageSize) => {
+        setPreferredSize(size);
+        local.pagination.onSize(size);
+        void loadReport(false,0,size);
+      },
+    },
+  } : {...local, pagination:{...local.pagination,onSize:(size:PageSize)=>{
+    setPreferredSize(size);
+    local.pagination.onSize(size);
+  }}};
   useEffect(()=>{
     if (tableScroll.current) tableScroll.current.scrollTop = 0;
   }, [pages.pagination.page,pages.pagination.size,sort]);
 
   function toggleSort(column: number) {
     if (reportKey === "stock_card") return;
+    if (report?.page_size) void loadReport(false,0,"all",true);
     setSort(current => current?.column === column
       ? { column, direction: current.direction === "asc" ? "desc" : "asc" }
       : { column, direction: "asc" });
@@ -418,15 +453,22 @@ export function ReportsPage() {
         {report && <p>{fixedDate && <strong>Hôm nay · </strong>}{report.caption}</p>}
       </div>
       {report && !dirty && report.rows.length>0 && <div className="report-views" role="group" aria-label="Chế độ xem">
-        <button type="button" aria-pressed={!table} onClick={()=>setTable(false)}><ChartNoAxesCombined size={16}/>Biểu đồ</button>
-        <button type="button" aria-pressed={table} onClick={()=>setTable(true)}><Table2 size={16}/>Bảng chi tiết</button>
+        <button type="button" aria-pressed={!table} onClick={showChart}><ChartNoAxesCombined size={16}/>Biểu đồ</button>
+        <button type="button" aria-pressed={table} onClick={()=>{
+          if (!table && preferredSize!=="all" && report.rows.length>preferredSize && !sort) {
+            setTable(true);
+            // The chart already contains all rows. Start paging on the next refresh.
+            setResult({query,data:{...report,page:1,page_size:preferredSize,row_count:report.rows.length,
+              included_count:includedRows(report).length,rows:report.rows.slice(0,preferredSize)}});
+          } else setTable(true);
+        }}><Table2 size={16}/>Bảng chi tiết</button>
       </div>}
     </div>
 
     {!dirty && report && missingCosts > 0 &&
       <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}
-      table={table} onChart={()=>setTable(false)} selection={chartSelection} onSelect={setChartSelection}/>}
+      table={table} onChart={showChart} selection={chartSelection} onSelect={setChartSelection}/>}
     {loading && <div className="business-loading" role="status"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>}
     {!dirty && report && !report.rows.length ? <div className="table-card report-empty" role="status">
       {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
@@ -473,7 +515,7 @@ export function ReportsPage() {
       </div>
       </Pagination>
     </div>}
-    {table && !dirty && pages.last > 0 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
+    {table && !dirty && pages.last > 0 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(pages.pagination.total)} dòng.</p>}
     {report?.note && <details className="report-method">
       <summary>Cách tính và phạm vi báo cáo</summary>
       {fixedDate && <p>{reportKey==="shift"?"Xem các ngày khác trong Lịch sử ca làm việc.":"Để xem ngày khác, chọn Chi tiết theo chứng từ."}</p>}

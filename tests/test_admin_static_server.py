@@ -20,7 +20,7 @@ class AdminStaticServerTests(unittest.TestCase):
         )
         assets = self.root / "assets"
         assets.mkdir()
-        (assets / "app.js").write_text("console.log('admin');", encoding="utf-8")
+        (assets / "app-A1B2C3D4.js").write_text("console.log('admin');", encoding="utf-8")
         self.images = self.root / "live"
         self.images.mkdir()
         handler = partial(AdminStaticHandler, directory=str(self.root), images=self.images)
@@ -46,7 +46,7 @@ class AdminStaticServerTests(unittest.TestCase):
                     self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
     def test_asset_is_served_with_immutable_cache_header(self):
-        with urlopen(self.base_url + "/assets/app.js", timeout=3) as response:
+        with urlopen(self.base_url + "/assets/app-A1B2C3D4.js", timeout=3) as response:
             self.assertEqual(response.read().decode("utf-8"), "console.log('admin');")
             self.assertEqual(
                 response.headers.get("Cache-Control"),

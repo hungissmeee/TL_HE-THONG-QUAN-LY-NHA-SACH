@@ -244,14 +244,14 @@ def list_online_orders(
     # Both the count and the page use exactly the same filters. Only managers
     # query the work view, which contains the private cancellation timestamp.
     source = "FROM dbo.DON_HANG_ONLINE D LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH"
-    times, ordering = "NULL, NULL", "D.NGAYDAT DESC, D.MADH DESC"
+    times, ordering = "NULL AS WAITING, NULL AS SYNCED", "D.NGAYDAT DESC, D.MADH DESC"
     keyword = keyword.strip()
     lower, upper = order_date_bounds(start_date, end_date)
     params = [status, status, keyword, keyword, keyword, keyword, lower, lower, upper, upper]
     if queue:
         source += " JOIN dbo.vw_ViecCanXuLyDonOnline Q ON Q.MADH = D.MADH AND Q.LOAI = ?"
         params.insert(0, queue)
-        times, ordering = "Q.CHO_TU, Q.DONG_BO_LAN_CUOI", "Q.CHO_TU, D.MADH"
+        times, ordering = "Q.CHO_TU AS WAITING, Q.DONG_BO_LAN_CUOI AS SYNCED", "Q.CHO_TU, D.MADH"
     filters = """
         WHERE (? IS NULL OR COALESCE(Z.TRANGTHAI, D.TRANGTHAI) = ?)
           AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%'
@@ -265,12 +265,22 @@ def list_online_orders(
     cursor = context.db.get_connection().cursor()
     try:
         cursor.execute(f"""
+            WITH PageOrders AS (
+                SELECT D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
+                       COALESCE(Z.TRANGTHAI, D.TRANGTHAI) AS TRANGTHAI,
+                       COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN) AS THANH_TOAN,
+                       {times}, COUNT_BIG(*) OVER () AS MATCHES
+                {source}
+                {filters}
+                ORDER BY {ordering}
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            )
             SELECT
                 D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                T.TONG_THANH_TOAN, COALESCE(Z.TRANGTHAI, D.TRANGTHAI), COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN),
+                T.TONG_THANH_TOAN, D.TRANGTHAI, D.THANH_TOAN,
                 P.PHUONG_THUC, CT.LINES, CT.ITEMS,
-                V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI, {times}
-            {source}
+                V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI, D.WAITING, D.SYNCED, D.MATCHES
+            FROM PageOrders D
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             CROSS APPLY (
                 SELECT COUNT(*) AS LINES, SUM(SOLUONG) AS ITEMS
@@ -288,13 +298,14 @@ def list_online_orders(
                 WHERE VD.MADH = D.MADH
                 ORDER BY VD.MAVD DESC
             ) V
-            {filters}
-            ORDER BY {ordering}
-            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+            ORDER BY {ordering.replace("Q.CHO_TU", "D.WAITING")};
         """, *params, offset, limit)
-        rows = [_order_summary(row) for row in cursor.fetchall()]
-        cursor.execute(f"SELECT COUNT_BIG(*) {source} {filters};", *params)
-        total_rows = int(cursor.fetchone()[0])
+        page = cursor.fetchall()
+        rows = [_order_summary(row) for row in page]
+        total_rows = int(page[0][15]) if page else 0
+        if not page and offset:
+            cursor.execute(f"SELECT COUNT_BIG(*) {source} {filters};", *params)
+            total_rows = int(cursor.fetchone()[0])
         return {
             "items": rows, "total": total_rows, "limit": limit, "offset": offset,
             "permissions": {

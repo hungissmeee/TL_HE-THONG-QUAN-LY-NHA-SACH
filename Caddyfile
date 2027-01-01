@@ -1,6 +1,6 @@
 {
     # The Caddy management API is unnecessary for this single-host deployment.
-    # admin off
+    admin off
     # Upstream errors can include a full VNPay query or the GHN webhook header.
     log default {
         format filter {
@@ -9,6 +9,45 @@
                 request delete
                 resp_headers delete
             }
+        }
+    }
+}
+
+# The launcher pins both sites to the same completed release.
+(bookhub_static) {
+    root * "{$BOOKHUB_RELEASE:./web}/{args[0]}"
+    route {
+        handle_path /assets/products/* {
+            root * ./web/public/assets/products
+            header Cache-Control "no-store"
+            request_header -If-Modified-Since
+            request_header -If-None-Match
+            @image path_regexp ^/(?i:placeholder\.svg|[a-z0-9][a-z0-9._-]*\.(?:jpe?g|png|webp))$
+            route {
+                file_server @image
+                respond 404
+            }
+        }
+        @hashed {
+            path_regexp ^/assets/[^/]+-[a-zA-Z0-9_-]{8,}\.(?:js|css|woff2?|svg|webp|png)$
+            file {path}
+        }
+        handle @hashed {
+            header Cache-Control "public, max-age=31536000, immutable"
+            file_server
+        }
+        handle {
+            header Cache-Control "no-store"
+            @static path_regexp (?i)(^/assets(?:/|$)|\.[^/]+/?$)
+            handle @static {
+                file_server
+            }
+            @navigation method GET HEAD
+            handle @navigation {
+                rewrite * /{args[1]}
+                file_server
+            }
+            file_server
         }
     }
 }
@@ -26,31 +65,17 @@ hungissmeee.ddns.net {
     header @adminPage Permissions-Policy "camera=(self), microphone=(), geolocation=()"
     header @outsideAdmin Permissions-Policy "camera=(), microphone=(), geolocation=()"
 
-    @api path /api/*
+    @api path /api /api/*
     handle @api {
         reverse_proxy 127.0.0.1:8000
     }
 
-    # Keep Admin on port 12345 internally; Caddy is the only public entry point.
     handle_path /admin/* {
-        reverse_proxy 127.0.0.1:12345
-    }
-
-    # Product files can be added or replaced after both Vite builds.
-    handle_path /assets/products/* {
-        root * ./web/public/assets/products
-        header Cache-Control "no-store"
-        @image path_regexp ^/(?i:placeholder\.svg|[a-z0-9][a-z0-9._-]*\.(?:jpe?g|png|webp))$
-        route {
-            file_server @image
-            respond 404
-        }
+        import bookhub_static dist-admin index.html
     }
 
     handle {
-        root * ./web/dist-shop
-        try_files {path} /storefront.html
-        file_server
+        import bookhub_static dist-shop storefront.html
     }
 
     header {

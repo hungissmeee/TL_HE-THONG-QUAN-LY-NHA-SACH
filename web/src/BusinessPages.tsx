@@ -9,7 +9,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type Chan
 import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, Tags, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
-import { imageSource, useProductImageRevision } from "./productImages";
+import { imageSource, refreshCovers, useProductImageRevision } from "./productImages";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 import { ProductCodeField } from "./ProductCodeField";
@@ -480,7 +480,8 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
         setPendingAssets(old=>old.filter(asset=>asset.key!==item.key));
       }
 
-      if(primaryImageId!==null&&!removedImageIds.includes(primaryImageId)){
+      if(primaryImageId!==null&&!removedImageIds.includes(primaryImageId)
+          &&!images.some(image=>image.image_id===primaryImageId&&image.is_primary)){
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/"+primaryImageId+"/primary",{method:"PATCH"});
       }
       await refreshImages(savedCode);
@@ -625,12 +626,14 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const imageVersion=useProductImageRevision(true,async signal=>{
-    const list=await fetchProducts(query, signal);
+    const covers=await refreshCovers(items.map(item=>item.masp),params=>
+      apiRequest("/api/v1/products/product-covers?"+params,{signal,headers:{"X-Report-Refresh":"1"}}));
     if(signal.aborted)return;
-    setItems(current=>current===items?list.items:current);
+    setItems(current=>current===items?current.map(item=>covers.has(item.masp)
+      ?{...item,image_url:covers.get(item.masp)??null}:item):current);
     // Only refresh the read-only gallery. An editor may contain unsaved changes.
     if(detail){
-      const images=await apiRequest<{items:ProductImage[]}>("/api/v1/products/"+encodeURIComponent(detail.masp)+"/images",{signal});
+      const images=await apiRequest<{items:ProductImage[]}>("/api/v1/products/"+encodeURIComponent(detail.masp)+"/images",{signal,headers:{"X-Report-Refresh":"1"}});
       if(!signal.aborted)setDetail(current=>current===detail?{...current,images:images.items,
         image_url:images.items[0]?.image_url??null}:current);
     }

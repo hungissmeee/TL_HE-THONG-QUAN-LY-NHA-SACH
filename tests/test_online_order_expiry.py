@@ -20,7 +20,7 @@ class FakeCursor:
         return self
 
     def fetchone(self):
-        return (0,)
+        return (len(self.orders),) if "SELECT @expected" in self.statements[-1][0] else (0,)
 
     def fetchall(self):
         return list(self.orders)
@@ -70,6 +70,11 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         self.assertIn("TRANGTHAI_THANH_TOAN = 'HET_HAN'", statements)
         self.assertIn("LICH_SU_DON_HANG", statements)
         self.assertEqual(connection.fake_cursor.statements[1][1], (500,))
+
+    def test_batch_size_does_not_multiply_round_trips(self):
+        connection = FakeConnection([(str(i), "CHO_XAC_NHAN") for i in range(100)])
+        self.assertEqual(expire_unpaid_vnpay_orders(lambda: connection), 100)
+        self.assertEqual(len(connection.fake_cursor.statements), 2)
 
     def test_expiry_sweep_returns_zero_when_no_orders_are_due(self):
         connection = FakeConnection([])

@@ -1245,6 +1245,9 @@ test("product list recovers a missing file and follows primary changes with sear
     masp:"SP502",tensp:"Komi",loai:"Sách",dvt:"Quyển",giaban:25000,slton:1,
     image_url:primary?"/assets/products/SP001.webp":null,
   }]}}));
+  await page.route("**/api/v1/products/product-covers?*",route=>route.fulfill({json:{
+    items:[{product_code:"SP502",image_url:primary?"/assets/products/SP001.webp":null}],
+  }}));
   await page.route("**/assets/products/SP502.webp*",route=>added?route.fulfill({
     contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="40"/>',
   }):route.fulfill({status:404}));
@@ -4506,13 +4509,13 @@ test("report filters follow the template, Vietnam date and latest request", asyn
   expect(requests[0].search).toBe("");
   await page.getByLabel("Từ khóa").fill("HD");
   await page.getByLabel("Từ khóa").press("Enter");
-  await expect.poll(() => requests.at(-1)?.search).toBe("?keyword=HD");
+  await expect.poll(() => requests.at(-1)?.search).toBe("?keyword=HD&page=1&page_size=30");
   const type = page.getByLabel("Loại báo cáo");
   await type.selectOption("sales_time");
-  await expect.poll(() => requests.at(-1)?.search).toBe("?start_date=2027-01-01&end_date=2027-01-01&period=year");
+  await expect.poll(() => requests.at(-1)?.search).toBe("?start_date=2027-01-01&end_date=2027-01-01&period=year&page=1&page_size=30");
   await type.selectOption("shift");
   await expect(page.locator(".report-heading h2")).toHaveText("CUỐI CA");
-  expect(requests.at(-1)?.search).toBe("");
+  expect(requests.at(-1)?.search).toBe("?page=1&page_size=30");
   await expect(page.locator(".report-filters input")).toHaveCount(0);
   await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
   release();
@@ -4533,7 +4536,16 @@ test("paging and sorting keep full report totals and applied filters for export"
     sum_cols:[4,5,9,10], money_cols:[5,6,7], number_cols:[0,4,9,10], totals:{4:202,5:30300,9:101,10:101},
   };
   await page.route("**/api/v1/reports", route=>route.fulfill({json:{groups:[reportGroups.groups[1]]}}));
-  await page.route(url=>url.pathname==="/api/v1/reports/current_inventory", route=>route.fulfill({json:inventory}));
+  const pages:string[]=[];
+  await page.route(url=>url.pathname==="/api/v1/reports/current_inventory", route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const size=Number(params.get("page_size"));
+    if (!size) return route.fulfill({json:inventory});
+    const number=Number(params.get("page"));
+    pages.push(number+"/"+size);
+    return route.fulfill({json:{...inventory,page:number,page_size:size,row_count:101,included_count:101,
+      rows:inventory.rows.slice((number-1)*size,number*size)}});
+  });
   await page.route("**/api/v1/reports/current_inventory/export.xlsx?*", route=>route.fulfill({
     contentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     body:Buffer.from("e2e-xlsx-file"),
@@ -4560,6 +4572,7 @@ test("paging and sorting keep full report totals and applied filters for export"
   await pagination(page,"bottom").getByRole("button",{name:"Trang sau"}).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("SP101");
+  expect(pages).toEqual(["4/30","1/30","1/100","2/100"]);
   await expect(footer).toContainText("30.300 đ");
   await page.getByRole("button",{name:/Mã hàng/}).click();
   await expect(rows).toHaveCount(100);

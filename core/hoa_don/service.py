@@ -33,6 +33,9 @@ class HoaDonService:
     def list_active_promotions(self):
         return self.repository.list_active_promotions()
 
+    def sale_terms(self, codes):
+        return self.repository.sale_terms(codes)
+
     def list_available_products(self):
         return self.repository.list_available_products()
 

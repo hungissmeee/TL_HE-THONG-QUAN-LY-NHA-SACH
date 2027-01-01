@@ -87,6 +87,20 @@ _PRODUCT_TYPE = """
 """
 
 
+def product_covers(cursor, codes, *, public):
+    if not codes or len(codes) > 100 or any(not code or len(code) > 20 for code in codes):
+        raise ValueError("Danh sách mã sản phẩm không hợp lệ.")
+    visibility = "AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0" if public else ""
+    cursor.execute(f"""
+        SELECT SP.MASP, A.URL_ANH
+        FROM dbo.SAN_PHAM SP
+        {_PRIMARY_IMAGE}
+        WHERE SP.IS_DELETED = 0 {visibility}
+          AND SP.MASP IN (SELECT MASP FROM OPENJSON(?) WITH (MASP VARCHAR(20) '$'))
+    """, json.dumps(codes))
+    return {"items": [{"product_code": code, "image_url": url} for code, url in cursor.fetchall()]}
+
+
 def available_stock(cursor, product_code: str) -> int | None:
     """Trả về None nếu sản phẩm không còn bán online."""
     cursor.execute(f"""
@@ -363,6 +377,13 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
                    MAX(GIABAN) OVER (PARTITION BY DAI_DIEN) AS GIA_CAO_NHAT,
                    {stock} AS SL_KHA_DUNG
             FROM Inventory {include}
+        ), PageCards AS (
+            SELECT C.*, SP.MASP AS DISPLAY_CODE, T.XU_HUONG, T.PHO_BIEN,
+                   ROW_NUMBER() OVER (ORDER BY {order_by}) AS POSITION_NO
+            FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
+            JOIN dbo.vw_NhanShop T ON T.MASP=SP.MASP{tag_filter}
+            ORDER BY {order_by}
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
         )
         SELECT
             SP.MASP, COALESCE(C.TENNHOM, SP.TENSP), CASE WHEN C.SO_SP IS NULL THEN LEFT(SP.MO_TA, 500) END,
@@ -379,15 +400,13 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
             DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
-            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH, T.XU_HUONG, T.PHO_BIEN
+            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH, C.XU_HUONG, C.PHO_BIEN
             {_FLASH_SOLD if featured else ""}
-        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
-        JOIN dbo.vw_NhanShop T ON T.MASP=SP.MASP{tag_filter}
+        FROM PageCards C JOIN dbo.SAN_PHAM SP ON SP.MASP=C.DISPLAY_CODE
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
-        ORDER BY {order_by}
-        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+        ORDER BY C.POSITION_NO;
     """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, *params, offset, limit)
     items = [{
         "product_code": row[0],

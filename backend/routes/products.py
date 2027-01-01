@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, Response, UploadFile
@@ -295,6 +296,9 @@ def product_lookups(
         raise service_error(exc) from exc
 
 
+_revision_lock = Lock()
+
+
 @lru_cache(maxsize=2)
 def _image_revision(directory: Path, interval: int) -> str:
     """Share a metadata scan across clients. Overwrites need not change the directory mtime."""
@@ -322,18 +326,40 @@ def _notify_image_change() -> None:
         os.utime(PRODUCT_IMAGE_DIRECTORY, None)
     except OSError:
         logger.warning("Không thể cập nhật thời gian thư mục ảnh sản phẩm.", exc_info=True)
-    _image_revision.cache_clear()
+    with _revision_lock:
+        _image_revision.cache_clear()
+
+
+@router.get("/product-covers")
+def get_product_covers(code: list[str] = Query(min_length=1, max_length=100), context: AuthenticatedContext = Depends(get_authenticated_context)):
+    from backend.storefront_catalog import product_covers
+    require_page(context, "products")
+    connection = SanPhamRepository(context.db)._connection()
+    cursor = connection.cursor()
+    try:
+        return product_covers(cursor, code, public=False)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        cursor.close()
 
 
 @router.get("/images/revision", include_in_schema=False)
 def product_image_revision(response: Response):
     response.headers["Cache-Control"] = "no-store"
+    # Lock the lookup itself. lru_cache alone allows simultaneous cold misses.
+    interval = int(time.monotonic() / 2)
+    with _revision_lock:
+        return _revision_snapshot(interval)
+
+
+def _revision_snapshot(interval):
     try:
         catalog = PRODUCT_IMAGE_DIRECTORY.stat().st_mtime_ns
     except FileNotFoundError:
         catalog = 0
     return {
-        "files": _image_revision(PRODUCT_IMAGE_DIRECTORY, int(time.monotonic() / 2)),
+        "files": _image_revision(PRODUCT_IMAGE_DIRECTORY, interval),
         "catalog": str(catalog),
     }
 
@@ -556,11 +582,15 @@ def make_product_image_primary(
         connection = SanPhamRepository(context.db)._connection()
         cursor = connection.cursor()
         cursor.execute("""
-            SELECT 1 FROM dbo.ANH_SAN_PHAM
+            SELECT LA_ANH_DAI_DIEN FROM dbo.ANH_SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
             WHERE MASP = ? AND MAANH = ?;
         """, product_code, image_id)
-        if cursor.fetchone() is None:
+        image = cursor.fetchone()
+        if image is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của sản phẩm.")
+        if image[0]:
+            connection.commit()
+            return {"updated": True, "image_id": image_id, "is_primary": True}
         cursor.execute("""
             UPDATE dbo.ANH_SAN_PHAM
             SET LA_ANH_DAI_DIEN = 0

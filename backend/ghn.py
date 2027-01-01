@@ -12,6 +12,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
+from threading import Lock
 
 import httpx
 from dotenv import dotenv_values
@@ -360,12 +361,22 @@ def inspect_wards(config: Config, province_name: str):
     return province, rows
 
 
+# Fixed stripes bound memory. A cold province lookup should not fan out to
+# identical concurrent upstream requests when many checkouts start together.
+_region_locks = tuple(Lock() for _ in range(32))
+
+
+def _cached_region(config, province, hour):
+    with _region_locks[hash((config, province)) % len(_region_locks)]:
+        return _catalog(config, province, hour)
+
+
 def regions(config: Config, province_id: int | None = None) -> list[dict]:
     """Only expose active GHN IDs and canonical names. Never query an arbitrary parent."""
     hour = int(time.time()) // 3600
     if province_id is not None:
-        _by_id(_catalog(config, None, hour), province_id)
-    return _catalog(config, province_id, hour)
+        _by_id(_cached_region(config, None, hour), province_id)
+    return _cached_region(config, province_id, hour)
 
 
 def _by_id(rows, key: int):
@@ -418,8 +429,8 @@ class Location:
 
 def selected_location(config: Config, province_id: int, ward_id: int) -> Location:
     hour = int(time.time()) // 3600
-    province = _by_id(_catalog(config, None, hour), province_id)
-    ward = _by_id(_catalog(config, province_id, hour), ward_id)
+    province = _by_id(_cached_region(config, None, hour), province_id)
+    ward = _by_id(_cached_region(config, province_id, hour), ward_id)
     return Location.from_regions(province, ward)
 
 
@@ -427,8 +438,8 @@ def named_location(config: Config, province_name: str, ward_name: str,
                    *, ward_spellings: tuple[str, ...] = ()) -> Location:
     """Resolve the public test destinations in the setup and diagnostic tools."""
     hour = int(time.time()) // 3600
-    province = _match(_catalog(config, None, hour), province_name, province=True)
-    ward = _match(_catalog(config, province["_id"], hour), ward_name, *ward_spellings)
+    province = _match(_cached_region(config, None, hour), province_name, province=True)
+    ward = _match(_cached_region(config, province["_id"], hour), ward_name, *ward_spellings)
     return Location.from_regions(province, ward)
 
 

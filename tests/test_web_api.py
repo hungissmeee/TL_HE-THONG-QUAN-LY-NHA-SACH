@@ -57,6 +57,8 @@ class WebApiTests(unittest.TestCase):
         self.assertRegex(response.headers["x-request-id"], r"^[a-f0-9]{32}$")
         logs = "\n".join(captured.output)
         self.assertIn("/api/v1/storefront/orders/{order_code}", logs)
+        self.assertIn("complete=1", logs)
+        self.assertIn("headers_ms=", logs)
         self.assertNotIn("0912345678", logs)
         self.assertNotIn("private", logs)
 

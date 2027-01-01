@@ -38,7 +38,11 @@ export function useApiData<T>(path: string | null, refresh: string) {
     setError("");
     setLoading(true);
     void load();
-    const stop = pollReport(() => void load(true));
+    // Keep the ranking and restock chart on the same tick. Offset the three
+    // other cards, without delaying initial loads or Vietnam midnight changes.
+    const card = path.split("?")[0].split("/").pop() ?? "";
+    const phases: Record<string,number> = {sales:600, orders:1200, stock:1800, "hourly-sales":2400};
+    const stop = pollReport(() => void load(true), phases[card] ?? 0);
     return () => { stop(); controller.abort(); };
   }, [path, refresh]);
   return { data: path ? data : undefined, error: path ? error : "", loading: !!path && loading };

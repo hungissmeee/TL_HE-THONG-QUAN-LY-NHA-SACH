@@ -488,11 +488,13 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     if (!activeDelivery && !(isReturning(detail.header.status) && detail.header.status !== "DA_HOAN_TIEN")) return;
     const code = detail.header.order_code;
     const controller = new AbortController();
+    let pending = false;
     const timer = window.setInterval(async () => {
-      if (document.hidden) return;
+      if (document.hidden || !navigator.onLine || pending) return;
+      pending = true;
       try {
         const current = await apiRequest<OnlineOrderDetail>("/api/v1/online-orders/" + encodeURIComponent(code),
-          { signal: controller.signal });
+          { signal: controller.signal, headers: {"X-Report-Refresh":"1"} });
         if (!controller.signal.aborted) {
           setDetail(current);
           if (detail.header.cancellation_pending && !current.header.cancellation_pending) setNotice("");
@@ -504,7 +506,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         }
       } catch {
         // Keep the latest visible data until the next refresh.
-      }
+      } finally { pending = false; }
     }, 30000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [detail, saving, queue, loadOrders]);

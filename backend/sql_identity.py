@@ -30,7 +30,10 @@ def read_sql_principal(db: Database, expected_username: str) -> dict:
                 IS_ROLEMEMBER(N'rl_QuanLy') AS IS_MANAGER,
                 IS_ROLEMEMBER(N'rl_ThuNgan') AS IS_CASHIER,
                 IS_ROLEMEMBER(N'rl_NhanVienKho') AS IS_STOCK,
-                IS_ROLEMEMBER(N'rl_KeToan') AS IS_ACCOUNTANT;
+                IS_ROLEMEMBER(N'rl_KeToan') AS IS_ACCOUNTANT,
+                E.MANV, E.TENNV, E.VAITRO, E.SDT
+            FROM (VALUES (LTRIM(RTRIM(ORIGINAL_LOGIN())))) L(USERNAME)
+            LEFT JOIN dbo.NHAN_VIEN E ON E.MANV = L.USERNAME;
         """)
         identity = cursor.fetchone()
         if identity is None:
@@ -57,13 +60,8 @@ def read_sql_principal(db: Database, expected_username: str) -> dict:
                 raise IdentityError("Tài khoản không có đúng một vai trò ứng dụng hợp lệ.")
             role = SQL_ROLE_TO_DISPLAY[memberships[0]]
 
-        cursor.execute("""
-            SELECT MANV, TENNV, VAITRO, SDT
-            FROM dbo.NHAN_VIEN
-            WHERE MANV = ?;
-        """, actual_login)
-        employee = cursor.fetchone()
-        if employee is None:
+        employee = identity[6:10]
+        if employee[0] is None:
             raise IdentityError("Tài khoản SQL chưa được liên kết với hồ sơ nhân viên.")
         if str(employee[0] or "").strip().casefold() != actual_login.casefold():
             raise IdentityError("Mã nhân viên không khớp SQL Login.")

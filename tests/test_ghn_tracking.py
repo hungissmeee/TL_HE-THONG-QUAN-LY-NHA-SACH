@@ -59,7 +59,7 @@ class TrackingTests(unittest.TestCase):
         self.db.rollback.assert_not_called()
 
     def test_refresh_rotates_and_does_not_block_the_next_order_on_one_failed_lookup(self):
-        with (patch.object(ghn_tracking, "pending_shipments", return_value=[(5, "A"), (6, "B")]),
+        with (patch.object(ghn_tracking, "pending_shipments", return_value=[(5, "A"), (6, "B"), (7, "C")]),
               patch.object(ghn_orders, "sync", side_effect=[ghn.InvalidResponse(), {"updated": True}]) as sync,
               self.assertLogs("bookstore.ghn")):
             after = ghn_tracking.refresh_batch(self.db, self.config, self.stop, after=4, limit=2)
@@ -67,6 +67,12 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual([c.kwargs["tracking"] for c in sync.call_args_list], ["A", "B"])
         with patch.object(ghn_tracking, "pending_shipments", return_value=[]):
             self.assertEqual(ghn_tracking.refresh_batch(self.db, self.config, self.stop, after=6), 0)
+
+    def test_exact_page_wraps_without_waiting_for_an_empty_sweep(self):
+        with (patch.object(ghn_tracking, "pending_shipments", return_value=[(1, "A"), (2, "B")]),
+              patch.object(ghn_orders, "sync") as sync):
+            self.assertEqual(ghn_tracking.refresh_batch(self.db, self.config, self.stop, limit=2), 0)
+        self.assertEqual(sync.call_count, 2)
 
     def test_recover_missing_code_uses_only_carrier_reads_and_commits_actual_state(self):
         snapshot = ("BH-DHCI-0", {}, {}, 171800)

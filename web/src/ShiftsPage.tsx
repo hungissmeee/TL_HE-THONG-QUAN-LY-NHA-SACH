@@ -1,6 +1,7 @@
+import { pollReport, refreshHeaders } from "./reportUpdates";
 import { MoneyInput } from "./MoneyInput";
 import { Pagination, usePagedRows } from "./Pagination";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest, type User } from "./api";
@@ -275,22 +276,36 @@ function EmployeeShiftsPage({ user }: { user: User }) {
   const [busy, setBusy] = useState(false);
 
   const pages = usePagedRows(items, []);
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
+  const pending = useRef<AbortController | null>(null);
+  const load = useCallback(async (background = false) => {
+    if (background && pending.current) return;
+    pending.current?.abort();
+    pending.current = null;
+    const controller = new AbortController();
+    pending.current = controller;
+    const options = {signal:controller.signal, headers:background ? refreshHeaders : undefined};
+    if (!background) { setLoading(true); setError(""); }
     try {
-      const result = await apiRequest<EmployeeShiftsResponse>("/api/v1/shifts/my");
+      const result = await apiRequest<EmployeeShiftsResponse>("/api/v1/shifts/my", options);
+      if (controller.signal.aborted) return;
       setItems(result.items);
       setServerTime(result.server_time);
       setCanClose(result.permissions.can_record_closing_cash);
     } catch (reason) {
+      if (controller.signal.aborted || background) return;
       setError(reason instanceof Error ? reason.message : "Không thể tải ca làm việc.");
-    } finally { setLoading(false); }
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setLoading(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { void load(); }, 30000);
-    return () => window.clearInterval(timer);
+    const stop = pollReport(() => void load(true));
+    return () => { stop(); pending.current?.abort(); };
   }, [load]);
 
   function detailFor(item: EmployeeShift): ShiftDetail {
@@ -386,15 +401,22 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
   const currentPages = usePagedRows(current, []);
   const historyPages = usePagedRows(sortedHistory, [query,period,startDate,endDate,sortKey,direction]);
-  const load = useCallback(async (term: string, selectedPeriod: ShiftPeriod, from: string, to: string) => {
+  const pending = useRef<AbortController | null>(null);
+  const load = useCallback(async (term: string, selectedPeriod: ShiftPeriod, from: string, to: string, background = false) => {
+    if (background && pending.current) return;
+    pending.current?.abort();
+    pending.current = null;
     if (selectedPeriod.endsWith("_quarter") || quarters.some(q => q.value === selectedPeriod)) {
       [from, to] = dateRange(selectedPeriod, businessDate);
       selectedPeriod = "custom";
     }
     if (selectedPeriod === "custom" && (!from || !to || from > to)) {
-      setError("Ngày bắt đầu không được lớn hơn ngày kết thúc."); return;
+      setLoading(false); setError("Ngày bắt đầu không được lớn hơn ngày kết thúc."); return;
     }
-    setLoading(true); setError("");
+    const controller = new AbortController();
+    pending.current = controller;
+    const options = {signal:controller.signal, headers:background ? refreshHeaders : undefined};
+    if (!background) { setLoading(true); setError(""); }
     try {
       const historyParams = new URLSearchParams({ period: selectedPeriod, keyword: term });
       if (selectedPeriod === "custom") {
@@ -402,20 +424,27 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         historyParams.set("end_date", to);
       }
       const [nextSummary, nextCurrent, nextHistory] = await Promise.all([
-        apiRequest<ManagerSummary>("/api/v1/shifts/manager/summary"),
-        apiRequest<{ items: CurrentShift[] }>("/api/v1/shifts/manager/current"),
-        apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/history?" + historyParams.toString()),
+        apiRequest<ManagerSummary>("/api/v1/shifts/manager/summary", options),
+        apiRequest<{ items: CurrentShift[] }>("/api/v1/shifts/manager/current", options),
+        apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/history?" + historyParams.toString(), options),
       ]);
+      if (controller.signal.aborted) return;
       setSummary(nextSummary); setCurrent(nextCurrent.items); setHistory(nextHistory.items);
     } catch (reason) {
+      if (controller.signal.aborted || background) return;
       setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu ca làm việc.");
-    } finally { setLoading(false); }
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setLoading(false);
+      }
+    }
   }, [businessDate]);
 
   useEffect(() => {
     void load(query, period, startDate, endDate);
-    const timer = window.setInterval(() => { void load(query, period, startDate, endDate); }, 30000);
-    return () => window.clearInterval(timer);
+    const stop = pollReport(() => void load(query, period, startDate, endDate, true));
+    return () => { stop(); pending.current?.abort(); };
   }, [load, query, period, startDate, endDate]);
 
   function search(event: FormEvent<HTMLFormElement>) {

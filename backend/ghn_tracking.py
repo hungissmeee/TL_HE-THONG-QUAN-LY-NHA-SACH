@@ -54,12 +54,14 @@ def _record_failure(failures, shipment_id):
 
 def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None, pickups=False):
     pending, sync = (pending_pickups, ghn_returns.sync) if pickups else (pending_shipments, ghn_orders.sync)
-    rows = pending(db, config, after, limit)
+    rows = pending(db, config, after, limit + 1)
+    more = len(rows) > limit
+    rows = rows[:limit]
     if failures:
         # Retire entries closed by a webhook between sweeps, including the final empty page.
         active = {row[0] for row in rows}
         for key in list(failures):
-            if key > after and (len(rows) < limit or key <= rows[-1][0]) and key not in active:
+            if key > after and (not more or key <= rows[-1][0]) and key not in active:
                 del failures[key]
     for shipment_id, code in rows:
         if stop.is_set():
@@ -78,7 +80,7 @@ def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None, pickups
             if failures is not None:
                 failures.pop(shipment_id, None)
         after = shipment_id
-    return after if len(rows) == limit else 0
+    return after if more else 0
 
 
 def run_tracking_worker(stop):

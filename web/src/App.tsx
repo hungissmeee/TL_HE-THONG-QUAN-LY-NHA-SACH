@@ -10,18 +10,19 @@ import { SystemClock } from "./SystemClock";
 import { PasswordField } from "./PasswordField";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
 import { api, type AuthResponse, type User } from "./api";
-import { ProductGroupsPage } from "./ProductGroups";
-import { SuppliersPage } from "./SupplierPage";
-import { ImportsPage } from "./ImportsPage";
-import { PromotionsPage } from "./PromotionsPage";
-import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage, type Employee } from "./EmployeesPage";
-import { ShiftsPage } from "./ShiftsPage";
-import { ReportsPage } from "./ReportsPage";
-import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
-import { BookVoteAdmin } from "./BookVoteAdmin";
+import type { OrderFilter } from "./OnlineOrdersPage";
 import { OverviewPage } from "./OverviewPage";
 
+const ReportsPage = lazy(() => import("./ReportsPage").then(module => ({default:module.ReportsPage})));
+const ImportsPage = lazy(() => import("./ImportsPage").then(module => ({default:module.ImportsPage})));
+const ReturnsPage = lazy(() => import("./ReturnsPage").then(module => ({default:module.ReturnsPage})));
+const PromotionsPage = lazy(() => import("./PromotionsPage").then(module => ({default:module.PromotionsPage})));
+const BookVoteAdmin = lazy(() => import("./BookVoteAdmin").then(module => ({default:module.BookVoteAdmin})));
+const ShiftsPage = lazy(() => import("./ShiftsPage").then(module => ({default:module.ShiftsPage})));
+const OnlineOrdersPage = lazy(() => import("./OnlineOrdersPage").then(module => ({default:module.OnlineOrdersPage})));
+const ProductGroupsPage = lazy(() => import("./ProductGroups").then(module => ({default:module.ProductGroupsPage})));
+const SuppliersPage = lazy(() => import("./SupplierPage").then(module => ({default:module.SuppliersPage})));
 const CustomersPage = lazy(() => import("./CustomersPage"));
 const ProductsPage = lazy(() => import("./BusinessPages").then(module => ({default:module.ProductsPage})));
 const CatalogPage = lazy(() => import("./BusinessPages").then(module => ({default:module.CatalogPage})));
@@ -362,6 +363,7 @@ function ManagementApp() {
         {active !== "chat" && active !== "online_orders" && (active !== "home" || !hasDashboard) &&
           <h1 className="topbar-page-title">{pageTitles[active]}</h1>}
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
+        <Suspense fallback={<div className="business-loading">Đang tải…</div>}>
         {active === "chat" && auth.permissions.includes("chat") ? (
           <CustomerMessagesPage chat={chat}/>
         ) : active === "customers" && auth.permissions.includes("customers") ? (
@@ -389,6 +391,7 @@ function ManagementApp() {
             <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} />
           </Suspense>
         ) : <PlaceholderPage title={pageTitles[active]} />}
+        </Suspense>
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}

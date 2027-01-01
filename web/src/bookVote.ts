@@ -55,12 +55,14 @@ export function useBookVote(api: RequestApi, path: string, enabled = true) {
     if (!enabled) return;
     void refresh();
     const sync = () => {
-      if (!document.hidden && !saving.current && !pending.current) void refresh();
+      if (navigator.onLine && !document.hidden && !saving.current && !pending.current) void refresh();
     };
+    window.addEventListener("online", sync);
     const interval = window.setInterval(sync, 20000);
     window.addEventListener("focus", sync);
     return () => {
       window.clearInterval(interval);
+      window.removeEventListener("online", sync);
       window.removeEventListener("focus", sync);
       pending.current?.abort();
     };

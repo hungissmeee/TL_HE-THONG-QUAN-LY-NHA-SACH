@@ -256,7 +256,7 @@ def create_invoice(
         service = _service(context)
         username, _, is_admin = _identity(context)
         employee_data = service.get_employee_and_active_shift(username, is_admin)
-        available = {str(item["masp"]): item for item in service.list_available_products()}
+        available = service.sale_terms(line.product_code.strip() for line in payload.items)
         cart = {}
         for line in payload.items:
             code = line.product_code.strip()

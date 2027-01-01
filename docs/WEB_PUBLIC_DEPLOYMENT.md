@@ -7,10 +7,10 @@ Cả Shop và Admin dùng chung hostname công khai. Caddy là điểm vào duy 
 | Phân hệ | Địa chỉ công khai | Dịch vụ nội bộ |
 |---|---|---|
 | Shop | `https://hungissmeee.ddns.net/` | Caddy phục vụ `web/dist-shop` |
-| Admin | `https://hungissmeee.ddns.net/admin/` | Caddy proxy tới `127.0.0.1:12345` |
+| Admin | `https://hungissmeee.ddns.net/admin/` | Caddy đọc trực tiếp dist-admin |
 | FastAPI | `https://hungissmeee.ddns.net/api/` | Caddy proxy tới `127.0.0.1:8000` |
 
-Port `12345` vẫn được giữ nguyên cho Admin, nhưng production không chạy Vite dev server. `start.ps1` build Admin thành tệp tĩnh tại `web/dist-admin`; một static server nhỏ bằng Python chỉ bind `127.0.0.1:12345`. Caddy bỏ prefix `/admin` trước khi proxy. Vite HMR và source dev server không được đưa ra Internet.
+Cổng 127.0.0.1:12345 chỉ phục vụ chế độ cục bộ. Khi dùng HTTPS, Caddy đọc cả hai bản build và chỉ chuyển API cho backend.
 
 Caddy API quản trị nội bộ bị tắt bằng `admin off`. Không mở port 2019, 12345, 5173, 8000 hoặc SQL Server trên router.
 
@@ -72,30 +72,21 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
 
 Thiết lập được lưu cho tài khoản Windows hiện tại và vẫn có hiệu lực sau khi đóng PowerShell hoặc khởi động lại máy; không cần chạy lại mỗi lần. `RemoteSigned` cho phép chạy script cục bộ; script mang dấu tải từ Internet cần chữ ký hợp lệ. Chỉ khi Windows chặn một file đã kiểm tra nguồn gốc, bỏ chặn riêng file đó, ví dụ `Unblock-File .\start.ps1`. Không cần quyền Administrator. Nếu Group Policy của tổ chức ghi đè chính sách, hãy liên hệ quản trị viên.
 
-Tiếp tục pull mã và khởi chạy:
+Sau khi kiểm tra biến môi trường, dừng các tiến trình cũ và chạy từ thư mục dự án.
 
-```powershell
-git pull origin feature/bookhub-online
-.\start.ps1
-```
+~~~powershell
+.\start-with-caddy.ps1
+~~~
 
-Script sẽ:
+Chương trình kiểm tra cổng 80, 443 và 8000 trước khi cập nhật cấu hình. Mỗi lần build tạo một thư mục riêng dưới web/.releases. Chỉ sau khi hai tệp HTML và tài nguyên tham chiếu hợp lệ, thư mục tạm mới được đổi tên và đường dẫn BOOKHUB_RELEASE mới được chuyển cho tiến trình con. Caddy khởi chạy sau khi API sẵn sàng. Kiểm tra cả hai trang và ghi lại mã thư mục đã hoạt động tốt.
 
-1. Cập nhật các biến còn thiếu trong `.env` và giữ nguyên bí mật.
-2. Build Admin (`npm run build:admin`) và Shop (`npm run build:shop`).
-3. Kiểm tra static build Admin đã tồn tại.
-4. Kiểm tra hai cổng 8000 và 12345 trước khi mở tiến trình; nếu đang bị chiếm thì dừng với thông báo PID để tránh tạo bản chạy trùng.
-5. Mở Backend và Admin static server trong hai cửa sổ PowerShell.
+Để quay lui, dừng Caddy và API, khôi phục phiên bản API tương thích nếu cần, rồi chạy lệnh sau với mã thư mục đã kiểm tra.
 
-Nếu Caddy chưa chạy, tại thư mục gốc chứa `Caddyfile`, đợi script hoàn tất rồi chạy.
+~~~powershell
+.\start-with-caddy.ps1 -ReleaseId "YYYYMMDD-HHMMSS-xxxxxxxxxxxx" -SkipInstall
+~~~
 
-```powershell
-caddy run
-```
-
-Caddy tự đọc `Caddyfile` và phục vụ Shop từ `./web/dist-shop`. Giữ cửa sổ này mở. Khi thay đổi `Caddyfile`, dừng Caddy bằng Ctrl+C rồi chạy lại `caddy run`.
-
-Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không chạy `npm run dev:admin` trong cấu hình public production.
+Hai bản build gần nhất được giữ lại các chunk có hash để tab đang mở có thể tiếp tục tải. Không xóa bản đang dùng hoặc bản dự phòng. Chỉ quản trị viên được thay đổi cây bản phát hành. Thư mục ảnh chỉ cho phép dịch vụ ghi tệp ảnh thường, cấm symlink và junction. Luồng khởi động từ chối liên kết trong cây public hoặc bản build. Dùng start.ps1 cho máy cục bộ. Nếu chạy Caddy thủ công, đặt BOOKHUB_RELEASE trước khi chạy, hoặc dùng hai thư mục web/dist-admin và web/dist-shop được tạo bằng npm run build.
 
 ### Cập nhật ảnh sản phẩm khi web đang chạy
 
@@ -105,7 +96,7 @@ Sau đó, tải ảnh trong **Admin → Sản phẩm** hoặc chép vào `web/pu
 
 - `/api/*` được proxy tới FastAPI `127.0.0.1:8000`.
 - `/admin` redirect sang `/admin/`.
-- `/admin/*` được Caddy strip prefix `/admin` rồi proxy tới static server `127.0.0.1:12345`.
+- `/admin/*` được Caddy strip prefix `/admin` rồi đọc trực tiếp dist-admin.
 - Riêng `/admin/*` được phép xin quyền camera để [quét mã vạch tại quầy](../web/README.md#quét-mã-vạch-tại-quầy). Khi cập nhật từ bản cũ, khởi động lại Caddy để áp dụng `Permissions-Policy` mới. Shop vẫn chặn camera. Máy quét USB dạng bàn phím hoạt động độc lập với quyền này.
 - `/assets/products/*` đọc trực tiếp từ `web/public/assets/products/`. Ảnh thiếu trả HTTP 404. Tệp cùng tên có thể thay ngay khi đang chạy.
 - Các đường dẫn còn lại do Caddy phục vụ từ `web/dist-shop` và fallback về `storefront.html`.
@@ -147,7 +138,7 @@ Kiểm tra:
 - Đăng nhập bằng SQL Login nhân viên đã được cấp quyền; thử một thao tác GET và một thao tác ghi có CSRF để xác nhận phiên cookie Secure hoạt động.
 - Đăng xuất, đăng nhập lại và kiểm tra session vẫn tồn tại sau khi reload.
 - `/admin` redirect `/admin/`.
-- Port 12345 chỉ nghe trên `127.0.0.1`; không truy cập trực tiếp được từ thiết bị khác.
+- Khi chạy cục bộ, port 12345 chỉ nghe trên `127.0.0.1`; không truy cập trực tiếp được từ thiết bị khác.
 - HTTP port 80 chuyển sang HTTPS và trình duyệt nhận certificate hợp lệ.
 
 Kiểm tra listener nội bộ:
@@ -157,7 +148,7 @@ Get-NetTCPConnection -State Listen -LocalPort 12345,8000,80,443 |
     Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/443.
+Chỉ API 8000 và máy chủ cục bộ tùy chọn 12345 được bind `127.0.0.1`; Caddy lắng nghe public trên 80/443.
 
 ## 8. Logs, health và backup
 

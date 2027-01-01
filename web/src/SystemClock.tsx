@@ -21,7 +21,7 @@ export function SystemClock() {
     async function sync() {
       window.clearTimeout(syncTimer);
       request?.abort();
-      if (document.hidden) {
+      if (document.hidden || !navigator.onLine) {
         request = undefined;
         window.clearTimeout(tickTimer);
         setDisplay("Đang đồng bộ…");
@@ -54,6 +54,7 @@ export function SystemClock() {
     syncTimer = window.setTimeout(sync, 0);
     document.addEventListener("visibilitychange", sync);
     window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
     return () => {
       request?.abort();
       request = undefined;
@@ -61,6 +62,7 @@ export function SystemClock() {
       window.clearTimeout(syncTimer);
       document.removeEventListener("visibilitychange", sync);
       window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
     };
   }, []);
 

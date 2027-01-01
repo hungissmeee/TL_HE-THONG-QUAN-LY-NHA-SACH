@@ -197,8 +197,8 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
   const metric=[selection.metric,spec.primary,...spec.cards,...measures]
     .find((i):i is number=>i!=null && measures.includes(i)) ?? 0;
   const rows=useMemo(()=>includedRows(report),[report]);
-  const data=useMemo(()=>makeSeries(report,rows,group,metric,format),[report,rows,group,metric,format]);
-  const total=(i:number)=>i===countRows?rows.length.toLocaleString("vi-VN"):format(report.totals[i],i,report);
+  const data=useMemo(()=>table?[]:makeSeries(report,rows,group,metric,format),[table,report,rows,group,metric,format]);
+  const total=(i:number)=>i===countRows?(report.included_count??rows.length).toLocaleString("vi-VN"):format(report.totals[i],i,report);
   const pretty=(n:number)=>metric===countRows?n.toLocaleString("vi-VN"):format(n,metric,report);
   const title=(i:number)=>columnTitle(report,i);
   const hint=metricExplanation(report,metric);
