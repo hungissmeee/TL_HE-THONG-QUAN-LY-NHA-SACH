@@ -1,6 +1,8 @@
 """Các thành phần kết nối và cấu hình cơ sở dữ liệu SQL Server."""
 
 import os
+import logging
+import time
 
 import pyodbc
 
@@ -49,10 +51,14 @@ class Database:
 
         self.close()
 
-        self.conn = pyodbc.connect(
-            self.connection_string(username, password),
-            timeout=5
-        )
+        started = time.perf_counter()
+        try:
+            self.conn = pyodbc.connect(self.connection_string(username, password), timeout=5)
+        finally:
+            logging.getLogger("bookstore.sql").info(
+                "operation=connect duration_ms=%.1f success=%d",
+                (time.perf_counter() - started) * 1000, self.conn is not None,
+            )
 
         self.username = username
 

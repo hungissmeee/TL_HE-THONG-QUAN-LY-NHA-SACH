@@ -758,7 +758,12 @@ function FlashShelf({version}:{version:string}){
   useEffect(()=>{
     const controller=new AbortController();
     let timer:number;
+    let running=false;
     async function refresh(){
+      if(running||controller.signal.aborted)return;
+      window.clearTimeout(timer);
+      if(document.hidden||!navigator.onLine)return;
+      running=true;
       let delay=60000;
       try{
         const result=await api<{items:Product[]}>("/flash-sale",{signal:controller.signal});
@@ -772,14 +777,21 @@ function FlashShelf({version}:{version:string}){
         // Sự cố riêng của khu Flash Sale không làm gián đoạn danh mục.
         if(!controller.signal.aborted)setItems([]);
       }
+      running=false;
       if(!controller.signal.aborted)timer=window.setTimeout(refresh,Math.max(delay,1000));
     }
     void refresh();
-    return ()=>{controller.abort();window.clearTimeout(timer);};
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("online",refresh);
+    return ()=>{
+      controller.abort();window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",refresh);
+      window.removeEventListener("online",refresh);
+    };
   },[]);
   useEffect(()=>{
     if(!items.length)return;
-    const timer=window.setInterval(()=>setNow(Date.now()),1000);
+    const timer=window.setInterval(()=>{if(!document.hidden)setNow(Date.now());},1000);
     return ()=>window.clearInterval(timer);
   },[items]);
   const live=items.filter(p=>offerEnd(p)>now);
@@ -1546,14 +1558,16 @@ function StorefrontApp(){
         (!["CHO_XAC_NHAN","DA_XAC_NHAN","DANG_CHUAN_BI","DANG_GIAO","YEU_CAU_HOAN_TRA"].includes(order.status)
           && !(isReturning(order.status)&&order.status!=="DA_HOAN_TIEN")))return;
     const controller=new AbortController();
+    let pending=false;
     const timer=window.setInterval(async()=>{
-      if(document.hidden)return;
+      if(document.hidden||!navigator.onLine||pending)return;
+      pending=true;
       try{
         const latest=await api<OrderDetail>("/orders/"+encodeURIComponent(orderKey),{signal:controller.signal});
         if(!controller.signal.aborted)setOrder(latest);
       }catch{
         // A failed background check should not replace the last visible timeline.
-      }
+      }finally{pending=false;}
     },30000);
     return()=>{controller.abort();window.clearInterval(timer);};
   },[page,orderKey,order,busy,refreshingOrder,loading]);

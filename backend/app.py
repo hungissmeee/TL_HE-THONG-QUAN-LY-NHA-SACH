@@ -289,6 +289,45 @@ def install_chat(app: FastAPI):
     app.include_router(router)
 
 
+class AccessTiming:
+    """Time the last ASGI body frame without buffering SSE or reading request data."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request_id = uuid.uuid4().hex
+        start = time.perf_counter()
+        status, headers_at, finished, size = 500, None, None, 0
+
+        async def forward(event):
+            nonlocal status, headers_at, finished, size
+            if event["type"] == "http.response.start":
+                status = event["status"]
+                headers = [(k, v) for k, v in event.get("headers", []) if k.lower() != b"x-request-id"]
+                event = {**event, "headers": [*headers, (b"x-request-id", request_id.encode("ascii"))]}
+                headers_at = time.perf_counter()
+            await send(event)
+            if event["type"] == "http.response.body":
+                size += len(event.get("body", b""))
+                if not event.get("more_body", False):
+                    finished = time.perf_counter()
+
+        try:
+            await self.app(scope, receive, forward)
+        finally:
+            end = finished or time.perf_counter()
+            logging.getLogger("bookstore.access").info(
+                "request_id=%s method=%s path=%s status=%s duration_ms=%.1f "
+                "headers_ms=%.1f bytes=%d complete=%d server_error=%d",
+                request_id, scope["method"], getattr(scope.get("route"), "path", "unmatched"),
+                status, (end - start) * 1000, ((headers_at or end) - start) * 1000,
+                size, finished is not None, status >= 500,
+            )
+
+
 def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
     app = FastAPI(title="Nhà sách Lạc Việt", version="1.0.0", description="API cho Nhà sách Lạc Việt.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
 
@@ -366,28 +405,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
             "storefront_session_store": "sqlserver",
         }
 
-    @app.middleware("http")
-    async def request_logging(request: Request, call_next):
-        request_id = uuid.uuid4().hex
-        started = time.perf_counter()
-        status_code = 500
-        try:
-            response = await call_next(request)
-            status_code = response.status_code
-            response.headers["X-Request-ID"] = request_id
-            return response
-        except Exception:
-            logger.exception(
-                "Unhandled request error request_id=%s method=%s path=%s",
-                request_id, request.method, getattr(request.scope.get("route"), "path", "unmatched"),
-            )
-            raise
-        finally:
-            logging.getLogger("bookstore.access").info(
-                "request_id=%s method=%s path=%s status=%s duration_ms=%.1f",
-                request_id, request.method, getattr(request.scope.get("route"), "path", "unmatched"),
-                status_code, (time.perf_counter() - started) * 1000,
-            )
+    app.add_middleware(AccessTiming)
 
     @app.post("/api/v1/auth/login", tags=["authentication"])
     def login(payload: LoginRequest, request: Request, response: Response):

@@ -18,10 +18,14 @@ export function useStaffChat(enabled: boolean, active: boolean) {
     if (!enabled) { setPending(0); return; }
     if (active || !events.revision) return;
     const controller = new AbortController();
-    apiRequest<InboxPage>(staffBase + "?limit=1", { signal: controller.signal })
+    const timer = window.setTimeout(() => {
+      apiRequest<InboxPage>(staffBase + "?limit=1", {
+        signal: controller.signal, headers: {"X-Report-Refresh":"1"},
+      })
       .then(data => { if (!controller.signal.aborted) setPending(data.pending); })
       .catch(() => { /* Preserve the last count until the next sync. */ });
-    return () => controller.abort();
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [enabled, active, events.revision]);
   return { ...events, pending, setPending };
 }

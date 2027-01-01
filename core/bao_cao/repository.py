@@ -1,6 +1,8 @@
 """Read-model truy vấn cho trung tâm báo cáo POS nhà sách."""
 
 import json
+import logging
+import time
 
 from core.sql_support import resolve_connection
 
@@ -24,7 +26,14 @@ class BaoCaoRepository:
         connection = resolve_connection(self.connection_source)
         cursor = connection.cursor()
         try:
-            cursor.execute(sql, params)
+            started = time.perf_counter()
+            try:
+                cursor.execute(sql, params)
+            finally:
+                logging.getLogger("bookstore.sql").info(
+                    "operation=report_execute duration_ms=%.1f",
+                    (time.perf_counter() - started) * 1000,
+                )
             if self.stream:
                 rows = self._stream(cursor)
                 cursor = None  # the iterator now owns it

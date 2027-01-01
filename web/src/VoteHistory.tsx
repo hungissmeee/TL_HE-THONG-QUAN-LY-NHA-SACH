@@ -91,12 +91,14 @@ function HistoryDialog({api,path,close,renderAction}: HistoryProps & {close: ()=
     void load();
     if (!publicHistory) return () => controller.abort();
     // Admin có thể ẩn kết quả khi khách đang mở lịch sử.
-    const sync = () => { if (!document.hidden) void load(); };
+    const sync = () => { if (navigator.onLine && !document.hidden) void load(); };
+    window.addEventListener("online", sync);
     const interval = window.setInterval(sync,20000);
     window.addEventListener("focus",sync);
     return () => {
       controller.abort();
       window.clearInterval(interval);
+      window.removeEventListener("online", sync);
       window.removeEventListener("focus",sync);
     };
   },[api,url,retry,publicHistory]);

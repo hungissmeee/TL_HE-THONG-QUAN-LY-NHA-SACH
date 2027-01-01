@@ -533,7 +533,8 @@ export function InvoicesPage({username}:{username:string}){
  }>("invoices",setError);
  const items=data?.items??[],payments=data?.open_payments??[],canCreate=data?.permissions.can_create;
  const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
- const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
+ const collator=useMemo(()=>new Intl.Collator("vi",{numeric:true,sensitivity:"base"}),[]);
+ const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:collator.compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction,collator]);
  const pages = usePagedRows(sorted, [appliedFilters,sortKey,direction]);
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
  function saved(code:string){
