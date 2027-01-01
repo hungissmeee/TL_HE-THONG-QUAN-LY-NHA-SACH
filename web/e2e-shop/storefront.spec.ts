@@ -3165,14 +3165,15 @@ test("custom price stays editable after reopening and can be cleared with one pi
   const apply=panel.getByRole("button",{name:"Áp dụng"});
   await toggle.click();
   const max=panel.getByLabel("Giá đến");
-  await expect(max).toHaveValue("125.000");
+  await expect(max).toHaveValue("125.000 đ");
   await max.clear();
   await expect(max).toBeVisible();
   await max.fill("90000");
   const min = panel.getByLabel("Giá từ");
   await min.pressSequentially("11.,0000");
-  await expect(min).toHaveValue("110.000");
-  await expect(panel.locator(".catalog-price .money-input > span")).toHaveText(["đ", "đ"]);
+  await expect(min).toHaveValue("110.000 đ");
+  await expect(min).toHaveCSS("text-align", "left");
+  await expect(max).toHaveValue("90.000 đ");
   await expect(panel.getByRole("alert")).toContainText("Giá từ phải nhỏ hơn");
   await expect(apply).toBeDisabled();
   await expect(apply).toBeInViewport({ratio:1});
@@ -3181,7 +3182,7 @@ test("custom price stays editable after reopening and can be cleared with one pi
   await expect(page).toHaveURL(url=>url.searchParams.get("min_price")==="110000"&&url.searchParams.get("max_price")==="160000");
   await toggle.click();
   await expect(panel.getByRole("button",{name:"Tùy chỉnh"})).toHaveAttribute("aria-pressed","true");
-  await expect(max).toHaveValue("160.000");
+  await expect(max).toHaveValue("160.000 đ");
   await panel.getByRole("button",{name:"Mọi mức giá"}).click();
   await expect(max).toBeHidden();
   await apply.click();
