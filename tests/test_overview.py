@@ -216,7 +216,9 @@ class SalesOverviewTests(unittest.TestCase):
             ("HOT","Mới","Cuốn",12,2,10,9,42,None,0,9,3),
         ]
         path = "/api/v1/overview/stock-alerts"
-        result = self.client.get(path).json()
+        response = self.client.get(path)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        result = response.json()
         self.repo.stock_alerts.assert_called_once_with(date(2026,5,2),7,14,10,90)
         self.assertEqual((result["start"], result["end"], result["end_hour"]), ("2026-04-26", "2026-05-02", 9))
         rows = {row["code"]: row for row in result["items"]}

@@ -1,5 +1,4 @@
 """API hóa đơn bán hàng; mọi kiểm tra cuối cùng và ghi tồn kho do SQL Server đảm nhiệm."""
-import json
 import logging
 import re
 from datetime import date
@@ -7,13 +6,12 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import vietnam_fields
-from backend.routes.common import require_page, service_error
+from backend.routes.common import private_json, require_page, service_error
 from core.hoa_don.repository import HoaDonRepository
 from core.hoa_don.service import HoaDonService
 
@@ -161,16 +159,9 @@ def paper_voucher(payload: PaperVoucher, response: Response,
     raise HTTPException(404, "Phiếu không hợp lệ hoặc đã hết hạn tại quầy.")
 
 
-def lookup_response(data: dict) -> Response:
-    # These are plain POS dictionaries. Walk the catalogue once, delegating
-    # Decimal and date/time values to the same encoder used by FastAPI.
-    body = json.dumps(data, default=jsonable_encoder, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    return Response(body, media_type="application/json", headers={"Cache-Control": "private, no-store"})
-
-
 @router.get("/lookups")
 def get_invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_context)):
-    return lookup_response(invoice_lookups(context))
+    return private_json(invoice_lookups(context))
 
 
 def invoice_lookups(context: AuthenticatedContext):
