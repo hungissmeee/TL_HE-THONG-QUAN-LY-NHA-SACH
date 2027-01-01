@@ -93,7 +93,9 @@ def _race_confirmation(case, provider, shop, manager, sync, shipment):
             response = future.result(timeout=30)
             case.assertEqual(response.status_code, 200, response.text)
             case.assertEqual(response.json()["ghn_status"], "cancel")
-        case.assertEqual(worker.result(timeout=30), shipment["shipment_id"])
+        # The only remaining shipment fills the page exactly. After the three
+        # confirmations the worker must wrap immediately, without an empty sweep.
+        case.assertEqual(worker.result(timeout=30), 0)
     case.assertEqual(manager.post(sync).json(), {"updated": False})
 
 

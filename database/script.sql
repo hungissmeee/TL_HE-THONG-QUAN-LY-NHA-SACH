@@ -7057,21 +7057,24 @@ BEGIN
 
     -- Lấy cả hai nhóm trong một lần đọc. Mỗi mã chỉ xuất hiện một lần mỗi giờ
     -- dù thuộc cả nhóm bán chạy toàn cửa hàng và nhóm có nguy cơ hết hàng.
-    ;WITH TheoGio AS (
-        SELECT MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM) AS GIO, SUM(SL) AS SL
-        FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot)
-        GROUP BY MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM)
-        HAVING SUM(SL) <> 0
-    ), CaKy AS (
-        SELECT *, SUM(SL) OVER (PARTITION BY MASP) AS TONG FROM TheoGio
-    ), XepHang AS (
-        SELECT *, DENSE_RANK() OVER (ORDER BY TONG DESC, MASP) AS HANG
-        FROM CaKy WHERE TONG > 0
+    SELECT MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM) AS GIO, SUM(SL) AS SL
+    INTO #BanTheoGio
+    FROM dbo.fn_BanRongSanPham(@TuNgay,@NgayChot)
+    GROUP BY MASP, DATEDIFF(HOUR,@TuNgay,THOI_DIEM)
+    HAVING SUM(SL) <> 0;
+
+    -- Xếp hạng một dòng cho mỗi mã trước khi lấy các giờ của mã được chọn.
+    ;WITH XepHang AS (
+        SELECT MASP, SUM(SL) AS TONG,
+               ROW_NUMBER() OVER (ORDER BY SUM(SL) DESC, MASP) AS HANG
+        FROM #BanTheoGio
+        GROUP BY MASP HAVING SUM(SL) > 0
     )
-    SELECT S.MASP, S.TENSP, S.DVT, B.TONG, B.GIO, B.SL
-    FROM XepHang B JOIN dbo.SAN_PHAM S ON S.MASP = B.MASP
+    SELECT S.MASP, S.TENSP, S.DVT, B.TONG, G.GIO, G.SL
+    FROM XepHang B JOIN #BanTheoGio G ON G.MASP = B.MASP
+    JOIN dbo.SAN_PHAM S ON S.MASP = B.MASP
     WHERE B.HANG <= 5 OR B.MASP IN (SELECT MASP FROM OPENJSON(@MaSanPham) WITH (MASP VARCHAR(20) '$'))
-    ORDER BY B.HANG, B.GIO;
+    ORDER BY B.HANG, G.GIO;
 END;
 GO
 GRANT EXECUTE ON dbo.sp_BanRongTheoGio TO rl_QuanLy, rl_KeToan;
@@ -7336,11 +7339,22 @@ BEGIN
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day', 'month', 'quarter', 'year')
         THROW 54021, N'Kỳ báo cáo theo kênh không hợp lệ.', 1;
 
-    ;WITH Sales AS (
-        SELECT T.NGAY, N'Tại quầy' AS KENH, T.BAN, T.TIEN_HANG, T.GIAM, T.HOAN,
-               0 AS PHI, 0 AS COD_CHO, 0 AS COD_THU
-        FROM dbo.vw_ChungTuBanTaiQuay T
-        WHERE T.TRANGTHAI = 1 AND T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
+    -- Tính giảm giá trên từng hóa đơn, sau khi cộng tiền các dòng của hóa đơn.
+    ;WITH ChiTiet AS (
+        SELECT CT.MAHD, CAST(SUM(CT.SOLUONG * CT.DONGIA) AS DECIMAL(28,2)) AS TIEN
+        FROM dbo.CHI_TIET_HOA_DON CT
+        GROUP BY CT.MAHD
+    ), Sales AS (
+        SELECT H.NGAYLAP AS NGAY, N'Tại quầy' AS KENH, 1 AS BAN, COALESCE(C.TIEN,0) AS TIEN_HANG,
+               CAST(ROUND(COALESCE(C.TIEN,0)*COALESCE(KM.TYLEGIAM,0)/100.0,2) AS DECIMAL(28,2)) AS GIAM,
+               CAST(0 AS DECIMAL(28,2)) AS HOAN, 0 AS PHI, 0 AS COD_CHO, 0 AS COD_THU
+        FROM dbo.HOA_DON H LEFT JOIN ChiTiet C ON C.MAHD=H.MAHD
+        LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM=H.MAKM
+        WHERE H.TRANGTHAI=1 AND H.NGAYLAP>=@TuNgay AND H.NGAYLAP<DATEADD(DAY,1,@DenNgay)
+        UNION ALL
+        SELECT P.NGAY_DOI_TRA, N'Tại quầy', 0, 0, 0, P.TONG_TIEN_HOAN, 0, 0, 0
+        FROM dbo.PHIEU_DOI_TRA P
+        WHERE P.NGAY_DOI_TRA>=@TuNgay AND P.NGAY_DOI_TRA<DATEADD(DAY,1,@DenNgay)
         UNION ALL
         SELECT NGAY_GIAO, N'Shop', 1, TIEN_HANG, TIEN_GIAM, 0, PHI_VAN_CHUYEN, COD_CHO, COD_THU
         FROM dbo.fn_DonGiaoTrongKy(@TuNgay, @DenNgay)
@@ -8562,7 +8576,7 @@ AS
 WITH Members AS (
     SELECT P.MASP, M.MANHOM,
            CASE WHEN M.MANHOM IS NULL THEN P.MASP ELSE FIRST_VALUE(P.MASP) OVER (
-               PARTITION BY M.MANHOM ORDER BY M.LA_DAI_DIEN DESC, M.THUTU
+               PARTITION BY M.MANHOM ORDER BY M.LA_DAI_DIEN DESC, M.THUTU ROWS UNBOUNDED PRECEDING
            ) END AS DAI_DIEN
     FROM dbo.SAN_PHAM P LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=P.MASP
     WHERE P.IS_DELETED=0 AND P.HIEN_THI_ONLINE=1 AND P.GIABAN>0
@@ -8577,11 +8591,12 @@ WITH Members AS (
     SELECT C.MASP, CONVERT(bigint,C.SOLUONG)-COALESCE(R.SL,0) AS SL
     FROM dbo.HOA_DON H
     JOIN dbo.CHI_TIET_HOA_DON C ON C.MAHD=H.MAHD
-    OUTER APPLY (
-        SELECT SUM(CONVERT(bigint,T.SOLUONG)) AS SL
+    LEFT JOIN (
+        SELECT P.MAHD, T.MASP, SUM(CONVERT(bigint,T.SOLUONG)) AS SL
         FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA T ON T.MAPDT=P.MAPDT
-        WHERE P.MAHD=H.MAHD AND T.MASP=C.MASP AND T.HINH_THUC_XU_LY=0
-    ) R
+        WHERE T.HINH_THUC_XU_LY=0
+        GROUP BY P.MAHD, T.MASP
+    ) R ON R.MAHD=H.MAHD AND R.MASP=C.MASP
     WHERE H.TRANGTHAI=1
       AND H.NGAYLAP>DATEADD(DAY,-30,CONVERT(datetime,DATEADD(HOUR, 7, SYSUTCDATETIME())))
       AND H.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR, 7, SYSUTCDATETIME()))

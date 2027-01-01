@@ -111,6 +111,7 @@ export function ReportsPage() {
   const [result, setResult] = useState<{ data: ReportData; query: string } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [table, setTable] = useState(false);
+  const [preferredSize,setPreferredSize] = useState<PageSize>(30);
   const [chartSelection, setChartSelection] = useState<ChartSelection>({});
   const tableScroll = useRef<HTMLDivElement>(null);
   const today = useVietnamToday();
@@ -168,7 +169,7 @@ export function ReportsPage() {
   }, [catalogAttempt]);
 
   // Charts and explicit Vietnamese client sorting need the full series.
-  async function loadReport(background = false, page = 0, size:PageSize = 30, keepSort = false) {
+  async function loadReport(background = false, page = 0, size:PageSize = preferredSize, keepSort = false) {
     if (!activeItem || (background && request.current)) return;
     request.current?.abort();
     if (hasRange && (!startDate || !endDate || startDate > endDate)) {
@@ -258,11 +259,15 @@ export function ReportsPage() {
       total: report.row_count ?? 0, page: (report.page ?? 1)-1, size: report.page_size,
       onPage: (page:number) => void loadReport(false,page,report.page_size),
       onSize: (size:PageSize) => {
-        if (size==="all") local.pagination.onSize(size);
+        setPreferredSize(size);
+        local.pagination.onSize(size);
         void loadReport(false,0,size);
       },
     },
-  } : local;
+  } : {...local, pagination:{...local.pagination,onSize:(size:PageSize)=>{
+    setPreferredSize(size);
+    local.pagination.onSize(size);
+  }}};
   useEffect(()=>{
     if (tableScroll.current) tableScroll.current.scrollTop = 0;
   }, [pages.pagination.page,pages.pagination.size,sort]);
@@ -450,11 +455,11 @@ export function ReportsPage() {
       {report && !dirty && report.rows.length>0 && <div className="report-views" role="group" aria-label="Chế độ xem">
         <button type="button" aria-pressed={!table} onClick={showChart}><ChartNoAxesCombined size={16}/>Biểu đồ</button>
         <button type="button" aria-pressed={table} onClick={()=>{
-          if (!table && report.rows.length>30 && !sort) {
+          if (!table && preferredSize!=="all" && report.rows.length>preferredSize && !sort) {
             setTable(true);
             // The chart already contains all rows. Start paging on the next refresh.
-            setResult({query,data:{...report,page:1,page_size:30,row_count:report.rows.length,
-              included_count:includedRows(report).length,rows:report.rows.slice(0,30)}});
+            setResult({query,data:{...report,page:1,page_size:preferredSize,row_count:report.rows.length,
+              included_count:includedRows(report).length,rows:report.rows.slice(0,preferredSize)}});
           } else setTable(true);
         }}><Table2 size={16}/>Bảng chi tiết</button>
       </div>}

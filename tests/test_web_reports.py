@@ -114,6 +114,19 @@ class ReportsApiTests(unittest.TestCase):
         denied = self._get_as(self.cashier, "/api/v1/reports")
         self.assertEqual(denied.status_code, 403)
 
+    def test_http_page_streams_db_and_keeps_totals(self):
+        self.db.get_connection = Mock()
+        cursor = self.db.get_connection.return_value.cursor.return_value
+        rows = FakeReportService().current_inventory_report(5,"all","") * 301
+        cursor.fetchmany.side_effect = [rows[:256], rows[256:], []]
+        response = self._get_as(self.manager, "/api/v1/reports/current_inventory?page=4&page_size=100")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual((data["row_count"], data["page"], len(data["rows"])), (301, 4, 1))
+        self.assertEqual(data["totals"]["4"], 903)
+        cursor.fetchall.assert_not_called()
+        cursor.close.assert_called_once()
+
     def test_page_preserves_full_totals_and_clamps_after_shrink(self):
         rows = [(str(i), "SP", "Sách", "Cuốn", i, 1500, 15, 26, "x", 2, 98, "Đủ hàng")
                 for i in range(65)]
