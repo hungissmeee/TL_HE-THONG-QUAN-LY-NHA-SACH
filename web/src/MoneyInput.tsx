@@ -28,7 +28,8 @@ export function MoneyInput({ value, onChange, min = 0, max = 9_999_999_999_999.9
   const input = useRef<HTMLInputElement>(null);
   const digitsAfter = useRef<number | null>(null);
   const amount = Number(value);
-  const display = value === "" ? "" : format.format(amount);
+  const numberText = value === "" || !Number.isFinite(amount) ? "" : format.format(amount);
+  const display = numberText && numberText + " đ";
 
   useLayoutEffect(() => {
     const field = input.current!;
@@ -37,70 +38,90 @@ export function MoneyInput({ value, onChange, min = 0, max = 9_999_999_999_999.9
 
     // Keep the caret beside the same digits even when grouping moves to the left or right.
     if (digitsAfter.current !== null) {
-      let pos = display.length;
+      let pos = numberText.length;
       while (pos > 0 && digitsAfter.current > 0) {
-        if (/\d/.test(display[--pos])) digitsAfter.current--;
+        if (/\d/.test(numberText[--pos])) digitsAfter.current--;
       }
       field.setSelectionRange(pos, pos);
       digitsAfter.current = null;
     }
-  }, [display, amount, min, max, value]);
+  }, [numberText, amount, min, max, value]);
 
-  function edit(text: string, caret: number) {
-    // Typing before the default zero must not multiply the amount by ten.
-    if (display === "0" && text.slice(caret) === "0") text = text.slice(0, caret);
-    const raw = text.replace(/\./g, "").replace(/,$/, "").replace(",", ".").replace(/^0+(?=\d)/, "");
-    if (raw && !/^\d{1,15}(?:\.\d{1,2})?$/.test(raw)) return;
-    if (raw === String(value)) return;
-    digitsAfter.current = text.slice(caret).replace(/\D/g, "").length;
-    onChange(raw);
+  // Unchanged and rejected edits do not trigger another render.
+  function restoreCaret(position: number) {
+    const field = input.current!;
+    if (field.value !== display) field.value = display;
+    const pos = Math.min(position, numberText.length);
+    field.setSelectionRange(pos, pos);
   }
 
-  function insertFormatted(text: string, start: number, end: number) {
-    const raw = parseMoney(text.trim().replace(/\s*(?:₫|đ|vnđ|vnd)$/i, ""));
-    if (raw === null) return;
-    if (raw.includes(".")) {
-      if (allowFractionalPaste && start === 0 && end === display.length && Number(raw) <= max) onChange(raw);
-      return;
+  // Repeated End presses or clicks at the same offset may not fire another React select event.
+  // Leave ranges intact so select-all, copy and cut include the unit.
+  function constrainCaret() {
+    const field = input.current!;
+    if (field.selectionStart === field.selectionEnd && field.selectionStart! > numberText.length) {
+      field.setSelectionRange(numberText.length, numberText.length);
     }
-    edit(display.slice(0, start) + raw + display.slice(end), start + raw.length);
   }
 
-  return <span className="money-input">
-    <input {...props} type="text" inputMode="numeric" autoComplete="off" ref={input} value={display}
-      onFocus={event => {
-        if (display === "0") event.currentTarget.select();
-      }}
-      onKeyDown={event => {
-        if (!event.ctrlKey && !event.metaKey && event.key.length === 1 && !/\d/.test(event.key)) event.preventDefault();
-      }}
-      onPaste={event => {
-        const text = event.clipboardData.getData("text");
-        if (/^\d+$/.test(text)) return;
-        event.preventDefault();
-        const field = event.currentTarget;
-        if (!field.readOnly) insertFormatted(text, field.selectionStart!, field.selectionEnd!);
-      }}
-      onChange={event => {
-        const { data, inputType } = event.nativeEvent as InputEvent;
-        const text = event.currentTarget.value;
-        const pos = event.currentTarget.selectionStart!;
-        if (data && /\D/.test(data)) {
-          // Keyboard replacements and autofill can bypass keydown and paste.
-          if (data.length > 1) insertFormatted(data, pos - data.length, display.length - (text.length - pos));
-          return;
-        }
-        // Deleting just a generated dot should also remove the adjacent digit.
-        if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward")
-          && display[pos] === "." && text === display.slice(0, pos) + display.slice(pos + 1)) {
-          const index = inputType === "deleteContentBackward" ? pos - 1 : pos;
-          edit(text.slice(0, index) + text.slice(index + 1), index);
-          return;
-        }
-        // Removing the decimal comma from an existing price must not merge the cents into the đồng.
-        if (display.includes(",") && !text.includes(",") && pos < text.length) return;
-        edit(text, pos);
-      }}/>
-    {display && <span aria-hidden="true">đ</span>}
-  </span>;
+  // Only the number participates in edits, even when the selection includes the unit.
+  function edit(start: number, end: number, inserted: string, inputType?: string) {
+    start = Math.min(start, numberText.length);
+    end = Math.min(end, numberText.length);
+    if (start === end && !inserted) return false;
+    if (inserted && !/^\d+$/.test(inserted)) {
+      const parsed = parseMoney(inserted.trim().replace(/\s*(?:₫|đ|vnđ|vnd)$/i, ""));
+      if (parsed === null) return false;
+      if (parsed.includes(".") && (!allowFractionalPaste || start !== 0
+        || end !== numberText.length || Number(parsed) > max)) return false;
+      inserted = parsed.replace(".", ",");
+    }
+
+    // Deleting a generated dot should remove the adjacent digit instead.
+    if (numberText.slice(start, end) === ".") {
+      if (inputType === "deleteContentBackward") start--;
+      if (inputType === "deleteContentForward") end++;
+    }
+    // Never join a remaining fraction to the whole part by deleting the comma.
+    if (end < numberText.length && numberText.slice(start, end).includes(",")) return false;
+    if (numberText === "0" && start === 0 && inserted) end = 1;
+
+    const after = numberText.slice(end);
+    const text = numberText.slice(0, start) + inserted + after;
+    const raw = text.replace(/\./g, "").replace(/,$/, "").replace(",", ".").replace(/^0+(?=\d)/, "");
+    if (raw && !/^\d{1,15}(?:\.\d{1,2})?$/.test(raw)) return false;
+    if (raw === String(value)) {
+      restoreCaret(end);
+      return true;
+    }
+    digitsAfter.current = after.replace(/\D/g, "").length;
+    onChange(raw);
+    return true;
+  }
+
+  return <input {...props} className="money-input" type="text" inputMode="numeric" autoComplete="off"
+    ref={input} value={display}
+    onFocus={event => {
+      if (numberText === "0") event.currentTarget.select();
+    }}
+    onSelect={constrainCaret} onClick={constrainCaret} onKeyUp={constrainCaret}
+    onKeyDown={event => {
+      if (!event.ctrlKey && !event.metaKey && event.key.length === 1 && !/\d/.test(event.key)) event.preventDefault();
+    }}
+    onPaste={event => {
+      event.preventDefault();
+      const field = event.currentTarget;
+      const text = event.clipboardData.getData("text");
+      if (text && !field.readOnly && !field.disabled) edit(field.selectionStart!, field.selectionEnd!, text);
+    }}
+    onChange={event => {
+      const field = event.currentTarget;
+      const { data, inputType } = event.nativeEvent as InputEvent;
+      // Infer the replaced range from the unchanged text on either side of the native edit.
+      const caret = field.selectionStart!;
+      const replaceAll = data == null && !inputType?.startsWith("delete");
+      const start = replaceAll ? 0 : caret - (data?.length ?? 0);
+      const end = replaceAll ? display.length : display.length - (field.value.length - caret);
+      if (!edit(start, end, replaceAll ? field.value : data ?? "", inputType)) restoreCaret(start);
+    }}/>;
 }

@@ -1,25 +1,6 @@
-.money-input {
-  position: relative;
-  display: block;
-  min-width: 0;
-}
-
-/* Leave the unit outside the editable value and keep the caret next to the digits. */
-.money-input > input[type="text"]:not(:placeholder-shown) {
+input.money-input {
   box-sizing: border-box;
-  text-align: right;
+  min-width: 0;
+  text-align: left;
   font-variant-numeric: tabular-nums;
-  padding-inline-end: 26px;
-}
-
-.money-input > span {
-  position: absolute;
-  inset-inline-end: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
-  pointer-events: none;
-  user-select: none;
 }
