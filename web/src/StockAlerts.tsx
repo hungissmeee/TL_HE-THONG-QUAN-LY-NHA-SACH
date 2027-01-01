@@ -11,7 +11,10 @@ type Item = {
   sold: number; forecast_sold: number; forecast_days: number; days_left: number | null; reorder: number; oldest: string | null;
   days_old: number | null;
 };
-type Alerts = { start: string; end: string; items: Item[]; sales_series: StockSales[] | null };
+type Alerts = {
+  start: string; end: string; end_hour?: number; sales_series: StockSales[] | null;
+  forecast_start?: string; forecast_end?: string; items: Item[];
+};
 const categories = { risk: "có nguy cơ hết hàng", aging: "tồn lâu", low: "sắp hết hàng", out: "hết hàng" };
 type AlertKey = keyof typeof categories;
 type StockGroup = "low" | "out";
@@ -190,13 +193,15 @@ export function StockAlerts({stock, openProduct}: StockProps) {
     {error && <p role="alert">{error}</p>}
     {showStock ? <StockList stock={stock} openProduct={openProduct}/> : error ? null : loading || !data ? <p role="status">Đang tính sức bán và tuổi tồn…</p> : <>
       <div className={category==="risk" ? "risk-overview" : undefined}>
-        {category==="risk" ? <StockSalesChart start={data.start} end={data.end} series={data.sales_series}
+        {category==="risk" ? <StockSalesChart start={data.start} end={data.end} endHour={data.end_hour} series={data.sales_series}
           scope={scope} interval={interval}/> :
           <p aria-live="polite">Lô cũ nhất còn trong kho từ {age} ngày trở lên. Ưu tiên xuất lô cũ trước.</p>}
         <div className="plan-results">
           {category==="risk" && <>
             <h3><TriangleAlert size={17}/>Gợi ý nhập hàng</h3>
-            <small>Ưu tiên sản phẩm dự kiến hết hàng sớm nhất.</small>
+            <small>{data.forecast_start && data.forecast_end &&
+              <>Dự báo theo sức bán từ {periodLabel(data.forecast_start,"day")} đến {periodLabel(data.forecast_end,"day")}. </>}
+              Ưu tiên sản phẩm dự kiến hết hàng sớm nhất.</small>
           </>}
           {items.length ? <div className="plan-list">
             <div className="plan-columns">

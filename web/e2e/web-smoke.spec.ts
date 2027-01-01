@@ -6258,6 +6258,63 @@ test("delivered metric counts orders separately from units and switches axis lab
   await expect(page.locator(".chart-axis-y")).toHaveText("Số đơn giao thành công (đơn)");
 });
 
+test.describe("dashboard at Vietnam midnight", () => {
+  test.use({timezoneId:"America/Los_Angeles"});
+
+  test("sales, rankings and all stock intervals roll into January without reloading", async ({page}) => {
+    await mockManagerSession(page);
+    await page.clock.install({time:new Date("2026-12-31T16:59:55Z")});
+    await page.clock.pauseAt(new Date("2026-12-31T16:59:59Z"));
+    let january = false;
+    await page.route("**/api/v1/overview/sales", route => {
+      const today = january ? "2027-01-01" : "2026-12-31";
+      const daily = Array.from({length:7}, (_, i) => ({
+        date:new Date(Date.parse(today) - (6-i)*86400000).toISOString().slice(0,10), amount:i*1000,
+      }));
+      return route.fulfill({json:{...salesOverview,today,daily}});
+    });
+    await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:{
+      ...bestOverview, start:january ? "2027-01-01" : "2026-12-01", end:january ? "2027-01-01" : "2026-12-31",
+    }}));
+    await page.route("**/api/v1/overview/stock-alerts?*", route => route.fulfill({json:{
+      start:january ? "2026-12-26" : "2026-12-25", end:january ? "2027-01-01" : "2026-12-31",
+      end_hour:january ? 0 : 23, forecast_start:january ? "2026-12-25" : "2026-12-24",
+      forecast_end:january ? "2026-12-31" : "2026-12-30", items:[],
+      sales_series:[{name:"Vở ô ly",code:"SP01",unit:"Cuốn",risk:true,
+        sold:january ? 8 : 5, hours:january ? [[143,5],[144,3]] : [[167,5]]}],
+    }}));
+    await page.goto("/");
+    const chart = page.getByRole("region",{name:"Biểu đồ sản phẩm bán chạy nhất"});
+    const plot = chart.getByRole("slider");
+    const interval = page.getByLabel("Chia theo");
+    const revenue = page.getByRole("region",{name:"Biểu đồ doanh thu"}).locator(".time-hit");
+    const ranking = page.getByRole("region",{name:"Xếp hạng bán chạy"});
+    await expect(revenue.last()).toHaveAccessibleName(/31\/12\/2026/);
+    await expect(ranking).toContainText("31/12/2026");
+    await interval.selectOption("hour");
+    await expect(plot).toHaveAttribute("aria-valuetext", /23:00 · 31\/12\/2026/);
+
+    january = true;
+    await page.clock.fastForward(1000);
+    await expect(chart).toContainText("Bán ròng từ 26/12/2026 đến 01/01/2027");
+    await expect(page.locator(".plan-results")).toContainText("25/12/2026 đến 31/12/2026");
+    await expect(revenue.first()).toHaveAccessibleName(/26\/12\/2026/);
+    await expect(revenue.last()).toHaveAccessibleName(/01\/01\/2027/);
+    await expect(ranking).toContainText("01/01/2027");
+    for (const [unit, label, size, sold] of [
+      ["hour","00:00 · 01/01/2027","145","3"], ["day","01/01/2027","7","3"],
+      ["week","28/12 – 01/01/2027","2","8"], ["month","01/2027","2","3"],
+      ["quarter","Quý 1/2027","2","3"],
+    ]) {
+      await interval.selectOption(unit);
+      await expect(plot).toHaveAttribute("aria-valuemax",size);
+      await expect(chart.locator(".stock-sales-legend")).toContainText(label);
+      await expect(chart.locator(".stock-sales-row b")).toHaveText(sold);
+      await expect(chart.locator(".stock-sales-row strong")).toHaveText("8");
+    }
+  });
+});
+
 async function openStockChart(page: import("@playwright/test").Page) {
   await mockManagerSession(page);
   const names = ["Dế Mèn phiêu lưu ký", "Bút bi Thiên Long", "Nhà giả kim", "Vở ô ly 96 trang", "Đất rừng phương Nam"];

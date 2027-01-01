@@ -153,17 +153,22 @@ def best_sellers_overview(
 
 
 def _top_stock_sales(repo, items, start, through):
-    # Rank once for the entire window, independently of forecast rate and pagination.
-    candidates = (item for item in items if item["reorder"] > 0 and item["sold"] > 0)
-    leaders = sorted(candidates, key=lambda item: (-item["sold"], item["code"]))[:5]
-    codes = [item["code"] for item in leaders]
-    # SQL returns the store's five leaders plus any additional risk leaders,
-    # ordered by whole-period sales. Send overlapping series only once.
+    # Risk comes from the forecast, but its completed-day totals cannot rank
+    # the chart: a different product can move into the top five today.
+    risk_codes = {item["code"] for item in items if item["reorder"] > 0}
+    # SQL orders the store's top five and all requested codes by net sales,
+    # then code and hour. Once five risk series are complete, both lists are full.
     series = {}
-    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, codes):
+    risk_count = 0
+    for code, name, unit, total, hour, sold in repo.stock_sales_by_hour(start, through, sorted(risk_codes)):
         if code not in series:
+            if risk_count == 5:
+                break
+            risk = code in risk_codes
+            if risk:
+                risk_count += 1
             series[code] = {"code": code, "name": name, "unit": unit, "sold": total,
-                            "risk": code in codes, "hours": []}
+                            "risk": risk, "hours": []}
         series[code]["hours"].append((hour, sold))
     return list(series.values())
 
@@ -178,12 +183,14 @@ def stock_alerts(
 ):
     require_page(context, "home")
     require_page(context, "report_center")
-    today = datetime.now(VIETNAM_TIMEZONE).date()
-    through = today - timedelta(days=1)
-    start = today - timedelta(days=history)
+    now = datetime.now(VIETNAM_TIMEZONE)
+    today = now.date()
+    # Forecast rates need full days. The sales chart includes the current day.
+    forecast_end = today - timedelta(days=1)
+    start = today - timedelta(days=history - 1)
     try:
         repo = BaoCaoRepository(context.db)
-        rows = repo.stock_alerts(through, history, coverage, reserve, age)
+        rows = repo.stock_alerts(forecast_end, history, coverage, reserve, age)
         items = []
         for code, name, unit, stock, held, available, sold, needed, oldest, unknown, demand, window in rows:
             # A reserve shortfall alone does not imply that an item is selling fast.
@@ -204,11 +211,14 @@ def stock_alerts(
         raise HTTPException(503, "Không thể tải cảnh báo tồn kho. Hãy thử làm mới.") from exc
     # Keep the reorder list usable if the chart query fails during a database upgrade.
     try:
-        sales_series = _top_stock_sales(repo, items, start, through)
+        sales_series = _top_stock_sales(repo, items, start, today)
     except Exception:
         logger.exception("Không thể tổng hợp số lượng bán theo giờ")
         sales_series = None
-    return {"start": start, "end": through, "items": items, "sales_series": sales_series}
+    return {
+        "start": start, "end": today, "end_hour": now.hour, "sales_series": sales_series,
+        "forecast_start": today - timedelta(days=history), "forecast_end": forecast_end, "items": items,
+    }
 
 
 @router.get("/orders")
