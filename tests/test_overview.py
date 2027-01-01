@@ -64,35 +64,27 @@ class SalesOverviewTests(unittest.TestCase):
             self.assertEqual(summary["amount"], 0)
             self.assertEqual(summary["start"], "2027-01-01")
 
-    def test_hourly_sales_use_net_counter_and_shop_amounts_with_local_refund_times(self):
-        def entry(hour, minute, amount, source, status="Hợp lệ"):
-            return ("CT", datetime(2026, 5, 2, hour, minute), 1, 100, 0, 0, 0, amount, source, "—", status)
-
-        self.repo.daily_sales_report.return_value = [
-            entry(0, 0, 50, "NV01"), entry(8, 59, 125, "Shop"),
-            entry(9, 0, 200, "NV01"), entry(9, 10, Decimal("190.25"), "Shop"),
-            entry(9, 11, 400, "NV01", "Đã hủy"), entry(9, 20, -40, "Shop"),
-            entry(7, 10, -100, "NV01"),
+    def test_hourly_sales_fill_gaps_preserve_refunds_and_hide_future_hours(self):
+        self.repo.hourly_sales.return_value = [
+            (0, 50), (7, -100), (8, 125), (9, Decimal("350.25")), (10, 1234),
         ]
         path = "/api/v1/overview/hourly-sales"
         response = self.client.get(path, params={"period": "today"})
         self.assertEqual(response.status_code, 200, response.text)
-        self.repo.daily_sales_report.assert_called_once_with(date(2026, 5, 2), date(2026, 5, 2))
+        self.repo.hourly_sales.assert_called_once_with(date(2026, 5, 2))
         self.assertEqual(response.json(), {"date": "2026-05-02",
                          "amounts": [50, 0, 0, 0, 0, 0, 0, -100, 125, 350.25] + [None] * 14})
         self.assertEqual(self.client.get(path + "?period=month").status_code, 422)
 
     def test_hourly_sales_cover_midnight_in_vietnam_and_all_of_yesterday(self):
         self.clock.now.return_value = datetime(2026, 12, 31, 17, tzinfo=timezone.utc).astimezone(VIETNAM_TIMEZONE)
-        self.repo.daily_sales_report.return_value = [
-            ("CT", datetime(2026, 12, 31, 23, 59), 1, 10, 0, 0, 0, 10, "Shop", "—", "Hợp lệ"),
-        ]
+        self.repo.hourly_sales.return_value = [(23, 10)]
         path = "/api/v1/overview/hourly-sales"
         result = self.client.get(path + "?period=yesterday").json()
         self.clock.now.assert_called_once_with(VIETNAM_TIMEZONE)
-        self.repo.daily_sales_report.assert_called_once_with(date(2026, 12, 31), date(2026, 12, 31))
+        self.repo.hourly_sales.assert_called_once_with(date(2026, 12, 31))
         self.assertEqual(result, {"date": "2026-12-31", "amounts": [0] * 23 + [10]})
-        self.repo.daily_sales_report.return_value = []
+        self.repo.hourly_sales.return_value = []
         self.assertEqual(self.client.get(path).json(), {"date": "2027-01-01", "amounts": [0] + [None] * 23})
 
     def test_calendar_quarters(self):
@@ -149,7 +141,7 @@ class SalesOverviewTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/v1/overview/stock?threshold=" + threshold).status_code, 422)
 
     def test_database_failures_are_not_reported_as_no_sales(self):
-        self.repo.daily_sales_report.side_effect = RuntimeError("sql")
+        self.repo.hourly_sales.side_effect = RuntimeError("sql")
         self.repo.channel_sales_report.side_effect = self.repo.overview_best_sellers.side_effect = RuntimeError("sql")
         with self.assertLogs("bookstore.web.overview", level="ERROR"):
             for path in ("sales", "hourly-sales", "best-sellers"):

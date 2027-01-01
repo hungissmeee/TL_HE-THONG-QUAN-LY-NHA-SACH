@@ -6009,12 +6009,25 @@ CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanHangNgay
     @MANV VARCHAR(20) = NULL,
     @TuKhoa NVARCHAR(100) = NULL,
     @Trang BIGINT = 1,
-    @SoDong INT = NULL
+    @SoDong INT = NULL,
+    @TheoGio BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54001, N'Khoảng ngày báo cáo bán hàng không hợp lệ.', 1;
+    IF @TheoGio = 1
+    BEGIN
+        IF @TuNgay <> @DenNgay OR @SoDong IS NOT NULL
+            THROW 54037, N'Biểu đồ theo giờ chỉ áp dụng cho một ngày trọn vẹn.', 1;
+        -- Giữ đúng thời điểm bán/hoàn của sổ chứng từ, không dùng xếp hạng SKU.
+        SELECT DATEPART(HOUR, NGAY) AS GIO, SUM(RONG) AS DOANH_THU
+        FROM dbo.fn_DongBaoCaoBanHangNgay(@TuNgay, @DenNgay, @MANV, @TuKhoa)
+        WHERE TRANG_THAI = N'Hợp lệ'
+        GROUP BY DATEPART(HOUR, NGAY)
+        ORDER BY GIO;
+        RETURN;
+    END;
     IF @SoDong IS NULL
     BEGIN
         SELECT * FROM dbo.fn_DongBaoCaoBanHangNgay(@TuNgay, @DenNgay, @MANV, @TuKhoa)

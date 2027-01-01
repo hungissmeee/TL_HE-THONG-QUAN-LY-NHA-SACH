@@ -2091,6 +2091,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             clock.now.return_value = datetime(2026, 12, 2, 16, tzinfo=VIETNAM_TIMEZONE)
             dashboard = sales_overview(AuthenticatedContext("ci", {}, db, {"permissions": ["home", "report_center"]}))
         self.assertEqual(dashboard["totals"]["day"]["amount"], 190)
+        for local_day in (first, day, "2026-12-03"):
+            ledger = [Decimal(0)] * 24
+            for row in repo.daily_sales_report(local_day, local_day):
+                if row[10] == "Hợp lệ":
+                    ledger[row[1].hour] += row[7]
+            hours = repo.hourly_sales(local_day)
+            self.assertEqual(len(hours), len({h for h, _ in hours}))
+            by_hour = dict(hours)
+            self.assertEqual([by_hour.get(h, 0) for h in range(24)], ledger)
         self.assertEqual(dashboard["totals"]["day"]["orders"], 2)
         self.assertEqual(dashboard["totals"]["day"]["delivered"], 1)
         # The selected range cuts through Q4. All five procedures keep the exact

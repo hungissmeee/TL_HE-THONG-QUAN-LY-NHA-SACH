@@ -94,6 +94,11 @@ class BaoCaoRepository:
             (start_date, end_date, employee_code, keyword or None),
         )
 
+    def hourly_sales(self, day):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoBanHangNgay ?, ?, @TheoGio = 1", (day, day)
+        )
+
     def sales_by_period_report(self, start_date, end_date, period="day"):
         return self._fetch_all(
             "EXEC dbo.sp_BaoCaoDoanhSoTheoKy ?, ?, ?",
