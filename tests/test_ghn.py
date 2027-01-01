@@ -102,6 +102,45 @@ class GhnTests(unittest.TestCase):
     def quote(self):
         return ghn.quote(self.config, self.payload, self.cart, "session")
 
+    def test_concurrent_region_failures_are_shared_but_not_cached(self):
+        from concurrent.futures import Future, ThreadPoolExecutor
+        from threading import Event, Lock
+
+        for status in (429, 503, "timeout"):
+            with self.subTest(status=status):
+                config = ghn.Config("staging", secrets.token_hex(16), 12345)
+                waiting = Event()
+                guard = Lock()
+                followers = 0
+
+                class ObservedFuture(Future):
+                    def result(self, timeout=None):
+                        nonlocal followers
+                        with guard:
+                            followers += 1
+                            if followers == 7:
+                                waiting.set()
+                        return super().result(timeout=5)
+
+                def fail(*args, **kwargs):
+                    self.assertTrue(waiting.wait(5))
+                    if status == "timeout":
+                        raise httpx.ReadTimeout("offline")
+                    return httpx.Response(status, json={"code": status})
+
+                with patch.object(ghn, "Future", ObservedFuture), patch.object(
+                    ghn.httpx, "request", side_effect=fail
+                ) as provider, ThreadPoolExecutor(8) as pool:
+                    jobs = [pool.submit(ghn.regions, config) for _ in range(8)]
+                    errors = [job.exception(timeout=10) for job in jobs]
+                    self.assertTrue(all(isinstance(e, HTTPException) for e in errors))
+                    self.assertEqual(len({e.status_code for e in errors}), 1)
+                    provider.assert_called_once()
+                with patch.object(ghn, "request", return_value=[{"_id": 17, "name": "Lab", "status": 1}]) as retry:
+                    self.assertEqual(ghn.regions(config), [{"_id": 17, "name": "Lab"}])
+                    self.assertEqual(ghn.regions(config)[0]["_id"], 17)
+                    retry.assert_called_once()
+
     def test_mixed_parcel_stacks_units_before_rounding_and_falls_back_per_field(self):
         lines = [(2, dict(weight_g=230, length_mm=142, width_mm=303, height_mm=11)),
                  (1, dict(weight_g=None, length_mm=235, width_mm=248, height_mm=5))]
