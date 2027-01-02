@@ -9,6 +9,7 @@ import os
 import re
 import time
 import unicodedata
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
@@ -361,14 +362,33 @@ def inspect_wards(config: Config, province_name: str):
     return province, rows
 
 
-# Fixed stripes bound memory. A cold province lookup should not fan out to
-# identical concurrent upstream requests when many checkouts start together.
-_region_locks = tuple(Lock() for _ in range(32))
+# Keep only active lookups here. The LRU holds successful results, while
+# concurrent callers share even a failed request without caching the failure.
+_region_guard = Lock()
+_region_pending: dict[tuple[Config, int | None, int], Future] = {}
 
 
 def _cached_region(config, province, hour):
-    with _region_locks[hash((config, province)) % len(_region_locks)]:
-        return _catalog(config, province, hour)
+    key = (config, province, hour)
+    with _region_guard:
+        pending = _region_pending.get(key)
+        leader = pending is None
+        if leader:
+            pending = _region_pending[key] = Future()
+    if not leader:
+        return pending.result()
+
+    try:
+        rows = _catalog(*key)
+    except BaseException as exc:
+        pending.set_exception(exc)
+        raise
+    else:
+        pending.set_result(rows)
+        return rows
+    finally:
+        with _region_guard:
+            del _region_pending[key]
 
 
 def regions(config: Config, province_id: int | None = None) -> list[dict]:

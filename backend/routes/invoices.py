@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import vietnam_fields
-from backend.routes.common import require_page, service_error
+from backend.routes.common import private_json, require_page, service_error
 from core.hoa_don.repository import HoaDonRepository
 from core.hoa_don.service import HoaDonService
 
@@ -160,7 +160,11 @@ def paper_voucher(payload: PaperVoucher, response: Response,
 
 
 @router.get("/lookups")
-def invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_context)):
+def get_invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    return private_json(invoice_lookups(context))
+
+
+def invoice_lookups(context: AuthenticatedContext):
     _require_create(context)
     try:
         service = _service(context)

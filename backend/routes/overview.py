@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.online_time import VIETNAM_TIMEZONE, as_vietnam_time
 from backend.app import AuthenticatedContext, get_authenticated_context
-from backend.routes.common import require_page
+from backend.routes.common import private_json, require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
 from core.bao_cao.repository import BaoCaoRepository
 from core.bao_cao.service import DEFAULT_COVERAGE_DAYS, DEFAULT_RESERVE, DEFAULT_SALES_DAYS
@@ -209,7 +209,9 @@ def stock_alerts(
     except Exception:
         logger.exception("Không thể tổng hợp số lượng bán theo giờ")
         sales_series = None
-    return {"start": start, "end": today, "end_hour": now.hour, "items": items, "sales_series": sales_series}
+    return private_json({
+        "start": start, "end": today, "end_hour": now.hour, "items": items, "sales_series": sales_series,
+    })
 
 
 @router.get("/orders")

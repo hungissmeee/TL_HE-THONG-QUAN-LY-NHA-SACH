@@ -6691,6 +6691,36 @@ BEGIN
     IF @Trang IS NULL OR @Trang < 1 OR @SoDong NOT BETWEEN 1 AND 100
         THROW 54036, N'Trang báo cáo không hợp lệ.', 1;
 
+    -- Trang đầu không cần biết số dòng trước khi chọn trang. STT duy nhất nên mỗi
+    -- nhóm dương chỉ có một dòng. Nhóm 0 chỉ đóng góp vào tổng, không trả chi tiết.
+    IF @Trang = 1
+    BEGIN
+        SELECT P.ViTri, COUNT_BIG(*) AS SoDong,
+            MAX(CASE WHEN P.ViTri > 0 THEN MASP END) AS MASP,
+            MAX(CASE WHEN P.ViTri > 0 THEN TENSP END) AS TENSP,
+            MAX(CASE WHEN P.ViTri > 0 THEN DVT END) AS DVT,
+            MAX(SLTON) AS SLTON, MAX(GIA_TRI_TON) AS GIA_TRI_TON,
+            MAX(GIANHAP) AS GIANHAP, MAX(GIABAN) AS GIABAN,
+            MAX(CASE WHEN P.ViTri > 0 THEN BARCODE END) AS BARCODE,
+            MAX(GIU) AS GIU, MAX(KHA_DUNG) AS KHA_DUNG,
+            MAX(CASE WHEN P.ViTri > 0 THEN CANH_BAO END) AS CANH_BAO,
+            SUM(CONVERT(BIGINT, SLTON)) AS TongTon, SUM(GIA_TRI_TON) AS TongGiaTri,
+            SUM(CONVERT(BIGINT, GIU)) AS TongGiu, SUM(CONVERT(BIGINT, KHA_DUNG)) AS TongKhaDung
+        INTO #TrangTonKho
+        FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa)
+        CROSS APPLY (VALUES (CASE WHEN STT <= @SoDong THEN STT ELSE 0 END)) P(ViTri)
+        GROUP BY P.ViTri;
+
+        SELECT COALESCE(SUM(SoDong), 0) AS SO_DONG, COALESCE(SUM(SoDong), 0) AS SO_DONG_TINH,
+            COALESCE(SUM(TongTon), 0) AS SLTON, COALESCE(SUM(TongGiaTri), 0) AS GIA_TRI_TON,
+            COALESCE(SUM(TongGiu), 0) AS GIU, COALESCE(SUM(TongKhaDung), 0) AS KHA_DUNG
+        FROM #TrangTonKho;
+        SELECT ViTri AS STT, MASP, TENSP, DVT, SLTON, GIA_TRI_TON,
+            GIANHAP, GIABAN, BARCODE, GIU, KHA_DUNG, CANH_BAO
+        FROM #TrangTonKho WHERE ViTri > 0 ORDER BY ViTri;
+        RETURN;
+    END;
+
     -- Chốt tập đã lọc một lần cho cả tổng và trang, kể cả khi trang cuối co lại.
     SELECT * INTO #DongTonKho FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa);
     DECLARE @N BIGINT = ROWCOUNT_BIG();
@@ -7177,10 +7207,20 @@ AS RETURN (
         FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
         WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
         UNION ALL
-        SELECT C.MASP, C.SOLUONG, D.NGAY_GIAO
-        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
-        WHERE D.NGAY_GIAO >= @TuNgay
-          AND D.NGAY_GIAO < DATEADD(DAY, 1, @NgayChot)
+        -- Khi tổng hợp cả kỳ, xếp vận đơn một lần theo đúng thứ tự của
+        -- vw_DonGiaoBaoCao. Chỉ xét trạng thái và ngày sau khi lấy bản mới nhất.
+        SELECT C.MASP, C.SOLUONG, V.NGAY_GIAO_THANH_CONG
+        FROM (
+            SELECT MADH, TRANGTHAI, NGAY_GIAO_THANH_CONG,
+                   ROW_NUMBER() OVER (PARTITION BY MADH ORDER BY NGAYTAO DESC, MAVD DESC) AS RN
+            FROM dbo.VAN_DON
+        ) V
+        JOIN dbo.DON_HANG_ONLINE D ON D.MADH=V.MADH
+        JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=D.MADH
+        WHERE V.RN=1 AND D.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
+          AND V.TRANGTHAI='GIAO_THANH_CONG'
+          AND V.NGAY_GIAO_THANH_CONG >= @TuNgay
+          AND V.NGAY_GIAO_THANH_CONG < DATEADD(DAY, 1, @NgayChot)
         UNION ALL
         SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG), B.NGAY_KIEM
         FROM dbo.BIEN_BAN_TRA_ONLINE B JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=B.MADH

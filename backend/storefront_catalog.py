@@ -334,7 +334,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     display_code = "C.MASP" if conditions else "CASE WHEN C.MAKM IS NULL THEN C.DAI_DIEN ELSE C.MASP END"
     offer_order = "TYLEGIAM DESC, " if sort == "discount_desc" else ""
     featured = flash_only and sort == "ending"
-    stock = "SL_KHA_DUNG" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN)"
+    stock = "MAX(CASE WHEN RN=1 THEN SL_KHA_DUNG END)" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG))"
     # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
     cursor.execute(f"""
         WITH {SHOP_GROUPS}, Inventory AS (
@@ -366,21 +366,28 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             {_ACTIVE_HOLDS}
             LEFT JOIN ProductGroups B ON B.MASP = SP.MASP
             WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
-        ), Cards AS (
-            -- Chọn đúng phiên bản có giá hiển thị, chỉ tổng hợp các phiên bản khớp bộ lọc.
-            SELECT MASP, DAI_DIEN, TENNHOM, SO_SP, MAKM, GOC, TYLEGIAM, NGAYKT, PHAM_VI, GIABAN AS GIA,
-                   MAX(KHOP) OVER (PARTITION BY DAI_DIEN) AS HIEN,
-                   MAX(CASE WHEN PHAM_VI='flash' THEN 1 ELSE 0 END) OVER (PARTITION BY DAI_DIEN) AS CO_FLASH,
-                   ROW_NUMBER() OVER (PARTITION BY DAI_DIEN ORDER BY {offer_order}GIABAN,
-                       CASE WHEN MASP=DAI_DIEN THEN 0 ELSE 1 END, MASP) AS RN,
-                   MAX(NGAY_CAP_NHAT_WEB) OVER (PARTITION BY DAI_DIEN) AS CAP_NHAT,
-                   MAX(GIABAN) OVER (PARTITION BY DAI_DIEN) AS GIA_CAO_NHAT,
-                   {stock} AS SL_KHA_DUNG
+        ), Ranked AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY DAI_DIEN ORDER BY {offer_order}GIABAN,
+                         CASE WHEN MASP=DAI_DIEN THEN 0 ELSE 1 END, MASP) AS RN
             FROM Inventory {include}
+        ), Cards AS (
+            -- Một dòng mỗi nhóm. Giá và khuyến mãi phải đến từ cùng phiên bản.
+            SELECT DAI_DIEN, MAX(TENNHOM) AS TENNHOM, MAX(SO_SP) AS SO_SP,
+                   MAX(CASE WHEN RN=1 THEN MASP END) AS MASP,
+                   MAX(CASE WHEN RN=1 THEN MAKM END) AS MAKM,
+                   MAX(CASE WHEN RN=1 THEN GOC END) AS GOC,
+                   MAX(CASE WHEN RN=1 THEN TYLEGIAM END) AS TYLEGIAM,
+                   MAX(CASE WHEN RN=1 THEN NGAYKT END) AS NGAYKT,
+                   MAX(CASE WHEN RN=1 THEN PHAM_VI END) AS PHAM_VI,
+                   MAX(CASE WHEN RN=1 THEN GIABAN END) AS GIA,
+                   MAX(CASE WHEN PHAM_VI='flash' THEN 1 ELSE 0 END) AS CO_FLASH,
+                   MAX(NGAY_CAP_NHAT_WEB) AS CAP_NHAT, MAX(GIABAN) AS GIA_CAO_NHAT,
+                   {stock} AS SL_KHA_DUNG
+            FROM Ranked GROUP BY DAI_DIEN HAVING MAX(KHOP)=1
         ), PageCards AS (
             SELECT C.*, SP.MASP AS DISPLAY_CODE, T.XU_HUONG, T.PHO_BIEN,
                    ROW_NUMBER() OVER (ORDER BY {order_by}) AS POSITION_NO
-            FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
+            FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code}
             JOIN dbo.vw_NhanShop T ON T.MASP=SP.MASP{tag_filter}
             ORDER BY {order_by}
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
