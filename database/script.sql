@@ -6691,6 +6691,36 @@ BEGIN
     IF @Trang IS NULL OR @Trang < 1 OR @SoDong NOT BETWEEN 1 AND 100
         THROW 54036, N'Trang báo cáo không hợp lệ.', 1;
 
+    -- Trang đầu không cần biết số dòng trước khi chọn trang. STT duy nhất nên mỗi
+    -- nhóm dương chỉ có một dòng. Nhóm 0 chỉ đóng góp vào tổng, không trả chi tiết.
+    IF @Trang = 1
+    BEGIN
+        SELECT P.ViTri, COUNT_BIG(*) AS SoDong,
+            MAX(CASE WHEN P.ViTri > 0 THEN MASP END) AS MASP,
+            MAX(CASE WHEN P.ViTri > 0 THEN TENSP END) AS TENSP,
+            MAX(CASE WHEN P.ViTri > 0 THEN DVT END) AS DVT,
+            MAX(SLTON) AS SLTON, MAX(GIA_TRI_TON) AS GIA_TRI_TON,
+            MAX(GIANHAP) AS GIANHAP, MAX(GIABAN) AS GIABAN,
+            MAX(CASE WHEN P.ViTri > 0 THEN BARCODE END) AS BARCODE,
+            MAX(GIU) AS GIU, MAX(KHA_DUNG) AS KHA_DUNG,
+            MAX(CASE WHEN P.ViTri > 0 THEN CANH_BAO END) AS CANH_BAO,
+            SUM(CONVERT(BIGINT, SLTON)) AS TongTon, SUM(GIA_TRI_TON) AS TongGiaTri,
+            SUM(CONVERT(BIGINT, GIU)) AS TongGiu, SUM(CONVERT(BIGINT, KHA_DUNG)) AS TongKhaDung
+        INTO #TrangTonKho
+        FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa)
+        CROSS APPLY (VALUES (CASE WHEN STT <= @SoDong THEN STT ELSE 0 END)) P(ViTri)
+        GROUP BY P.ViTri;
+
+        SELECT COALESCE(SUM(SoDong), 0) AS SO_DONG, COALESCE(SUM(SoDong), 0) AS SO_DONG_TINH,
+            COALESCE(SUM(TongTon), 0) AS SLTON, COALESCE(SUM(TongGiaTri), 0) AS GIA_TRI_TON,
+            COALESCE(SUM(TongGiu), 0) AS GIU, COALESCE(SUM(TongKhaDung), 0) AS KHA_DUNG
+        FROM #TrangTonKho;
+        SELECT ViTri AS STT, MASP, TENSP, DVT, SLTON, GIA_TRI_TON,
+            GIANHAP, GIABAN, BARCODE, GIU, KHA_DUNG, CANH_BAO
+        FROM #TrangTonKho WHERE ViTri > 0 ORDER BY ViTri;
+        RETURN;
+    END;
+
     -- Chốt tập đã lọc một lần cho cả tổng và trang, kể cả khi trang cuối co lại.
     SELECT * INTO #DongTonKho FROM dbo.fn_DongBaoCaoTonKho(@Nguong, @TrangThai, @TuKhoa);
     DECLARE @N BIGINT = ROWCOUNT_BIG();

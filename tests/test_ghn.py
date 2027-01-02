@@ -563,6 +563,27 @@ class GhnTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 504)
         self.assertFalse(self.provider.calls)
 
+    def test_create_after_provider_acceptance_is_reconciled_by_client_code(self):
+        for status in (429, 503, None):
+            with self.subTest(status=status):
+                provider = FakeGhn()
+                provider.lose_response = status is None
+                body = {"client_order_code": "LAB-01", "cod_amount": 150000,
+                        "to_ward_name": "Phường Hải Châu", "is_new_to_address": True}
+
+                def accepted(method, url, **kwargs):
+                    reply = provider(method, url, **kwargs)
+                    if method == "POST":
+                        return httpx.Response(status, json={"code": status})
+                    return reply
+
+                with patch("backend.ghn.httpx.request", side_effect=accepted):
+                    with self.assertLogs("bookstore.ghn"), self.assertRaises(HTTPException):
+                        ghn.create_body(self.config, body)
+                    detail = ghn.detail_by_client_code(self.config, "LAB-01", 150000)
+                self.assertEqual(detail["order_code"], provider.orders["LAB-01"])
+                self.assertEqual([call[0] for call in provider.calls], ["POST", "GET"])
+
     def test_does_not_replay_mutations_or_provider_rejections(self):
         for path in ("/v2/shipping-order/create", "/v2/switch-status/cancel",
                      "/v2/switch-status/return"):

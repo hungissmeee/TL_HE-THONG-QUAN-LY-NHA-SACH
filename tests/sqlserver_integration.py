@@ -3031,6 +3031,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.execute("REVERT;")
             db.rollback()
 
+    def test_inventory_first_page_totals_include_hidden_rows(self):
+        from contextlib import closing
+        from decimal import Decimal
+        from core.bao_cao.repository import BaoCaoRepository
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIANHAP,GIABAN,SLTON,VAT)
+                SELECT CONCAT('IO44-',N), N'Sách trùng', N'Cuốn', 100.25, 200, N, 0
+                FROM (VALUES(0),(1),(2),(3),(4),(5),(6)) T(N);
+                EXECUTE AS USER='admin';
+            """)
+            for status, keyword, count, stock in [
+                ("all", "IO44-", 7, 21), ("low", "IO44-", 5, 15),
+                ("out", "IO44-", 1, 0), ("all", "IO44-missing", 0, 0),
+            ]:
+                args = (5, status, keyword)
+                full = BaoCaoRepository(db).current_inventory_report(*args)
+                for size in (1, 3, 7, 100):
+                    with self.subTest(status=status, count=count, size=size):
+                        page = BaoCaoRepository(db, page=(1, size)).current_inventory_report(*args)
+                        self.assertEqual((page.count, page.included), (count, count))
+                        self.assertEqual(page.sums, (stock, stock * Decimal("100.25"), 0, stock))
+                        self.assertEqual(page.rows, full[:size])
+            db.execute("REVERT;")
+            db.rollback()
+
     def test_report_update_can_be_reapplied_to_an_installed_database(self):
         from contextlib import closing
         from scripts.export_report_update import build_update
