@@ -164,7 +164,7 @@ Hai thời hạn phiên đều là 7 ngày. Dùng một tiến trình API để 
 - **Dữ liệu mẫu tùy chọn.** Chạy `python -m scripts.bookhub_seed ..\bookhub-data --demo` rồi nhập mật khẩu khách thử khi được hỏi. Trong SSMS, chọn `CSDLQLNHASACH`, chạy `01_BookHub_DanhMuc_CaiMoi.sql` trước, sau đó chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trong thư mục vừa tạo. Tệp 01 tạo 500 sản phẩm với tồn kho bằng 0. Tệp 02 thêm tồn kho, khách hàng và giao dịch thử. Để khớp Bảng 5.5 của báo cáo, chạy tiếp `03_BookHub_BaoCao.sql` ngay sau tệp 02 trên bản cài mới staging có admin (62 bảng, 16.297 dòng). [Xem hướng dẫn dữ liệu mẫu](database/seeds/README.md).
 - **GHN staging.** Dùng token và Shop ID cùng môi trường với `@GhnEnv`. Nếu chưa biết Shop ID, điền token rồi chạy `python -m backend.check_ghn --shops`. Kiểm tra cấu hình bằng `python -m backend.check_ghn` và thử báo phí bằng `python -m backend.check_ghn --api`. Shop cần báo giá hợp lệ để đặt hàng giao qua GHN. [Cách thiết lập GHN](docs/GHN_SETUP.md).
 - **Email.** Muốn thử đăng ký, xác minh hoặc quên mật khẩu, điền nhóm `BOOKSTORE_SMTP_*` cho hộp thư thử và kiểm tra liên kết trỏ về đúng Shop. Không gửi thư thật đến địa chỉ mẫu.
-- **Thanh toán.** Giữ `BOOKSTORE_POS_VNPAY_ENABLED=0` khi chỉ thu tiền mặt. Xem [QR tại quầy và mô phỏng trên staging](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy). Để thử VNPAY Sandbox, xem mục 7.4. Để trống thông tin dịch vụ chưa dùng.
+- **Thanh toán.** Giữ `BOOKSTORE_POS_VNPAY_ENABLED=0` khi thu ngân xác nhận chuyển khoản thủ công. Để thử VNPAY Sandbox, xem mục 7.4. Để trống thông tin dịch vụ chưa dùng.
 
 ## 7. Khởi chạy
 
@@ -209,7 +209,7 @@ Dừng ba tiến trình phát triển. Cài Caddy vào PATH, kiểm tra bằng `
 
 **Lưu ý về tên miền.** Cả `start.ps1` và `start-with-caddy.ps1` đều thay các tên miền dạng `*.ddns.net` trong `.env` bằng `hungissmeee.ddns.net`. Nếu dùng tên miền DDNS riêng, hãy sao lưu `.env` và sửa tên miền mẫu trong tập lệnh trước khi khởi chạy. Kiểm tra lại các URL sau khi chạy.
 
-Nếu thử VNPAY, sửa các dòng sau trong `.env`. Đăng ký đúng URL IPN trên cổng quản trị Sandbox. Return đưa khách về trình duyệt, IPN gửi kết quả thanh toán tới máy chủ. Quầy cần cấu hình [Merchant Hosted QR](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy) riêng. IPN thành công có thể lập hóa đơn và trừ tồn trong CSDL thử nghiệm.
+Nếu thử VNPAY, sửa các dòng sau trong `.env`. Đăng ký đúng URL IPN trên cổng quản trị Sandbox. Return đưa khách về trình duyệt, IPN gửi kết quả thanh toán tới máy chủ. Đặt `BOOKSTORE_POS_VNPAY_ENABLED=1` chỉ khi cần thử VNPAY tại quầy. IPN thành công có thể lập hóa đơn và trừ tồn trong CSDL thử nghiệm.
 
 ```dotenv
 BOOKSTORE_VNPAY_TMN_CODE=<ma_thu>

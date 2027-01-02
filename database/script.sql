@@ -837,8 +837,6 @@ CREATE TABLE dbo.GIAO_DICH_THANH_TOAN (
     MAKM VARCHAR(32) NULL,
     TYLEGIAM DECIMAL(5,2) NULL,
     HAN_GIU DATETIME2(3) NULL,
-    QR_BAT_DAU DATETIME2(3) NULL,
-    QR_NOI_DUNG VARCHAR(200) NULL,
     -- END GDTT_POS_FIELDS
     MAKH_QUAY VARCHAR(20) NULL CONSTRAINT FK_GDTT_KH_QUAY REFERENCES dbo.KHACH_HANG(MAKH),
     CONSTRAINT CK_GDTT_KH_QUAY CHECK (MAKH_QUAY IS NULL OR MADH IS NULL),
@@ -2779,13 +2777,6 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        DECLARE @ThuQR BIT=CASE WHEN @PhuongThuc='VNPAY_TEST' THEN 1 ELSE 0 END;
-        IF @ThuQR=1
-        BEGIN
-            IF ISNULL(dbo.fn_MoiTruongGHN(),'')<>'staging'
-                THROW 51138, N'Chỉ mô phỏng thanh toán trên CSDL staging.', 1;
-            SET @PhuongThuc='VNPAY';
-        END;
         IF @PhuongThuc IS NULL OR @PhuongThuc NOT IN ('TIEN_MAT','CHUYEN_KHOAN','VNPAY')
             THROW 51132, N'Hình thức thanh toán không hợp lệ.', 1;
 
@@ -2947,8 +2938,7 @@ BEGIN
                     THROW 51135, N'Ca sắp kết thúc. Không đủ thời gian thanh toán VNPAY.', 1;
                 IF @Giay<900 SET @Han=DATEADD(SECOND,@Giay,@Tao);
             END;
-            DECLARE @Ref VARCHAR(23)=LEFT(
-                CASE WHEN @ThuQR=1 THEN 'POST' ELSE 'POS' END + REPLACE(CONVERT(VARCHAR(36),NEWID()),'-',''),23);
+            DECLARE @Ref VARCHAR(23)='POS'+LEFT(REPLACE(CONVERT(VARCHAR(36),NEWID()),'-',''),20);
             INSERT dbo.vw_VnpayQuay
                 (THAM_CHIEU,PHUONG_THUC,TAI_KHOAN,MANV,MACA,MAKM,TYLEGIAM,SOTIEN,NGAY_TAO,HAN_GIU,MAKH_QUAY)
             VALUES (@Ref,'VNPAY',@Login,@MANV,@MACA,@MAKM,@TyLeGiam,@TongThanhToan,@Tao,@Han,@MAKH);
@@ -3006,39 +2996,6 @@ BEGIN
 END;
 GO
 
--- Ghi nhận trước khi gọi mạng. Không tự cấp lại ngay cả khi tiến trình chết sau khi gửi.
-CREATE OR ALTER PROCEDURE dbo.sp_QrVnpayQuay
-    @Ref VARCHAR(23), @Action VARCHAR(8), @Content VARCHAR(200)=NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF LEFT(@Ref,4)='POST' THROW 51137, N'Mã thử không gửi sang VNPAY.', 1;
-    DECLARE @Now DATETIME2(3)=DATEADD(HOUR,7,SYSUTCDATETIME()), @Won BIT=0;
-    IF @Action='claim'
-    BEGIN
-        UPDATE dbo.GIAO_DICH_THANH_TOAN SET QR_BAT_DAU=@Now
-        WHERE THAM_CHIEU=@Ref AND MADH IS NULL AND TRANGTHAI='CHO_THANH_TOAN'
-          AND HAN_GIU>@Now AND QR_BAT_DAU IS NULL;
-        IF @@ROWCOUNT=1 SET @Won=1;
-    END
-    ELSE IF @Action IN ('finish','unsent')
-        UPDATE dbo.GIAO_DICH_THANH_TOAN
-        SET QR_NOI_DUNG=CASE WHEN @Action='finish' THEN ISNULL(@Content,'') END,
-            QR_BAT_DAU=CASE WHEN @Action='finish' THEN QR_BAT_DAU END
-        WHERE THAM_CHIEU=@Ref AND MADH IS NULL AND TRANGTHAI='CHO_THANH_TOAN'
-          AND HAN_GIU>@Now AND QR_BAT_DAU IS NOT NULL AND QR_NOI_DUNG IS NULL;
-
-    SELECT CASE WHEN @Won=1 THEN 'claimed'
-                WHEN QR_NOI_DUNG<>'' THEN 'ready'
-                WHEN QR_NOI_DUNG IS NULL AND QR_BAT_DAU>DATEADD(SECOND,-30,@Now) THEN 'pending'
-                ELSE 'error' END, QR_NOI_DUNG
-    FROM dbo.GIAO_DICH_THANH_TOAN
-    WHERE THAM_CHIEU=@Ref AND MADH IS NULL AND TRANGTHAI='CHO_THANH_TOAN' AND HAN_GIU>@Now;
-END;
-GO
-GRANT EXECUTE ON dbo.sp_QrVnpayQuay TO rl_OnlineStoreApi;
-GO
-
 -- Chỉ tài khoản API xử lý IPN đã xác minh mới được gọi thủ tục này.
 CREATE OR ALTER PROCEDURE dbo.sp_IpnVnpayQuay
     @Ref VARCHAR(23), @SoTien DECIMAL(15,2), @ThanhCong BIT, @MaGD VARCHAR(32)
@@ -3062,11 +3019,6 @@ BEGIN
         ELSE IF @SoTien IS NULL OR @SoTien<>@Tien SET @KetQua='04';
         ELSE IF @TrangThai IN ('THANH_CONG','CAN_DOI_SOAT')
              OR (@ThanhCong=0 AND @TrangThai<>'CHO_THANH_TOAN') SET @KetQua='02';
-        ELSE IF LEFT(@Ref,4)='POST' AND
-            (ISNULL(dbo.fn_MoiTruongGHN(),'')<>'staging' OR ISNULL(@MaGD,'')<>'TEST-'+@Ref
-             OR @TrangThai<>'CHO_THANH_TOAN' OR @Han<=DATEADD(HOUR,7,SYSUTCDATETIME()))
-            SET @KetQua='01'
-        ELSE IF LEFT(@Ref,4)<>'POST' AND @MaGD LIKE 'TEST-%' SET @KetQua='01'
         ELSE IF @ThanhCong=0
             UPDATE dbo.vw_VnpayQuay SET TRANGTHAI='THAT_BAI',NGAY_IPN=DATEADD(HOUR, 7, SYSUTCDATETIME())
             WHERE THAM_CHIEU=@Ref;
