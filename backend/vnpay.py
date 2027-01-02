@@ -1,4 +1,4 @@
-"""Tạo và xác minh URL thanh toán VNPay theo API 2.1.0 / HMAC-SHA512."""
+"""Ký PAY 2.1.0, Merchant Hosted QR 2.1.1 và xác minh IPN VNPAY."""
 
 from __future__ import annotations
 
@@ -100,7 +100,8 @@ def verify_response(params: dict[str, str], secret: str) -> bool:
     return hmac.compare_digest(received, expected)
 
 
-def build_payment_url(
+def _payment_params(
+    cfg: dict,
     transaction_ref: int | str,
     amount: Decimal,
     order_code: str,
@@ -108,8 +109,7 @@ def build_payment_url(
     *,
     now: datetime | None = None,
     hold_until: datetime | None = None,
-) -> str:
-    cfg = configuration()
+) -> dict[str, str]:
     return_url = cfg["return_url"]
 
     try:
@@ -144,9 +144,36 @@ def build_payment_url(
         "vnp_CreateDate": local_now.strftime("%Y%m%d%H%M%S"),
         "vnp_ExpireDate": expires.strftime("%Y%m%d%H%M%S"),
     }
-    # Leave the choice of payment method to VNPAY for both Shop and POS.
-    query = _canonical_query(params)
-    secure_hash = hmac.new(
-        cfg["secret"].encode("utf-8"), query.encode("utf-8"), hashlib.sha512
-    ).hexdigest()
-    return f"{cfg['payment_url']}?{query}&vnp_SecureHash={secure_hash}"
+    return params
+
+
+def signed_query(params: dict[str, str], secret: str) -> str:
+    return f"{_canonical_query(params)}&vnp_SecureHash={sign(params, secret)}"
+
+
+def build_payment_url(
+    transaction_ref: int,
+    amount: Decimal,
+    order_code: str,
+    client_ip: str,
+    *,
+    now: datetime | None = None,
+    hold_until: datetime | None = None,
+) -> str:
+    cfg = configuration()
+    params = _payment_params(cfg, int(transaction_ref), amount, order_code, client_ip,
+                             now=now, hold_until=hold_until)
+    return f"{cfg['payment_url']}?{signed_query(params, cfg['secret'])}"
+
+
+def pos_qr_query(cfg: dict, payment: dict, client_ip: str) -> str:
+    """Merchant Hosted QR 2.1.1. Only sign an existing counter reservation."""
+    ref = payment["reference"]
+    if not POS_REFERENCE.fullmatch(ref):
+        raise ValueError("Mã giao dịch tại quầy không hợp lệ.")
+    params = _payment_params(cfg, ref, payment["amount"], ref, client_ip,
+                             now=payment["created_at"], hold_until=payment["expires_at"])
+    if len(params["vnp_Amount"]) > 12 or not params["vnp_Amount"].endswith("00"):
+        raise ValueError("Số tiền VNPAY tại quầy không hợp lệ.")
+    params.update(vnp_Command="genqr", vnp_Version="2.1.1")
+    return signed_query(params, cfg["secret"])

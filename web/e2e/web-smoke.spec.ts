@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BinaryBitmap, DecodeHintType, HybridBinarizer, QRCodeReader, RGBLuminanceSource } from "@zxing/library";
 
 const manager = {
   authenticated: true,
@@ -1659,6 +1660,7 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
     return route.fulfill({json:{items:[],permissions:{can_create:true,can_cancel:true}}});
   });
   await page.goto("/");
+  if ((page.viewportSize()?.width??1280)<600) await page.getByRole("button",{name:"Mở menu"}).click();
   await page.getByRole("button",{name:"Hóa đơn",exact:true}).click();
   const pos = page.locator(".invoice-pos-page");
   if (create) {
@@ -1771,7 +1773,13 @@ test("money inputs reject malformed replacements without merging fractional cash
 test("invoice transfer on a paired draft waits for verified VNPAY before showing the receipt", async ({page})=>{
   const {pos,lookups}=await openScannerInvoice(page,false);
   const reference="POS1234567890ABCDEF1234";
-  const paymentUrl=`https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?vnp_TxnRef=${reference}&vnp_Amount=7200000`;
+  const content = "TEST-ONLY-"+"1234567890".repeat(17);
+  let qrCalls=0;
+  await page.route("**/api/v1/invoices/payments/vnpay/"+reference+"/qr",route=>{
+    expect(route.request().method()).toBe("POST");
+    qrCalls++;
+    return route.fulfill({json:qrCalls===1?{state:"retry"}:{state:"ready",content}});
+  });
   const draft={version:0,items:{SP01:2},cash:"",promotion:"KM10",payment_method:"TIEN_MAT",
     paired:true,accepting:false,slot:1,saving:false,mahd:null,payment_ref:null as string|null};
   let sent:unknown, paid=false;
@@ -1795,7 +1803,7 @@ test("invoice transfer on a paired draft waits for verified VNPAY before showing
     transaction_no:"123456",tennv:"An",maca:null,discount_rate:10};
   await page.route("**/api/v1/invoices/payments/vnpay/"+reference,route=>route.fulfill({json:{
     reference,amount:72000,status:paid?"THANH_CONG":"CHO_THANH_TOAN",mahd:paid?header.mahd:null,
-    mode:"sandbox",expires_at:"2026-12-01T10:10:00Z",payment_url:paymentUrl,
+    mode:"sandbox",expires_at:new Date(Date.now()+600000).toISOString(),
   }}));
   await page.route("**/api/v1/invoices/HD001",route=>route.fulfill({json:{header,
     items:[{...lookups.products[0],quantity:2}],permissions:{can_cancel:true}}}));
@@ -1803,16 +1811,31 @@ test("invoice transfer on a paired draft waits for verified VNPAY before showing
   await pos.getByRole("button",{name:"Chuyển khoản"}).click();
   await expect(pos.getByLabel("Tiền khách đưa")).toHaveCount(0);
   await expect(pos.locator(".pos-change-row")).toHaveCount(0);
-  await page.context().route("https://sandbox.vnpaytest.vn/**", route=>route.fulfill({body:"Chọn phương thức thanh toán"}));
-  const opened=page.waitForEvent("popup");
+  const originalUrl=page.url();
   await pos.getByRole("button",{name:"Thanh toán qua VNPAY"}).click();
-  const gateway=await opened;
-  await gateway.waitForURL(paymentUrl);
-  expect(new URL(gateway.url()).searchParams.has("vnp_BankCode")).toBe(false);
-  expect(await gateway.evaluate(()=>window.opener===null)).toBe(true);
-  const dialog=page.getByRole("dialog",{name:"Thanh toán VNPAY"});
-  await expect(dialog.getByRole("link",{name:"Mở trang VNPAY"})).toHaveAttribute("href",paymentUrl);
-  await expect(dialog).toContainText("Chọn phương thức thanh toán trên trang VNPAY");
+  const dialog=pos.locator(".pos-checkout-panel").getByRole("region",{name:"Thanh toán VNPAY"});
+  await dialog.getByRole("button",{name:"Thử lại QR"}).click();
+  const qr=dialog.getByRole("img",{name:"Mã QR thanh toán"});
+  await expect(qr).toBeInViewport({ratio:0.95});
+  const pixels=await qr.evaluate(async element=>{
+    const image=new Image();
+    image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(element));
+    await image.decode();
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=420;
+    const ctx=canvas.getContext("2d")!;
+    ctx.drawImage(image,0,0,420,420);
+    return Array.from(ctx.getImageData(0,0,420,420).data.filter((_,i)=>i%4===0));
+  });
+  const bitmap=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(Uint8ClampedArray.from(pixels),420,420)));
+  expect(new QRCodeReader().decode(bitmap,new Map([[DecodeHintType.PURE_BARCODE,true]])).getText()).toBe(content);
+  expect(page.context().pages()).toHaveLength(1);
+  expect(page.url()).toBe(originalUrl);
+  await expect(dialog.getByRole("link")).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:"Đã chuyển khoản"})).toHaveCount(0);
+  await dialog.getByRole("button",{name:"Kiểm tra"}).click();
+  await expect(dialog).toContainText("Đang chờ VNPAY xác nhận");
+  expect(qrCalls).toBe(2);
   await expect(dialog).toContainText("72.000");
   expect(sent).toMatchObject({payment_method:"CHUYEN_KHOAN",transfer_confirmed:false,expected_discount_rate:10});
   expect(sent).not.toHaveProperty("cash");
@@ -1822,7 +1845,6 @@ test("invoice transfer on a paired draft waits for verified VNPAY before showing
   const detail=page.getByRole("dialog",{name:"Chi tiết hóa đơn HD001"});
   await expect(detail).toContainText("Chuyển khoản · VNPAY");
   await expect(dialog).toHaveCount(0);
-  await gateway.close();
   await detail.getByRole("button",{name:"Xem trước hóa đơn"}).click();
   const receipt=page.locator(".invoice-print-receipt");
   await expect(receipt).toContainText("Mã VNPAY: 123456");
@@ -1830,31 +1852,71 @@ test("invoice transfer on a paired draft waits for verified VNPAY before showing
   await expect(receipt).not.toContainText("HÓA ĐƠN ĐÃ HỦY");
 });
 
-test("invoice manual transfer requires explicit confirmation and never sends cash", async ({page})=>{
+test("invoice cannot bypass unavailable QR with a manual confirmation", async ({page})=>{
   const {pos,lookups}=await openScannerInvoice(page,false);
-  let sent:unknown;
   await page.route("**/api/v1/invoice-drafts",route=>route.fulfill({status:429,json:{}}));
-  await page.route("**/api/v1/invoices/lookups",route=>route.fulfill({json:{...lookups,vnpay_mode:"manual"}}));
-  await page.route("**/api/v1/invoices",route=>{
-    sent=route.request().postDataJSON();
-    return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
+  await page.route("**/api/v1/invoices/lookups",route=>route.fulfill({json:{...lookups,vnpay_mode:"disabled"}}));
+  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+  await expect(pos.getByRole("button",{name:"Chuyển khoản QR"})).toBeDisabled();
+  await expect(pos.getByText(/QR VNPAY chưa bật/)).toBeVisible();
+  await expect(pos.getByRole("button",{name:"Tiền mặt"})).toBeEnabled();
+  await expect(pos.getByRole("button",{name:"Đã chuyển khoản"})).toHaveCount(0);
+});
+
+test("staging simulated QR on mobile creates a test receipt only after confirmation", async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {pos,lookups}=await openScannerInvoice(page,false);
+  const reference="POST"+"A".repeat(19), path="**/api/v1/invoices/payments/vnpay/"+reference;
+  const payment={reference,mode:"simulation",amount:40000,status:"CHO_THANH_TOAN",expires_at:new Date(Date.now()+60000).toISOString()};
+  const header={mahd:"HD002",ngaylap:"2026-12-01T10:00:00",cash:40000,status:1,payment_method:"CHUYEN_KHOAN",
+    transaction_no:"TEST-"+reference,tennv:"An",maca:null,discount_rate:0};
+  let confirmed=0;
+  await page.route("**/api/v1/invoice-drafts",route=>route.fulfill({status:429,json:{}}));
+  await page.route("**/api/v1/invoices/lookups",route=>route.fulfill({json:{...lookups,vnpay_mode:"simulation"}}));
+  await page.route("**/api/v1/invoices",route=>route.fulfill({json:{created:false,payment_ref:reference}}));
+  await page.route(path,route=>route.fulfill({json:payment}));
+  await page.route(path+"/simulate",route=>{
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postData()).toBeNull();
+    confirmed++;
+    return route.fulfill({json:{...payment,status:"THANH_CONG",mahd:header.mahd}});
   });
+  await page.route("**/api/v1/invoices/HD002",route=>route.fulfill({json:{header,
+    items:[{...lookups.products[0],quantity:1}],permissions:{can_cancel:true}}}));
   await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
   await pos.getByLabel("Tìm sản phẩm").fill("SP01");
   await pos.getByLabel("Tìm sản phẩm").press("Enter");
-  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toBeVisible();
-  await pos.getByLabel("Tiền khách đưa").fill("100000");
-  await pos.getByRole("button",{name:"Chuyển khoản"}).click();
-  await expect(pos.getByText(/VNPAY chưa bật/)).toBeVisible();
-  const submit=pos.getByRole("button",{name:"Xác nhận đã nhận tiền"});
-  page.once("dialog",dialog=>dialog.dismiss());
-  await submit.click();
-  expect(sent).toBeUndefined();
-  page.once("dialog",dialog=>dialog.accept());
-  await submit.click();
-  await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
-  expect(sent).toMatchObject({payment_method:"CHUYEN_KHOAN",transfer_confirmed:true});
-  expect(sent).not.toHaveProperty("cash");
+  await pos.getByRole("button",{name:"Chuyển khoản QR"}).click();
+  await pos.getByRole("button",{name:"Thanh toán qua VNPAY"}).click();
+  await expect(pos.getByRole("img",{name:"Mã QR thanh toán"})).toBeInViewport({ratio:0.95});
+  await expect(pos.getByText(/Mô phỏng, không chuyển tiền thật/)).toBeVisible();
+  expect(confirmed).toBe(0);
+  await pos.getByRole("button",{name:"Đã chuyển khoản"}).click();
+  await expect(page.getByRole("dialog",{name:"Chi tiết hóa đơn HD002"})).toContainText("MÔ PHỎNG");
+  expect(confirmed).toBe(1);
+});
+
+test("reopening an expired counter QR hides it and never offers confirmation", async ({page})=>{
+  await openScannerInvoice(page,false);
+  const reference="POS"+"A".repeat(20);
+  const payment={reference,mode:"sandbox",username:"QL001",amount:40000,status:"CHO_THANH_TOAN",
+    expires_at:"2026-12-01T10:10:00+07:00",server_now:"2026-12-01T10:09:58+07:00"};
+  const path="**/api/v1/invoices/payments/vnpay/"+reference;
+  await page.route("**/api/v1/invoices**",route=>route.fulfill({json:{
+    items:[],permissions:{can_create:true},open_payments:[payment]}}));
+  await page.route(path,route=>route.fulfill({json:payment}));
+  await page.route(path+"/qr",route=>route.fulfill({json:{state:"ready",content:"TEST".repeat(45)}}));
+  await page.reload();
+  await page.getByRole("button",{name:"Hóa đơn",exact:true}).click();
+  await page.getByRole("button",{name:/VNPAY · Chờ thanh toán/}).click();
+  const dialog=page.getByRole("dialog",{name:"Thanh toán VNPAY"});
+  await expect(dialog.getByRole("img",{name:"Mã QR thanh toán"})).toBeVisible();
+  await expect(dialog.getByText(/QR đã hết hạn/)).toBeVisible();
+  await expect(dialog.getByRole("img",{name:"Mã QR thanh toán"})).toHaveCount(0);
+  payment.status="HET_HAN";
+  await dialog.getByRole("button",{name:"Kiểm tra"}).click();
+  await expect(dialog).toContainText("Đã hết hạn giữ hàng");
+  await expect(dialog.getByRole("button",{name:"Đã chuyển khoản"})).toHaveCount(0);
 });
 
 test("invoice drafts allow removal with confirmation and restore the selected cart", async ({page}) => {
