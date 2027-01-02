@@ -35,8 +35,7 @@ Trong **Khuyến mãi** và **Ca làm việc**, bấm vào ô giờ hoặc biể
 ### Thu tiền tại quầy
 
 - **Tiền mặt**. Nhập số tiền khách đưa, kiểm tra tiền thừa rồi chọn **Lưu hóa đơn**.
-- **Chuyển khoản QR**. Chọn **Thanh toán qua VNPAY**. Mã hiện dưới tổng tiền trên cả hai máy đã ghép. Kiểm tra số tiền, người nhận và hạn giữ. Chỉ giao hàng khi chi tiết hóa đơn tự mở sau IPN hợp lệ. Nếu QR chưa bật, quầy chỉ nhận tiền mặt.
-- **Mô phỏng trên staging**. Mã thử không dùng để chuyển tiền. Nút **Đã chuyển khoản** lập hóa đơn thử và trừ kho trong CSDL staging. Mã giao dịch thử bắt đầu bằng `TEST-`.
+- **Chuyển khoản**. Khi VNPAY đã bật, thu ngân chọn **Thanh toán qua VNPAY**. Nếu trình duyệt chặn cửa sổ, chọn **Mở trang VNPAY**. Kiểm tra số tiền và chọn phương thức được hỗ trợ trên trang VNPAY. Khách có thể quét mã nếu trang có tùy chọn QR. Chờ màn hình tự mở chi tiết hóa đơn rồi mới giao hàng. Nếu quầy dùng chuyển khoản thủ công, kiểm tra tiền vào tài khoản cửa hàng trước khi chọn **Xác nhận đã nhận tiền**.
 
 Nếu mất kết nối, mở **Hóa đơn** và chọn giao dịch VNPAY đang chờ hoặc tìm theo mã giao dịch. Nếu có cảnh báo **Cần đối soát**, báo quản lý và tránh thu thêm tiền. Xem [cách cấu hình và xử lý giao dịch](../docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 

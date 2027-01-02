@@ -109,10 +109,10 @@ class HoaDonService:
             cash = self._decimal(data.get("cash"), "Tiền khách đưa").quantize(
                 MONEY_QUANT, rounding=ROUND_HALF_UP
             )
-        elif method in ("CHUYEN_KHOAN", "VNPAY", "VNPAY_TEST"):
+        elif method in ("CHUYEN_KHOAN", "VNPAY"):
             if total <= 0:
                 raise ValueError("Chỉ chuyển khoản khi tổng thanh toán lớn hơn 0.")
-            if method in ("VNPAY", "VNPAY_TEST") and (total != total.to_integral_value() or total >= 10**10):
+            if method == "VNPAY" and (total != total.to_integral_value() or total >= 10**10):
                 raise ValueError("VNPAY cần số tiền nguyên đồng, dưới 10 tỷ đồng.")
             cash = total
         else:

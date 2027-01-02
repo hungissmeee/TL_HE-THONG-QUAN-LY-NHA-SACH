@@ -343,7 +343,7 @@ class HoaDonRepository:
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("Stored Procedure không trả về mã hóa đơn.")
-            if payload.get("payment_method") in ("VNPAY", "VNPAY_TEST"):
+            if payload.get("payment_method") == "VNPAY":
                 payment = dict(zip(("reference", "amount", "created_at", "expires_at"), row))
                 conn.commit()
                 return payment

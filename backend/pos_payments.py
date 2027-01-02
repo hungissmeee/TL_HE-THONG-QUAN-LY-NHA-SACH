@@ -2,47 +2,34 @@
 import logging
 import os
 import re
-from contextlib import closing
 from decimal import Decimal
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 
-from backend import pos_qr, vnpay
-from backend.online_database import connect_online_database
-from backend.online_time import as_vietnam_time, vietnam_now
+from backend import vnpay
+from backend.online_time import as_vietnam_time
 from core.hoa_don.repository import HoaDonRepository
 
 logger = logging.getLogger("bookstore.web.pos_payments")
 
 
-TEST_REFERENCE = re.compile(r"POST[A-F0-9]{19}")
-
-
 def mode() -> str:
     if os.getenv("BOOKSTORE_POS_VNPAY_ENABLED", "1").strip().lower() in {"0", "false", "off"}:
-        return "disabled"
-    if not os.getenv("BOOKSTORE_ONLINE_SQL_USER", "").strip() or not os.getenv("BOOKSTORE_ONLINE_SQL_PASSWORD"):
-        return "disabled"
-    if os.getenv("BOOKSTORE_POS_VNPAY_SIMULATE", "").strip() == "1":
-        endpoint = os.getenv("BOOKSTORE_VNPAY_PAYMENT_URL", "").strip()
-        if (not pos_qr.enabled() and os.getenv("BOOKSTORE_GHN_ENV") == "staging"
-                and endpoint in ("", vnpay.VN_PAY_SANDBOX_URL, "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")):
-            return "simulation"
-        return "disabled"
-    if not pos_qr.enabled():
-        return "disabled"
+        return "manual"
     try:
         cfg = vnpay.configuration()
     except vnpay.VnpayConfigurationError:
-        return "disabled"
+        return "manual"
+    if not os.getenv("BOOKSTORE_ONLINE_SQL_USER", "").strip() or not os.getenv("BOOKSTORE_ONLINE_SQL_PASSWORD"):
+        return "manual"
     host = urlsplit(cfg["payment_url"]).hostname or ""
     return "sandbox" if "sandbox" in host or "vnpaytest" in host else "live"
 
 
 def payment_state(db, reference: str, *, cancel=False) -> dict:
-    if not (vnpay.POS_REFERENCE.fullmatch(reference) or TEST_REFERENCE.fullmatch(reference)):
+    if not vnpay.POS_REFERENCE.fullmatch(reference):
         raise HTTPException(404, "Mã giao dịch VNPAY tại quầy không hợp lệ.")
     rows = HoaDonRepository(db).payments(reference, cancel=cancel)
     if not rows:
@@ -50,29 +37,15 @@ def payment_state(db, reference: str, *, cancel=False) -> dict:
     return rows[0]
 
 
-def display(payment: dict) -> dict:
-    current = mode()
-    if (current == "simulation") != bool(TEST_REFERENCE.fullmatch(payment["reference"])):
-        current = "disabled"
-    return {**payment, "server_now": vietnam_now(), "created_at": as_vietnam_time(payment["created_at"]),
-            "expires_at": as_vietnam_time(payment["expires_at"]), "mode": current}
-
-
-def simulate(db, reference: str) -> dict:
-    if mode() != "simulation" or not TEST_REFERENCE.fullmatch(reference):
-        raise HTTPException(403, "Chỉ được xác nhận giao dịch mô phỏng trên staging.")
-    payment = payment_state(db, reference)
-    if payment["status"] == "CHO_THANH_TOAN":
-        # The SQL procedure rechecks the environment and reservation under the
-        # same lock as IPN. Neither amount nor transaction ID comes from staff.
-        with closing(connect_online_database()) as connection:
-            result = connection.execute("EXEC dbo.sp_IpnVnpayQuay ?,?,1,?",
-                                        reference, payment["amount"], "TEST-" + reference).fetchval()
-            connection.commit()
-        payment = payment_state(db, reference)
-        if result not in ("00", "02") and payment["status"] == "CHO_THANH_TOAN":
-            raise HTTPException(409, "Không thể xác nhận giao dịch thử.")
-    return display(payment)
+def display(payment: dict, client_ip: str | None = None) -> dict:
+    data = {**payment, "created_at": as_vietnam_time(payment["created_at"]),
+            "expires_at": as_vietnam_time(payment["expires_at"]), "mode": mode()}
+    if client_ip and data["status"] == "CHO_THANH_TOAN" and data["mode"] != "manual":
+        data["payment_url"] = vnpay.build_payment_url(
+            data["reference"], data["amount"], data["reference"], client_ip,
+            now=data["created_at"], hold_until=data["expires_at"],
+        )
+    return data
 
 
 def verified_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
@@ -87,10 +60,6 @@ def verified_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
     if not all(re.fullmatch(r"[0-9]{2}", code) for code in (response, status)):
         return "99", "Invalid payment status"
     success = response == status == "00"
-    if not success and (status not in {"02", "11"} or response in {"00", "07"}):
-        # An incomplete, reversed or suspicious payment must not unlock the
-        # cart for another charge. Keep waiting for a definitive signed IPN.
-        return "99", "Payment requires verification"
     transaction = params.get("vnp_TransactionNo", "") if success else None
     if success and (not re.fullmatch(r"[0-9]{1,32}", transaction) or not int(transaction)):
         return "99", "Invalid gateway transaction number"

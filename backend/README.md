@@ -58,9 +58,7 @@ Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu t�
 | GET | `/api/v1/invoices/lookups` | Nhân viên, ca hiện tại, sản phẩm còn hàng và khuyến mãi |
 | GET | `/api/v1/invoices/{invoice_code}` | Chi tiết hóa đơn |
 | POST | `/api/v1/invoices` | Lập hóa đơn, kiểm tra lại giá/VAT/khuyến mãi và tồn kho trong SQL |
-| GET | `/api/v1/invoices/payments/vnpay/{reference}` | Trạng thái giao dịch, chế độ QR và hạn giữ hàng |
-| POST | `/api/v1/invoices/payments/vnpay/{reference}/qr` | Tạo hoặc đọc QR của giao dịch đang chờ |
-| POST | `/api/v1/invoices/payments/vnpay/{reference}/simulate` | Xác nhận mã thử trên staging |
+| GET | `/api/v1/invoices/payments/vnpay/{reference}` | Trạng thái giao dịch tại quầy và liên kết khi còn hạn |
 | POST | `/api/v1/invoices/payments/vnpay/{reference}/cancel` | Dừng chờ giao dịch tại quầy và giải phóng giữ hàng |
 | POST | `/api/v1/invoices/{invoice_code}/cancel` | Hủy hóa đơn và hoàn tồn kho nếu không có phiếu đổi trả |
 | GET | `/api/v1/promotions` | Tìm kiếm khuyến mãi, lọc cả chương trình đã ngừng áp dụng |
@@ -251,7 +249,7 @@ SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọ
 
 ### Thanh toán tại quầy
 
-Cả `POST /api/v1/invoices` và trường `invoice` trong yêu cầu lưu bản nháp nhận `payment_method` bằng `TIEN_MAT` (mặc định, cần `cash`) hoặc `CHUYEN_KHOAN` (bỏ `cash`). Khi `vnpay_mode` là `disabled`, quầy chỉ nhận tiền mặt. Máy chủ từ chối `transfer_confirmed: true`. Kết quả `created: false` kèm `payment_ref` cho biết mới tạo yêu cầu giữ hàng. Đọc trạng thái tại `GET /api/v1/invoices/payments/vnpay/{payment_ref}`. Khi đang chờ ở chế độ `sandbox` hoặc `live`, gọi `POST .../{payment_ref}/qr` với CSRF để nhận `state` và `content` khi `ready`. Mọi lần đọc lại dùng cùng mã. Ở chế độ `simulation`, chỉ `POST .../{payment_ref}/simulate` của giao dịch thử được phép giả lập kết quả trên staging. Cả hai POST chỉ nhận tham chiếu từ đường dẫn. Chỉ `THANH_CONG` kèm `mahd` mới cho phép in hóa đơn.
+Cả `POST /api/v1/invoices` và trường `invoice` trong yêu cầu lưu bản nháp nhận `payment_method` bằng `TIEN_MAT` (mặc định, cần `cash`) hoặc `CHUYEN_KHOAN` (bỏ `cash`). Khi `vnpay_mode` của lookups là `manual`, chỉ gửi `transfer_confirmed: true` sau khi đã kiểm tra tiền vào tài khoản. Khi VNPAY bật, máy chủ từ chối xác nhận thủ công. Kết quả `created: false` kèm `payment_ref` cho biết mới tạo yêu cầu. Dùng mã này để đọc trạng thái tại `GET /api/v1/invoices/payments/vnpay/{payment_ref}`. Mở `payment_url` trên máy thu ngân để chọn phương thức trên trang VNPAY. Cả quầy và Shop đều bỏ qua `vnp_BankCode` khi tạo liên kết. Nếu VNPAY gửi mã ngân hàng trong IPN, phải giữ trường này khi kiểm tra chữ ký. Chỉ `THANH_CONG` kèm `mahd` mới cho phép in hóa đơn.
 
 Khi ghép máy, gửi thay đổi `payment_method` kèm giá trị cũ và mới. Cả hai máy cùng chờ một giao dịch. Các yêu cầu VNPAY đang chờ hoặc cần đối soát nằm trong `open_payments` của danh sách hóa đơn, độc lập với bản nháp trong bộ nhớ. Thu ngân xem yêu cầu của mình. Quản lý và Admin xem được mọi quầy. Xem [cấu hình VNPAY tại quầy](../docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 
