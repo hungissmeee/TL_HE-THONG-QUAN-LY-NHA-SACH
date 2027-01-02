@@ -56,3 +56,13 @@ dialog.pos-payment-dialog {
 .pos-test { color: #8a4700; background: #fff2da; padding: 4px 10px; border-radius: 5px }
 .pos-open-payments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px }
 .pos-open-payments button { white-space: normal; overflow-wrap: anywhere }
+.pos-qr { display: block; width: min(252px, 100%); aspect-ratio: 1; height: auto; scroll-margin-block: 80px }
+.pos-payment-inline { margin-top: 12px; border-top: 1px solid var(--control-border) }
+.pos-payment-inline .pos-payment-body { padding: 12px 0 0; overflow: visible }
+.pos-payment-body .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px }
+.pos-payment-body [role="alert"] { color: var(--danger, #ad2c2c) }
+.pos-test-qr { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px }
+.pos-test-qr > div { display: grid; gap: 8px; flex: 1 1 146px; justify-items: center }
+.pos-test-qr .pos-qr { width: min(176px, 100%) }
+.pos-test-qr button { white-space: normal }
+.invoice-pos-page .pos-side:has(.pos-payment-inline) { grid-template-columns: minmax(0, 1fr) }

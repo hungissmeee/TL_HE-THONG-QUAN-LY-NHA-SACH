@@ -999,32 +999,28 @@ class VnpaySignatureTests(unittest.TestCase):
         self.assertEqual(query["vnp_ExpireDate"], "20261214101500")
         self.assertTrue(verify_response(query, TEST_SIGNING_KEY))
 
-    def test_counter_and_shop_use_the_same_vnpay_payment_options(self):
-        from backend import pos_payments
+    def test_counter_qr_uses_reserved_amount_and_expiry_without_a_pay_link(self):
+        from backend import pos_payments, vnpay
 
-        created = datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc)
-        expires = datetime(2026, 12, 14, 3, 10, tzinfo=timezone.utc)
         ref = "POS" + "1A" * 10
-        amount = Decimal("72000")
-        shop = build_payment_url(123, amount, "DH0001", "127.0.0.1",
-                                 now=created, hold_until=expires)
-        payment = {"reference": ref, "amount": amount, "status": "CHO_THANH_TOAN",
-                   "created_at": created, "expires_at": expires}
+        payment = {"reference": ref, "amount": Decimal("72000"), "status": "CHO_THANH_TOAN",
+                   "created_at": datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc),
+                   "expires_at": datetime(2026, 12, 14, 3, 10, tzinfo=timezone.utc)}
         with patch.object(pos_payments, "mode", return_value="sandbox"):
-            counter = pos_payments.display(payment, "127.0.0.1")["payment_url"]
-
-        self.assertEqual(urlparse(counter)[:3], urlparse(shop)[:3])
-        requests = []
-        for link, reference, info in ((shop, "123", "Thanh toan don hang DH0001"),
-                                      (counter, ref, f"Thanh toan tai quay {ref}")):
-            query = {k: v[0] for k, v in parse_qs(urlparse(link).query, keep_blank_values=True).items()}
-            self.assertNotIn("vnp_BankCode", query)
-            self.assertTrue(verify_response(query, TEST_SIGNING_KEY))
-            self.assertEqual(query.pop("vnp_TxnRef"), reference)
-            self.assertEqual(query.pop("vnp_OrderInfo"), info)
-            query.pop("vnp_SecureHash")
-            requests.append(query)
-        self.assertEqual(requests[0], requests[1])
+            self.assertNotIn("payment_url", pos_payments.display(payment))
+        signed = vnpay.pos_qr_query(configuration(), payment, "127.0.0.1")
+        query = {k: v[0] for k, v in parse_qs(signed).items()}
+        self.assertTrue(verify_response(query, TEST_SIGNING_KEY))
+        self.assertEqual(query["vnp_Command"], "genqr")
+        self.assertEqual(query["vnp_Version"], "2.1.1")
+        self.assertEqual(query["vnp_Amount"], "7200000")
+        self.assertEqual(query["vnp_TxnRef"], ref)
+        self.assertEqual(query["vnp_OrderInfo"], f"Thanh toan tai quay {ref}")
+        self.assertEqual(query["vnp_CreateDate"], "20261214100000")
+        self.assertEqual(query["vnp_ExpireDate"], "20261214101000")
+        self.assertNotIn("vnp_BankCode", query)
+        with self.assertRaises(ValueError):
+            build_payment_url(ref, payment["amount"], ref, "127.0.0.1")
 
     def test_payment_url_converts_aware_utc_time_to_vietnam_utc_plus_7(self):
         url = build_payment_url(

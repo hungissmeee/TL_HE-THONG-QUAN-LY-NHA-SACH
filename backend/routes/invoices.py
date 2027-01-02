@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import pos_payments
+from backend import pos_payments, pos_qr
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.online_time import vietnam_fields
 from backend.routes.common import private_json, require_page, service_error
@@ -216,12 +216,35 @@ def list_invoices(
 
 
 @router.get("/payments/vnpay/{reference}")
-def invoice_payment(reference: str, request: Request, response: Response,
+def invoice_payment(reference: str, response: Response,
                     context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_create(context)
     response.headers["Cache-Control"] = "private, no-store"
     payment = pos_payments.payment_state(context.db, reference)
-    return pos_payments.display(payment, request.client.host if request.client else "127.0.0.1")
+    return pos_payments.display(payment)
+
+
+@router.post("/payments/vnpay/{reference}/qr")
+def invoice_qr(reference: str, request: Request, response: Response,
+               context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    payment = pos_payments.payment_state(context.db, reference)
+    if pos_payments.display(payment)["mode"] not in ("live", "sandbox"):
+        raise HTTPException(409, "Chưa bật QR tại quầy.")
+    try:
+        return pos_qr.generate(payment, request.client.host if request.client else "127.0.0.1")
+    except Exception:
+        # No upstream URL, signed query or SQL diagnostic in the client response.
+        raise HTTPException(503, "Không tải được QR. Kiểm tra lại trạng thái giao dịch.") from None
+
+
+@router.post("/payments/vnpay/{reference}/simulate")
+def simulate_payment(reference: str, response: Response,
+                     context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    return pos_payments.simulate(context.db, reference)
 
 
 @router.post("/payments/vnpay/{reference}/cancel")
@@ -306,13 +329,12 @@ def create_invoice(
                 raise HTTPException(422, "Vui lòng nhập tiền mặt khách đưa.")
         elif payload.cash is not None:
             raise HTTPException(422, "Không nhập tiền mặt khi chuyển khoản.")
-        elif pos_payments.mode() == "manual":
-            if not payload.transfer_confirmed:
-                raise HTTPException(409, "Cần xác nhận đã nhận đủ tiền chuyển khoản tại quầy.")
+        elif (mode := pos_payments.mode()) == "disabled":
+            raise HTTPException(409, "QR VNPAY chưa bật. Vui lòng chọn tiền mặt.")
         elif payload.transfer_confirmed:
-            raise HTTPException(409, "VNPAY đang bật. Hãy tải lại biểu mẫu để tạo mã thanh toán.")
+            raise HTTPException(409, "Chỉ VNPAY mới có thể xác nhận thanh toán QR.")
         else:
-            method = "VNPAY"
+            method = "VNPAY_TEST" if mode == "simulation" else "VNPAY"
 
         invoice_code = service.create_invoice({
             "employee": employee_data["employee"],
@@ -324,7 +346,7 @@ def create_invoice(
             "cash": payload.cash,
             "payment_method": method,
         }, is_admin=is_admin)
-        if method == "VNPAY":
+        if method in ("VNPAY", "VNPAY_TEST"):
             return {"created": False, "payment_ref": invoice_code["reference"]}
         return {"created": True, "mahd": invoice_code}
     except HTTPException:

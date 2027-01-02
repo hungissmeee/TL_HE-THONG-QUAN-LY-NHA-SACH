@@ -144,8 +144,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing
         from unittest.mock import patch
-        from urllib.parse import parse_qsl, urlsplit
-
+        from fastapi import HTTPException
+        from backend import pos_qr
         from backend import pos_payments, vnpay
         from core.bao_cao.repository import BaoCaoRepository
         from backend.routes.invoices import InvoiceCreate, create_invoice, get_invoice_detail
@@ -175,8 +175,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "user": {"username": login, "role": "Thu ngân"}, "permissions": ["invoices"]})
         env = {**payment_environment(), "BOOKSTORE_POS_VNPAY_ENABLED": "1",
                "BOOKSTORE_ONLINE_SQL_USER": "bookhub_online_api", "BOOKSTORE_ONLINE_SQL_PASSWORD": self.service_password}
+        env.update(BOOKSTORE_POS_VNPAY_GENQR="1", BOOKSTORE_POS_VNPAY_SIMULATE="0")
         self.enterContext(patch.dict(os.environ, env))
         repo = HoaDonRepository(db)
+
+        def service_db():
+            return connect(name, user="bookhub_online_api", password=self.service_password, autocommit=False)
+
+        self.enterContext(patch.object(pos_qr, "connect_online_database", service_db))
+        self.enterContext(patch.object(pos_payments, "connect_online_database", service_db))
 
         def inventory():
             return tuple(admin.execute("""
@@ -200,22 +207,38 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 return _process_vnpay_ipn(connection, fields)[0]
 
         with patch.dict(os.environ, {"BOOKSTORE_POS_VNPAY_ENABLED": "0"}):
-            code = checkout(transfer_confirmed=True)["mahd"]
-            self.assertEqual(repo.get_invoice_detail(code)["header"]["payment_method"], "CHUYEN_KHOAN")
+            with self.assertRaises(HTTPException):
+                checkout(transfer_confirmed=True)
+        # An existing legacy manual transfer still counts in historical reports.
+        code = db.execute("""EXEC dbo.sp_TaoHoaDon @MANV='ci_payment_cashier',@MACA=1,
+            @TIENKHACHDUA=50000,@PhuongThuc='CHUYEN_KHOAN',
+            @ChiTietJson=N'[{"product_code":"CI-PAY","quantity":1,"price":50000,"vat":8}]'""").fetchval()
+        db.commit()
+        self.assertEqual(repo.get_invoice_detail(code)["header"]["payment_method"], "CHUYEN_KHOAN")
         self.assertEqual(inventory(), (2, 2, 1))
         ref = checkout()["payment_ref"]
         self.assertEqual(inventory(), (2, 1, 1))
-        payment = pos_payments.display(repo.payments(ref)[0], "127.0.0.1")
-        query = dict(parse_qsl(urlsplit(payment["payment_url"]).query))
-        self.assertTrue(vnpay.verify_response(query, env["BOOKSTORE_VNPAY_HASH_SECRET"]))
-        self.assertEqual(query["vnp_TxnRef"], ref)
-        self.assertEqual(query["vnp_Amount"], "5000000")
-        self.assertNotIn("vnp_BankCode", query)
-        self.assertEqual(query["vnp_OrderInfo"], f"Thanh toan tai quay {ref}")
+        payment = repo.payments(ref)[0]
+        self.assertNotIn("payment_url", pos_payments.display(payment))
+        with patch.object(pos_qr, "HTTPSConnection") as gateway:
+            reply = gateway.return_value.getresponse.return_value
+            reply.status = 200
+            reply.headers.get_content_type.return_value = "application/json"
+            reply.read.return_value = ('{"code":"00","qrcontent":"' + "Q"*180 + '"}').encode()
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(lambda _: pos_qr.generate(payment, "127.0.0.1"), range(2)))
+            self.assertIn("ready", [r["state"] for r in results])
+            self.assertEqual(pos_qr.generate(payment, "127.0.0.1")["content"], "Q"*180)
+            gateway.return_value.request.assert_called_once()
+        with self.assertRaises(pyodbc.Error):
+            db.execute("EXEC dbo.sp_QrVnpayQuay ?, 'claim'", ref)
+        db.rollback()
         with self.assertRaises(pyodbc.Error):
             db.execute("EXEC dbo.sp_IpnVnpayQuay ?,50000,1,'987654'", ref)
         db.rollback()
         self.assertEqual(notify(ref, vnp_Amount="10"), "04")
+        self.assertEqual(notify(ref, vnp_TransactionStatus="01"), "99")
+        self.assertEqual(notify(ref, vnp_ResponseCode="07", vnp_TransactionStatus="07"), "99")
         self.assertEqual(notify(ref, vnp_SecureHash="invalid"), "97")
         self.assertEqual(notify(ref, vnp_OrderInfo="Other"), "01")
         self.assertEqual(notify(ref, vnp_TmnCode="Other"), "97")
@@ -307,6 +330,27 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ])
         self.assertTrue(links.nextset())
         self.assertIn((row["mahd"], header["payment_ref"], "987654"), [r[1:4] for r in links.fetchall()])
+
+        with patch.dict(os.environ, {"BOOKSTORE_POS_VNPAY_GENQR": "0", "BOOKSTORE_POS_VNPAY_SIMULATE": "1",
+                                     "BOOKSTORE_GHN_ENV": "staging"}):
+            admin.execute("UPDATE dbo.SAN_PHAM SET SLTON=2 WHERE MASP='CI-PAY'")
+            before = inventory()
+            test_ref = checkout()["payment_ref"]
+            self.assertTrue(test_ref.startswith("POST"))
+            with self.assertRaises(HTTPException):
+                pos_payments.simulate(db, ref)
+            with self.assertRaises(HTTPException):
+                pos_payments.simulate(db, "POS" + "A"*20)
+            admin.execute("EXEC sys.sp_updateextendedproperty @name=N'BookHub.GHN_ENV', @value='production'")
+            with self.assertRaises(HTTPException):
+                pos_payments.simulate(db, test_ref)
+            self.assertEqual(repo.payments(test_ref)[0]["status"], "CHO_THANH_TOAN")
+            admin.execute("EXEC sys.sp_updateextendedproperty @name=N'BookHub.GHN_ENV', @value='staging'")
+            result = pos_payments.simulate(db, test_ref)
+            self.assertEqual(result["transaction_no"], "TEST-" + test_ref)
+            self.assertEqual(result["status"], "THANH_CONG")
+            self.assertEqual(pos_payments.simulate(db, test_ref)["mahd"], result["mahd"])
+            self.assertEqual(inventory(), (before[0]-1, before[1]-1, before[2]+1))
 
     def test_counter_ipn_reconciles_incomplete_cart_without_billing_or_removing_stock(self):
         from contextlib import closing
