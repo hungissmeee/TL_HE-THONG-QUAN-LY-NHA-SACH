@@ -1,22 +1,20 @@
 import { vietnamTime } from "./vietnamDates";
-import { BarcodeFormat, QRCodeWriter } from "@zxing/library";
-import { useMemo, useEffect, useRef, useState } from "react";
-import { Banknote, QrCode, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Banknote, ExternalLink, Landmark, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { ModalDialog } from "./ModalDialog";
 import "./invoice-payment.css";
 
 export type PaymentMethod = "TIEN_MAT" | "CHUYEN_KHOAN";
-export type PaymentMode = "live" | "sandbox" | "simulation" | "disabled";
+export type PaymentMode = "live" | "sandbox" | "manual";
 export type Payment = {
   reference: string; amount: number; expires_at: string; username: string;
   status: "CHO_THANH_TOAN" | "THANH_CONG" | "THAT_BAI" | "HET_HAN" | "DA_HUY" | "CAN_DOI_SOAT";
-  server_now?: string; mahd: string | null; transaction_no: string | null; mode: PaymentMode;
+  payment_url?: string; mahd: string | null; transaction_no: string | null; mode: PaymentMode;
 };
 export type CheckoutResult = {mahd:string;payment_ref?:never} | {mahd?:never;payment_ref:string};
 
 export function paymentLabel(invoice: {payment_method: PaymentMethod;transaction_no?: string|null}) {
-  if (invoice.transaction_no?.startsWith("TEST-")) return "Chuyển khoản · MÔ PHỎNG";
   if (invoice.transaction_no) return "Chuyển khoản · VNPAY";
   return invoice.payment_method === "CHUYEN_KHOAN" ? "Chuyển khoản" : "Tiền mặt";
 }
@@ -30,65 +28,46 @@ export function PaymentPicker({method, mode, disabled, change}: {
       <button type="button" disabled={disabled} aria-pressed={method==="TIEN_MAT"} onClick={()=>change("TIEN_MAT")}>
         <Banknote size={17}/>Tiền mặt
       </button>
-      <button type="button" disabled={disabled||mode==="disabled"} aria-pressed={method==="CHUYEN_KHOAN"} onClick={()=>change("CHUYEN_KHOAN")}>
-        <QrCode size={16}/>Chuyển khoản QR
+      <button type="button" disabled={disabled} aria-pressed={method==="CHUYEN_KHOAN"} onClick={()=>change("CHUYEN_KHOAN")}>
+        <Landmark size={16}/>Chuyển khoản
       </button>
     </div>
-    {mode==="disabled" ? <p>QR VNPAY chưa bật. Quầy chỉ nhận tiền mặt.</p> :
-      method==="CHUYEN_KHOAN" && <p>{mode==="simulation" ? "Staging · Mô phỏng, không chuyển tiền thật."
+    {method==="CHUYEN_KHOAN" && <p>
+      {mode==="manual" ? "VNPAY chưa bật. Chỉ lưu hóa đơn khi tài khoản cửa hàng đã nhận đủ tiền."
         : mode==="sandbox" ? "VNPAY Sandbox · Chỉ dùng thử, không thu tiền thật."
-        : "Mã QR sẽ hiện ngay dưới tổng thanh toán."}</p>}
+        : "Chọn phương thức thanh toán trên trang VNPAY."}
+    </p>}
   </div>;
 }
 
-function PaymentQr({content}:{content:string}) {
-  const image = useMemo(()=>{
-    const matrix = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, new Map());
-    const size = matrix.getWidth();
-    let path = "";
-    for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
-      if (matrix.get(x,y)) path += "M"+x+" "+y+"h1v1h-1z";
-    }
-    return {size, path};
-  },[content]);
-  const element = useRef<SVGSVGElement>(null);
-  useEffect(()=>{element.current?.scrollIntoView({block:"nearest"})},[]);
-  return <svg ref={element} width="252" height="252" role="img" aria-label="Mã QR thanh toán" className="pos-qr"
-    viewBox={"0 0 "+image.size+" "+image.size} shapeRendering="crispEdges">
-    <rect width="100%" height="100%" fill="white"/><path d={image.path} fill="black"/>
-  </svg>;
-}
-
-type QrResult = {state:"pending"|"ready"|"error"|"retry"|"closed"; content?:string};
-function HostedQr({path}:{path:string}) {
-  const [qr,setQr] = useState<QrResult>();
-  const [attempt,setAttempt] = useState(0);
-  useEffect(()=>{
-    let active = true, timer = 0;
-    async function load() {
-      try {
-        const result = await apiRequest<QrResult>(path+"/qr", {method:"POST"});
-        if (!active) return;
-        setQr(result);
-        if (result.state==="pending") timer = window.setTimeout(load,1500);
-      } catch {
-        if (active) setQr({state:"retry"});
-      }
-    }
-    timer = window.setTimeout(load,0);
-    return ()=>{active=false;window.clearTimeout(timer)};
-  },[path,attempt]);
-  if (!qr || qr.state==="pending") return <p>Đang tạo mã QR…</p>;
-  if (qr.state==="ready" && qr.content) return <>
-    <PaymentQr content={qr.content}/>
-    <p>Quét QR bằng ứng dụng ngân hàng. Kiểm tra số tiền và người nhận.</p>
-  </>;
-  if (qr.state==="retry") return <>
-    <p role="alert">Không tải được QR. Giao dịch vẫn đang chờ.</p>
-    <button type="button" className="secondary-button" onClick={()=>{setQr(undefined);setAttempt(n=>n+1)}}>Thử lại QR</button>
-  </>;
-  if (qr.state==="closed") return <p>Đang kiểm tra lại giao dịch…</p>;
-  return <p role="alert">Không nhận được mã QR hợp lệ. Kiểm tra với VNPAY trước khi dừng chờ và tạo giao dịch mới.</p>;
+// Open synchronously from the cashier's click. Navigating after the API call
+// keeps the original checkout open and avoids opening a window on each poll.
+export function useVnpayWindow() {
+  const popup = useRef<Window | null>(null);
+  function close() {
+    popup.current?.close();
+    popup.current = null;
+  }
+  useEffect(()=>close, []);
+  function prepare() {
+    close();
+    const win = window.open("about:blank", "_blank", "popup,width=1024,height=820");
+    if (!win) return; // The dialog also has a manual link for blocked popups.
+    win.opener = null;
+    win.document.title = "Thanh toán VNPAY";
+    win.document.body.textContent = "Đang mở trang thanh toán VNPAY…";
+    popup.current = win;
+  }
+  function show(url?: string) {
+    const win = popup.current;
+    if (!win || win.closed) return;
+    if (!url) return close();
+    // Once navigated, only the gateway window may close itself. Leaving
+    // opener unset keeps the gateway isolated from the staff session.
+    win.location.replace(url);
+    popup.current = null;
+  }
+  return {prepare, show, close};
 }
 
 const messages = {
@@ -100,93 +79,87 @@ const messages = {
   CAN_DOI_SOAT: "VNPAY đã thu tiền nhưng chưa lập được hóa đơn. Không thu lại. Báo quản lý để đối soát và hoàn tiền.",
 };
 
-export function InvoicePayment({reference, paid, close, retry, inline=false}: {
-  reference:string; paid:(code:string)=>void; close:()=>void; retry?:()=>void; inline?:boolean;
+export function InvoicePayment({reference, paid, close, retry, showPayment}: {
+  reference:string; paid:(code:string)=>void; close:()=>void; retry?:()=>void; showPayment?:(url?:string)=>void;
 }) {
   const [data,setData] = useState<Payment>();
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [refresh,setRefresh] = useState(0);
-  const [action,setAction] = useState<""|"cancel"|"simulate">("");
-  const [expired,setExpired] = useState(false);
+  const [cancelling,setCancelling] = useState(false);
   const onPaid = useRef(paid);
   onPaid.current = paid;
+  const onShowPayment = useRef(showPayment);
+  onShowPayment.current = showPayment;
   const waiting = !data || data.status==="CHO_THANH_TOAN";
   const path = "/api/v1/invoices/payments/vnpay/"+encodeURIComponent(reference);
   useEffect(()=>{
-    if (!data || !waiting) return;
-    const remaining = Math.floor(Date.parse(data.expires_at)/1000)*1000 -
-      (data.server_now ? Date.parse(data.server_now) : Date.now());
-    const timer = window.setTimeout(()=>setExpired(true),Math.max(0,remaining));
-    return ()=>window.clearTimeout(timer);
-  },[data,waiting]);
-  useEffect(()=>{
-    let active = true, timer = 0;
+    let active = true;
+    let timer = 0;
     async function check() {
       setBusy(true);
       try {
-        const result = await apiRequest<Payment>(path+(action?"/"+action:""), {method:action?"POST":"GET"});
+        const result = await apiRequest<Payment>(path+(cancelling?"/cancel":""), {method:cancelling?"POST":"GET"});
         if (!active) return;
         setError("");
         setData(result);
+        onShowPayment.current?.(result.status==="CHO_THANH_TOAN" ? result.payment_url : undefined);
         if (result.status==="THANH_CONG" && result.mahd) onPaid.current(result.mahd);
         if (result.status!=="CHO_THANH_TOAN") return;
       } catch (e) {
-        if (active) setError((e as Error).message);
+        if (active) {
+          onShowPayment.current?.();
+          setError((e as Error).message);
+        }
       } finally {
         if (active) {
           setBusy(false);
-          if (action) setAction("");
+          if (cancelling) setCancelling(false);
         }
       }
-      if (active && !action) timer = window.setTimeout(check,3500);
+      if (active && !cancelling) timer = window.setTimeout(check,3500);
     }
     void check();
     return ()=>{active=false; window.clearTimeout(timer)};
-  },[path,action,refresh]);
+  },[path,cancelling,refresh]);
 
   function cancel(){
-    if(window.confirm("Đã kiểm tra khách chưa bị trừ tiền? Dừng giữ hàng không hủy thanh toán bên ngân hàng.")){
-      setAction("cancel");
+    if(window.confirm("Đã đóng trang VNPAY và kiểm tra với khách chưa? Giao dịch vẫn có thể hoàn tất sau khi dừng chờ. Chọn OK để dừng giữ hàng.")){
+      setCancelling(true);
     }
   }
   const canRetry = data && ["THAT_BAI","DA_HUY","HET_HAN"].includes(data.status);
-  const simulated = data?.mode==="simulation";
-  const body = <div className="pos-payment-body">
-    {data?.mode==="sandbox" && <strong className="pos-test">Sandbox · Giao dịch thử nghiệm</strong>}
-    {simulated && <strong className="pos-test">Staging · Mô phỏng, không chuyển tiền thật</strong>}
-    {data && <strong className="pos-payment-amount">{Number(data.amount).toLocaleString("vi-VN")} ₫</strong>}
-    <span className="pos-payment-ref">{reference}</span>
-    <div role="status">{waiting && <LoaderCircle size={16} className="spin"/>}
-      {!data ? "Đang kiểm tra giao dịch…" : waiting && expired ? "QR đã hết hạn. Đang kiểm tra giao dịch…"
-        : waiting && simulated ? "Chờ xác nhận thử" : messages[data.status]}
-    </div>
-    {data?.transaction_no && <span>Mã giao dịch {data.transaction_no}</span>}
-    {waiting && data && !expired && !action && !error && <>
-      {simulated ? <div className="pos-test-qr">
-        <PaymentQr content={"BOOKHUB TEST ONLY "+reference+" "+data.amount+" VND"}/>
-        <div><button type="button" disabled={busy} className="primary-button" onClick={()=>setAction("simulate")}>Đã chuyển khoản</button>
-        <small>Thử lập hóa đơn và trừ kho trên staging.</small></div>
-      </div> : data.mode==="live" || data.mode==="sandbox" ? <HostedQr path={path}/> :
-        <p role="alert">QR chưa bật cho giao dịch này.</p>}
-      <small>Giữ hàng đến {vietnamTime.format(new Date(data.expires_at))} · Chỉ giao hàng khi đã có hóa đơn.</small>
-    </>}
-    {error && <div className="business-error" role="alert">{error}</div>}
-    <div className="modal-actions">
-      {waiting && data && !expired && <button type="button" className="danger-button" disabled={busy} onClick={cancel}>Dừng chờ</button>}
-      {waiting && <button type="button" className="secondary-button" disabled={busy} onClick={()=>setRefresh(n=>n+1)}>
-        <RefreshCw size={15}/>Kiểm tra
-      </button>}
-      {canRetry && retry && <button type="button" className="primary-button" onClick={retry}>Quay lại giỏ hàng</button>}
-      <button type="button" className="secondary-button" onClick={close}>Về danh sách</button>
-    </div>
-  </div>;
-  if (inline) return <section className="pos-payment-inline" aria-label="Thanh toán VNPAY">{body}</section>;
   return <ModalDialog className="business-modal pos-payment-dialog" label="Thanh toán VNPAY" onDismiss={close}>
     <header className="modal-header">
       <h2>Thanh toán VNPAY</h2>
       <button className="icon-button" type="button" onClick={close} aria-label="Đóng thanh toán"><X size={18}/></button>
     </header>
-    {body}
+    <div className="pos-payment-body">
+      {data?.mode==="sandbox" && <strong className="pos-test">Sandbox · Giao dịch thử nghiệm</strong>}
+      {data && <strong className="pos-payment-amount">{Number(data.amount).toLocaleString("vi-VN")} ₫</strong>}
+      <span className="pos-payment-ref">{reference}</span>
+      <div role="status">{waiting && <LoaderCircle size={16} className="spin"/>}
+        {data ? messages[data.status] : "Đang kiểm tra giao dịch…"}
+      </div>
+      {data?.transaction_no && <span>Mã VNPAY {data.transaction_no}</span>}
+      {waiting && data && <>
+        {data.payment_url ? <>
+          <p>Chọn phương thức thanh toán trên trang VNPAY. Nếu cửa sổ chưa hiện, bấm nút bên dưới.</p>
+          <a className="primary-button" href={data.payment_url} target="_blank" rel="noopener noreferrer">
+            Mở trang VNPAY <ExternalLink size={15}/>
+          </a>
+        </> : <p>Không thể mở liên kết. Hãy kiểm tra cấu hình VNPAY.</p>}
+        <small>Giữ hàng đến {vietnamTime.format(new Date(data.expires_at))} · Chỉ giao hàng khi đã có hóa đơn.</small>
+      </>}
+      {error && <div className="business-error" role="alert">{error}</div>}
+      <div className="modal-actions">
+        {waiting && data && <button type="button" className="danger-button" disabled={busy} onClick={cancel}>Dừng chờ</button>}
+        {waiting && <button type="button" className="secondary-button" disabled={busy} onClick={()=>setRefresh(n=>n+1)}>
+          <RefreshCw size={15}/>Kiểm tra
+        </button>}
+        {canRetry && retry && <button type="button" className="primary-button" onClick={retry}>Quay lại giỏ hàng</button>}
+        <button type="button" className="secondary-button" onClick={close}>Về danh sách</button>
+      </div>
+    </div>
   </ModalDialog>;
 }

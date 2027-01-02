@@ -16,7 +16,7 @@ import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { joinInvoice, startInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
 
-import { InvoicePayment, PaymentPicker, paymentLabel, type PaymentMethod, type PaymentMode, type Payment, type CheckoutResult } from "./InvoicePayment";
+import { InvoicePayment, useVnpayWindow, PaymentPicker, paymentLabel, type PaymentMethod, type PaymentMode, type Payment, type CheckoutResult } from "./InvoicePayment";
 
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 export type Lookups={vnpay_mode?:PaymentMode;employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
@@ -159,6 +159,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
  const [leaving,setLeaving]=useState(false);
  const [localMethod,setMethod]=useState<PaymentMethod>(local?.contents.payment_method??"TIEN_MAT");
  const [localRef,setLocalRef]=useState("");
+ const paymentWindow=useVnpayWindow();
  const paymentRef=draft?.payment_ref||localRef;
  const method=draft?draft.payment_method??"TIEN_MAT":localMethod;
  const transfer=method==="CHUYEN_KHOAN";
@@ -176,7 +177,8 @@ function CreateInvoice({close,saved,initial,local,username}:{
   return Object.fromEntries(Object.entries(local.contents.items).map(([code,quantity])=>[code,{product:products.get(code)!,quantity}]));
  });
  const look=shared.lookups??localLook;
- const mode=look?.vnpay_mode??"disabled";
+ const mode=look?.vnpay_mode??"manual";
+ const gateway=transfer&&mode!=="manual";
  const saving=submitting||!!draft?.saving;
  const locked=!!paymentRef||leaving||saving||shared.expired||(!draft&&shared.busy);
  const promotion=draft?shared.promotion.value:localPromotion, cash=draft?shared.cash.value:localCash;
@@ -268,44 +270,46 @@ function CreateInvoice({close,saved,initial,local,username}:{
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
   if(!validateCart()||invalidPromotion||missing>0)return;
   if(transfer&&total<=0){setError("Chỉ chuyển khoản khi tổng thanh toán lớn hơn 0.");return}
-  if(transfer&&mode==="disabled")return;
+  if(transfer&&!gateway&&!window.confirm("Bạn đã kiểm tra tài khoản cửa hàng và nhận đủ "+money(total)+" chuyển khoản?"))return;
   if(!transfer&&(!Number.isFinite(cashNum)||cashNum>=1e13||cashNum<total)){
    setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
    return;
   }
   setSaving(true);
   try{
+   if(gateway)paymentWindow.prepare();
    const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
     product_code,quantity,expected_price:product.price,expected_vat:product.vat,
    }));
    const invoice={items,...(member?{customer_code:member.code}:{}),promotion_code:promotion||null,expected_discount_rate:rate,
-    ...(transfer?{payment_method:method,transfer_confirmed:false}:{cash:cashNum.toFixed(2)})};
+    ...(transfer?{payment_method:method,transfer_confirmed:!gateway}:{cash:cashNum.toFixed(2)})};
    if(draft){
     const ref=await shared.save(invoice);
-    if(ref)setLocalRef(ref);
+    if(ref)setLocalRef(ref);else paymentWindow.close();
     return;
    }
    const r=await apiRequest<CheckoutResult>("/api/v1/invoices",{method:"POST",body:JSON.stringify(invoice)});
    if(r.payment_ref!==undefined)setLocalRef(r.payment_ref);
    else saved(r.mahd);
   }catch(e){
+   paymentWindow.close();
    setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.");
   }finally{setSaving(false)}
  }
  return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn">
  <div className="pos-page-header">
-  <div><h2>Lập hóa đơn bán hàng</h2><p>{paymentRef?"Đang giữ hàng cho giao dịch "+paymentRef:"Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán"}</p></div>
+  <div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div>
   <div className="invoice-share-actions">
    <button type="button" className="secondary-button" onClick={leave} disabled={leaving||(!shared.expired&&(saving||shared.busy))}><ArrowLeft size={16}/>Quay lại</button>
   </div>
  </div>
- {!paymentRef&&draft&&!shared.expired&&<DraftStatus draft={draft} connected={shared.connected} busy={shared.busy||saving||leaving}
+ {draft&&!shared.expired&&<DraftStatus draft={draft} connected={shared.connected} busy={shared.busy||saving||leaving}
   allow={()=>void shared.change("allow")} disconnect={()=>void shared.change("disconnect")}/>}
- {!paymentRef&&look&&!draft&&<div className="invoice-sharing">
+ {look&&!draft&&<div className="invoice-sharing">
   <MonitorSmartphone size={20}/><span>Chưa thể ghép thiết bị. Bạn vẫn có thể bán hàng trên máy này.</span>
   <button type="button" className="secondary-button" onClick={share} disabled={locked}>Thử ghép lại</button>
  </div>}
- {!paymentRef&&shared.error&&<div className="business-error" role="alert">{shared.error}</div>}
+ {shared.error&&<div className="business-error" role="alert">{shared.error}</div>}
  <div className="pos-page-content">
  {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}
   onKeyDown={event=>{
@@ -313,17 +317,9 @@ function CreateInvoice({close,saved,initial,local,username}:{
    if(event.key==="Enter" && event.target instanceof HTMLInputElement)event.preventDefault();
   }}>
  <section className="pos-main">
-  {paymentRef?<section className="pos-panel">
-   <div className="pos-panel-heading"><h3>Thông tin hóa đơn</h3>{draft?.paired&&<span className="pos-count">Đã ghép hai thiết bị</span>}</div>
-   <div className="invoice-totals pos-totals">
-    <div><span>Nhân viên</span><strong>{look.employee.tennv}</strong></div>
-    {look.active_shift&&<div><span>Ca làm việc</span><strong>Ca {look.active_shift.soca} · {look.active_shift.ngaylam}</strong></div>}
-    {member&&<div><span>Hội viên</span><strong>{member.name}</strong></div>}
-    {promotion&&<div><span>Khuyến mãi</span><strong>{promotion}</strong></div>}
-   </div>
-  </section>:<ProductPicker products={look.products} cart={cart} saving={locked||voucherCamera} add={add}/>}
+  <ProductPicker products={look.products} cart={cart} saving={locked||voucherCamera} add={add}/>
   <section className="pos-panel pos-cart-panel">
-   <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3>{!paymentRef&&<p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p>}</div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
+   <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
    <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
    {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td><div className="catalog-cart-product"><img src={productImage(x.product)} alt="" loading="lazy" onError={productImageFallback}/><span>{x.product.tensp}{productAttributes(x.product)&&<small>{productAttributes(x.product)}</small>}</span></div></td><td data-label="Đơn giá (đã gồm VAT)">{money(x.product.price)}</td><td data-label="VAT">{num(x.product.vat)}%</td>
     <td data-label="Số lượng"><QuantityInput key={draft?x.quantity:code} commitOnBlur={!!draft} label={"Số lượng "+code} value={x.quantity}
@@ -334,7 +330,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
   </section>
  </section>
  <aside className="pos-side">
-  {!paymentRef&&<section className="pos-panel pos-info-panel">
+  <section className="pos-panel pos-info-panel">
    <div className="pos-panel-heading"><div><h3>Thông tin hóa đơn</h3><p>Nhân viên, ca làm việc, hội viên và ưu đãi</p></div></div>
    <div className="pos-fields">
     <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
@@ -347,17 +343,14 @@ function CreateInvoice({close,saved,initial,local,username}:{
     {selectedPromotion&&<small>{selectedPromotion.name} · Giảm {num(selectedPromotion.discount_rate)}%</small>}
     {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Xóa mã để tiếp tục với đơn hiện tại.</small>}
    </div>
-  </section>}
+  </section>
   <section className="pos-panel pos-checkout-panel">
    <div className="pos-panel-heading"><div><h3>Thanh toán</h3><p>Kiểm tra số tiền trước khi lưu hóa đơn</p></div></div>
    <div className="invoice-totals pos-totals">
     <div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div>
     <div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div>
-    {!paymentRef&&<div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>}
+    <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
    </div>
-   {paymentRef?<InvoicePayment inline key={paymentRef} reference={paymentRef} close={()=>void leave()}
-     paid={code=>{if(draft)void shared.leave().catch(()=>{});saved(code)}}
-     retry={async()=>{if(!draft||await shared.refresh())setLocalRef("")}}/>:<>
    <PaymentPicker method={method} mode={mode} disabled={locked||shared.busy} change={chooseMethod}/>
    {!transfer&&<><label className="pos-cash-field">Tiền khách đưa<MoneyInput aria-label="Tiền khách đưa" disabled={locked} allowFractionalPaste
      value={cashValue??""} onChange={draft?shared.cash.set:setCash} placeholder="Nhập số tiền khách đưa"/></label>
@@ -365,15 +358,17 @@ function CreateInvoice({close,saved,initial,local,username}:{
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
    <div className="pos-actions">
     <button type="button" className="secondary-button" disabled={leaving||(!shared.expired&&(saving||shared.busy))} onClick={leave}>Đóng</button>
-    <button className="primary-button" disabled={locked||(transfer&&mode==="disabled")||shared.busy||checkingMember||invalidPromotion||missing>0||!Object.keys(cart).length}>
-     {saving?"Đang xử lý…":transfer?"Thanh toán qua VNPAY":"Lưu hóa đơn"}
+    <button className="primary-button" disabled={locked||shared.busy||checkingMember||invalidPromotion||missing>0||!Object.keys(cart).length}>
+     {saving?"Đang xử lý…":gateway?"Thanh toán qua VNPAY":transfer?"Xác nhận đã nhận tiền":"Lưu hóa đơn"}
     </button>
    </div>
-   </>}
   </section>
  </aside>
  </form>}
  {error&&!look&&<div className="business-error" role="alert">{error}</div>}</div>
+ {paymentRef&&<InvoicePayment key={paymentRef} reference={paymentRef} showPayment={paymentWindow.show} close={()=>void leave()}
+  paid={code=>{if(draft)void shared.leave().catch(()=>{});saved(code)}}
+  retry={async()=>{if(!draft||await shared.refresh())setLocalRef("")}}/>}
  </section>
 }
 

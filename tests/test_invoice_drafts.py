@@ -357,34 +357,6 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(joined["draft"]["items"], CART["items"])
         self.assertNotEqual(BASE + "/" + joined["handle"], phone)
 
-    def test_qr_and_simulation_require_staff_csrf_and_the_matching_reference(self):
-        from datetime import timedelta
-        from backend.online_time import vietnam_now
-
-        path = "/api/v1/invoices/payments/vnpay/"
-        ref, test_ref = "POS" + "A"*20, "POST" + "B"*19
-        state = {"reference": ref, "status": "CHO_THANH_TOAN", "amount": 50000,
-                 "created_at": vietnam_now(), "expires_at": vietnam_now()+timedelta(minutes=10)}
-        with patch("backend.pos_payments.payment_state", return_value=state), patch(
-            "backend.pos_payments.mode", return_value="sandbox"
-        ), patch("backend.pos_qr.generate", return_value={"state": "pending"}) as generate:
-            for suffix in ("/qr", "/simulate"):
-                url = path + ref + suffix
-                self.assertEqual(self.client.post(url).status_code, 401)
-                self.assertEqual(self.client.post(url, headers={"cookie": self.pc["cookie"]}).status_code, 403)
-                self.assertEqual(self.client.post(url, headers=self.headers("warehouse")).status_code, 403)
-            self.assertEqual(self.client.post(path+ref+"/simulate", headers=self.pc).status_code, 403)
-            self.assertEqual(self.client.post(path+test_ref+"/simulate", headers=self.pc).status_code, 403)
-            self.assertNotIn("payment_url", self.client.get(path+ref, headers=self.pc).json())
-            generate.assert_not_called()
-            result = self.client.post(path+ref+"/qr", headers=self.phone)
-            self.assertEqual(result.json(), {"state": "pending"})
-            self.assertIn("no-store", result.headers["cache-control"])
-            generate.assert_called_once()
-            state["reference"] = test_ref
-            self.assertEqual(self.client.post(path+test_ref+"/qr", headers=self.pc).status_code, 409)
-            generate.assert_called_once()
-
     def test_bank_transfer_stays_locked_on_both_devices_until_confirmed(self):
         pc, phone, version = self.pair()
         ref = "POS" + "A" * 20
@@ -421,7 +393,7 @@ class DraftTests(unittest.TestCase):
             self.assertEqual(self.client.get(phone, headers=self.phone).json()["mahd"], "HD023")
             self.assertEqual(self.recoveries(), [])
 
-    def test_failed_gateway_checkout_unlocks_the_cart_but_cannot_bypass_ipn(self):
+    def test_failed_gateway_checkout_unlocks_the_cart_and_manual_requires_confirmation(self):
         cart = {**CART, "payment_method": "CHUYEN_KHOAN", "cash": ""}
         pc = self.start(cart)
         payload = {"version": 0, "invoice": {"payment_method":"CHUYEN_KHOAN", "items":SALE["items"]}}
@@ -434,11 +406,11 @@ class DraftTests(unittest.TestCase):
         self.assertIsNone(snapshot["payment_ref"])
         self.assertEqual(snapshot["items"], cart["items"])
         payload["version"] = snapshot["version"]
-        with patch("backend.pos_payments.mode", return_value="disabled"):
+        with patch("backend.pos_payments.mode", return_value="manual"):
             self.assertEqual(self.client.post(pc + "/save", headers=self.pc, json=payload).status_code, 409)
             payload["invoice"]["transfer_confirmed"] = True
             payload["version"] = self.client.get(pc, headers=self.pc).json()["version"]
-            self.assertEqual(self.client.post(pc + "/save", headers=self.pc, json=payload).status_code, 409)
+            self.assertEqual(self.client.post(pc + "/save", headers=self.pc, json=payload).json()["mahd"], "HD002")
 
     def test_two_concurrent_checkouts_and_a_retry_create_one_sale(self):
         pc, phone, version = self.pair()
